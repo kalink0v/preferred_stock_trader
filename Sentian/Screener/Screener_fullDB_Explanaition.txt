@@ -1,0 +1,185 @@
+Symbol
+
+Price
+-Last
+-Net($)
+-Change(%)
+-Volume
+-Close(last_close)
+-Avg Volume(last 10 days)
+-Last Stripped(?)
+-Par Stripped % (Ratio between the stripped price and par. Par Stripped % = Last Stripped / Par)
+
+CY (Current Yield)
+-CY (Current Yield based on all CY calculations. If the security is currently fixed rate the CY will be calculated based in its coupon (CY FIXED). If the security is floating the CY will be based on its next declared dividend (CY DIV). If a future dividend isn't available it will be a calculation of its floating benchmark (CY FLOAT). CY = CY FIXED or CY DIV or CY FLOAT.
+-CY DIV (Current Yield based on dividend distribution. Uses next declared dividend if such is available, else the last distributed dividend is used. CY = (Dividend * Frequency) / Last Price.
+-CY Stripped (Current Yield based on annual distribution minus currently accumulated dividend. For varying rates the annual distribution is based on last declared dividend. CY = (Annual Amount - Accumulated Dividend) / Last Price Stripped.
+
+YTC (Yield To Call)
+-YTC Simple (Pure net percentage profit.loss on investment assuming redemption at call date. YTC = ((Liquidation Price - Last Price + Dividends Untill Call) / Years Until Call) / Last Price)
+-YTC30 (Assumes redemption after 30 days from today if call date has passed or is not present. YTC30 = YTC or YTC30
+-Dividend Until Call ( Total sum of all the dividends that shareholders will receive until redemption.)
+-Call Date
+-Years Untill Call
+
+YTM (Yield to Maturity)
+-YTM Simple (Pure net percentage profit/loss on investment assuming redemption at Maturity date. YTM = ((Liquidation Price - Last Price + Dividends Until Maturity)/Years Until Maturity)/Last Price))
+-YTM (XIRR formula based on all payments until redemption)
+-Dividend Until Maturity (Total sum of all the dividends that shareholders will receive until redemption)
+-Maturity Date
+-Years Until Maturity
+
+30 & W
+-YT30 (Pure net percentage profit/loss on investment assuming redemption 30 days from today. YTW = ((Liquidation Price - Last Price + Dividends Until Call) / Years Until Call) / Last Price))
+-Dividend Until 30 Days (Dividend amount shareholders will receive if the stock gets redeemed 30 days from now.)
+-YTW (Yield To Worst. Most appropriate yield based on conditions. The first available yield in a row is used. If Last Price is bellow par then YTW = CY or YTM or YTC. If stock trades above par YTW = CY or YTC or YTM.
+
+Dividend
+-Ex-Dividend
+-Days to Ex-Dividend
+-Dividend
+-Ex-Dividend declared date
+-Furthest declared Ex-Dividend
+-Accumulated Dividend (Dividend accumulation is calculated based on the period from the paymend date of the last Ex-Dividend date to today. Dividend is not accrued between an Ex-Dividend date and the payment date of that Ex-Divdidend date.)
+-Suspended (boolean Y/N)
+-Cumulative (boolean Y/N)
+-Distribution Dates (example format - 1/30, 4/30, 7/30 & 10/30)
+-Frequency
+
+ID
+-Company Name
+-CIK
+-Common Stock
+-CUSIP (known CUSIPs)
+-SEDOL (known SEDOLs)
+-FIGI
+
+Classification
+-Sector (General Sector category assigned by an AI)
+-SIG Classification (The Standart Industrial Classification Codes that appear in a company's disseminated EDGAR filings indicate the company's type of business. These codes are also used in the Division of Corporation Finance as a basis for assigning review resposibility for the compnay's filings. For example, a company whose business was Metal Mining (SIC 1000) would have its filings reviewed by staffers in the Office of Energy & Transportation.)
+-GICS Industry (The Global Industry Classification Standart (GICS) is an industry taxonomy developed in 1999 by MSCI and S&P for use by the global financial community. The GICS structure consists of 11 sectors, 24 Industry groups, 69 Industries and 158 sub-industries into which S&P has categorized all major public companies.)
+
+Fundamentals
+-Annual Amount (Annual amount initially stated in the prospectus)
+-Current Annual Amount (A calculation for the current annual amount distributed by the stock)
+-Par
+-Coupon
+-Is Tax Deductable (boolean Y/N)
+-Seniority 
+-IPO 
+-Years Since IPO
+-Security Type
+-FI Type
+-Issue
+-Market Cap
+-Exchange
+
+Float
+-Benchmark (Type of floating benchmark if the stock is bound by one. Example: LIBOR, 10 Year Treasury Notes, Mortgage Index Rate, etc.)
+-Benchmark Rate (Additional amount to be added to the current value of the floating benchmark that is assigned by prospectus.)
+-Fixed Rate (Additional amount to be added to the current value of the floating benchmark that is assigned by prospectus.)
+-Min Rate (Minimum rate at which the stock will pay dividends if the floating benchmark(plus any fixed amount if stated in prospectus) equals a value below that. Not all stocks have a minimum condition in their prospectus.)
+-Max Rate (Maximum rate at which the stock will pay dividends if the floating benchmark(plus any fixed amount if stated in prospectus) equals a value above that. Not all stocks have a maximum condition in their prospectus.)
+-ARRC (The additional ARRC spread of 0.26161%)
+-Pro Rata (Dividend is calculated on per day basis instead of an annual amount.)
+
+Technical Indicators
+-RSI (Relative Strenght Index - 14 days interval)
+-52W HL (Current position of the price as a percentage between the 52 week low and high. 52W HL = (Last Price - 52W Low)/(52W High - 52W Low))
+-VWAP 30 (VWAP for the last 30 days)
+-Spread (Spread between First Bid Price and First Ask Price)
+
+S&P, Moody's Ratings
+-S&P
+-Moody's
+-Fitch
+
+Ratings Info
+-S&P Dated
+-S&P Outlook
+-Moody's Dated
+-Moody's Outlook
+-Fitch Dated
+-Fitch Outlook
+
+Previous Earnings
+-EPS Report Date
+-EPS
+-EPS Estimated
+-EPS Surprise
+-EPS Fiscal Period
+
+Next Earnings
+-Next Report Date
+-Next Estimate
+-Next Fiscal Period
+
+ETF Holdings (some are updated daily, some are not. Leaving blanks if we do not know or is not in the ETF)
+-PFF
+-PGX
+-FPE
+-PGF
+-VRP
+-PSK
+-PFXF
+-PFFD
+-EPRF
+-PFFA
+-PFFV
+-PFFR
+-SPFF
+-PFLD
+
+ETF % Of Issue
+-PFF
+-PGX
+-FPE
+-PGF
+-VRP
+-PSK
+-PFXF
+-PFFD
+-EPRF
+-PFFA
+-PFFV
+-PFFR
+-SPFF
+-PFLD
+
+ETF MV (Market Value at current price.)
+-PFF MV
+-PGX MV
+-FPE MV
+-PGF MV
+-VRP MV
+-PSK MV
+-PFXF MV
+-PFFD MV
+-EPRF MV
+-PFFA MV
+-PFFV MV
+-PFFR MV
+-SPFF MV
+-PFLD MV
+
+ETF 10 Day Deltas ( Displayed as a column chart )
+-PFF Delta
+-PGX Delta
+-FPE Delta
+-PGF Delta
+-VRP Delta
+-PSK Delta
+-PFXF Delta
+-PFFD Delta
+-EPRF Delta
+-PFFA Delta
+-PFFV Delta
+-PFFR Delta
+-SPFF Delta
+-PFLD Delta
+
+ETF % Volume ( How much of the day's volume came from the buying or selling in any of the ETFs holding the stock)
+
+
+
+

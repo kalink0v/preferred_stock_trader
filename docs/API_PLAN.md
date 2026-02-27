@@ -1,0 +1,1603 @@
+# API Plan
+
+> **Purpose of this file**: Complete reference for every planned FastAPI endpoint.
+> Any agent implementing or extending `backend/routers/` should use this as the
+> authoritative specification. Includes request parameters, response shape, auth
+> requirements, caching strategy, and which milestone each endpoint is built in.
+>
+> Related docs: ARCHITECTURE.md (system overview), DATA_DICTIONARY.md (field definitions)
+
+---
+
+## Table of Contents
+
+1. [Conventions](#conventions)
+2. [Health](#1-health)
+3. [Securities](#2-securities)
+4. [Calculations](#3-calculations)
+5. [ETF Holdings](#4-etf-holdings)
+6. [Benchmarks](#5-benchmarks)
+7. [Dividends](#6-dividends)
+8. [News](#7-news)
+9. [Calendar](#8-calendar)
+10. [Groups](#9-groups)
+11. [Yield Calculator](#10-yield-calculator)
+12. [Auth](#11-auth)
+13. [Portfolios](#12-portfolios)
+14. [Saved Screeners](#13-saved-screeners)
+15. [SEC Filings](#14-sec-filings)
+16. [Admin](#15-admin)
+17. [Comments](#16-comments)
+18. [Common Stock](#17-common-stock)
+19. [Market Breadth](#18-market-breadth)
+20. [Economic Calendar](#19-economic-calendar)
+21. [Maps](#20-maps)
+22. [Jobs (Internal)](#21-jobs-internal)
+
+---
+
+## Conventions
+
+### Base URL
+
+All endpoints are prefixed with `/api/`. FastAPI runs on `http://localhost:8000` in development.
+
+### Authentication
+
+| Level | Meaning | How |
+|-------|---------|-----|
+| **Public** | No auth required | Any client can call |
+| **Auth** | Logged-in user required | `Authorization: Bearer <jwt>` header |
+| **Admin** | Admin role required | `Authorization: Bearer <jwt>` + `users.is_admin = true` |
+
+### Common Query Parameters (Screener-style endpoints)
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `page` | integer | Page number (1-based). Default `1`. |
+| `limit` | integer | Rows per page. Default `50`, max `200`. |
+| `sort` | string | Column name to sort by (e.g., `cy`, `symbol`). |
+| `order` | string | `"asc"` or `"desc"`. Default `"asc"`. |
+| `search` | string | Filter by symbol or company name (case-insensitive contains). |
+
+### Standard Error Responses
+
+```json
+{ "detail": "Human-readable error message" }
+```
+
+| HTTP Status | When |
+|-------------|------|
+| 400 | Bad request (invalid parameters) |
+| 401 | Missing or invalid JWT |
+| 403 | Authenticated but insufficient permissions |
+| 404 | Resource not found |
+| 422 | Request validation error (Pydantic) |
+| 500 | Unexpected server error |
+
+### Caching Strategy
+
+Responses that are expensive to compute and don't change per-user are cached in Redis.
+Cache keys follow the pattern `api:<endpoint>:<hash-of-params>`.
+
+| Endpoint | TTL | Invalidated When |
+|----------|-----|-----------------|
+| `GET /api/securities` | 60 seconds | After price update or yield recalculation |
+| `GET /api/securities/top` | 60 seconds | After price update or yield recalculation |
+| `GET /api/securities/{symbol}` | 60 seconds | After price update for that symbol |
+| `GET /api/etf-holdings/{etf_symbol}` | 300 seconds | After daily ETF holdings job runs |
+| `GET /api/benchmarks` | 3600 seconds | After daily FRED fetch |
+| `GET /api/news` | 900 seconds | After news fetch job runs |
+
+### Router File Locations
+
+```
+backend/routers/
+  health.py         # Step 4.2
+  securities.py     # Steps 7.1, 9.9, 10.7, 23.x
+  calculations.py   # Step 11.4
+  etf_holdings.py   # Step 22.x
+  benchmarks.py     # Step 16.x
+  dividends.py      # Step 19.x
+  news.py           # Step 24.x
+  calendar.py       # Step 25.x
+  groups.py         # Step 27.x
+  yield_calc.py     # Step 28.x
+  auth.py           # Step 31.x
+  portfolios.py     # Step 32.x
+  screeners.py      # Step 10.x
+  edgar.py          # Step 33.x
+  admin.py          # Step 34.x
+  comments.py       # GET/POST /api/securities/{symbol}/comments, votes, delete
+  stocks.py         # GET /api/stocks/{symbol} (common stock data via Massive)
+  maps.py           # GET /api/maps/common-stocks
+```
+
+---
+
+## 1. Health
+
+**Router**: `backend/routers/health.py` | **Milestone**: 4
+
+### `GET /health`
+
+System health check. Used by Docker, load balancers, and developers to verify the server is running.
+
+- **Auth**: Public
+- **Cache**: None
+
+**Response** `200 OK`:
+```json
+{
+  "status": "ok",
+  "version": "1.0.0",
+  "timestamp": "2026-02-26T14:30:00Z"
+}
+```
+
+---
+
+### `GET /api/test`
+
+Development-only endpoint. Returns a simple message and timestamp to verify frontend-backend connectivity.
+
+- **Auth**: Public
+- **Cache**: None
+- **Built in**: Step 5.2
+
+**Response** `200 OK`:
+```json
+{
+  "message": "Hello from the backend!",
+  "timestamp": "2026-02-26T14:30:00Z"
+}
+```
+
+---
+
+## 2. Securities
+
+**Router**: `backend/routers/securities.py` | **Milestone**: 7+
+
+The core data endpoints. Returns securities joined with their latest prices and calculated metrics.
+
+---
+
+### `GET /api/securities/top`
+
+Returns ranked lists for the homepage dashboard widgets (Top Gainers, Top Losers, Highest Yield, Unusual Volume).
+
+- **Auth**: Public
+- **Cache**: Redis, 60s TTL
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `category` | string | Required. One of: `"gainers"`, `"losers"`, `"highest_yield"`, `"unusual_volume"`. |
+| `limit` | integer | Max results. Default `5`. |
+
+**Response** `200 OK`:
+```json
+{
+  "category": "gainers",
+  "data": [
+    { "symbol": "ABRpD", "company_name": "...", "last": 17.45, "change_pct": 3.25, "cy": 9.13, "volume": 25000, "avg_volume_10d": 10000 }
+  ]
+}
+```
+
+**Category logic**:
+
+| Category | Sort | Filter |
+|----------|------|--------|
+| `gainers` | `change_pct DESC` | `change_pct > 0` |
+| `losers` | `change_pct ASC` | `change_pct < 0` |
+| `highest_yield` | `cy DESC` | `cy > 0` |
+| `unusual_volume` | `volume / avg_volume_10d DESC` | `volume > 3 × avg_volume_10d` |
+
+---
+
+### `GET /api/securities`
+
+Paginated list of all securities with price and yield data. Powers the Screener page AG Grid.
+
+- **Auth**: Public (Free users see limited columns. Column gating is handled on the frontend.)
+- **Cache**: Redis, 60s TTL
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `page` | integer | Page number (1-based). Default `1`. |
+| `limit` | integer | Rows per page. Default `50`, max `200`. |
+| `sort` | string | Column to sort by. Any field in the response object is valid. Default `symbol`. |
+| `order` | string | `"asc"` or `"desc"`. Default `"asc"`. |
+| `search` | string | Filter by symbol or company name. |
+| `sector` | string | Filter by exact sector value (e.g., `"MORTGAGE"`). |
+| `security_type` | string | Filter by security type (e.g., `"Traditional Preferred Stock, PFD"`). |
+| `fi_type` | string | Filter by `"Fixed"`, `"Fixed-to-Float"`, or `"Floating"`. |
+| `exchange` | string | Filter by `"XNYS"` or `"XNAS"`. |
+| `min_cy` | float | Minimum current yield (%). |
+| `max_cy` | float | Maximum current yield (%). |
+| `min_ytw` | float | Minimum yield to worst (%). |
+| `is_cumulative` | boolean | Filter cumulative/non-cumulative. |
+| `is_suspended` | boolean | Filter by dividend suspension status. |
+| `call_date_before` | date | Filter: call date on or before this date (`YYYY-MM-DD`). |
+| `call_date_after` | date | Filter: call date on or after this date. |
+| `has_maturity` | boolean | `true` = only securities with a maturity date (baby bonds, ETDs). |
+| `common_stock` | string | Filter securities by parent company common stock symbol (e.g., `"ABR"`). |
+
+**Response** `200 OK`:
+```json
+{
+  "total": 693,
+  "page": 1,
+  "limit": 50,
+  "pages": 14,
+  "data": [
+    {
+      "symbol": "ABRpD",
+      "company_name": "Arbor Realty Trust, Inc. 6.375% Series D...",
+      "sector": "MORTGAGE",
+      "security_type": "Traditional Preferred Stock, PFD",
+      "fi_type": "Fixed",
+      "exchange": "XNYS",
+      "par": 25.0,
+      "coupon": 6.375,
+      "annual_amount": 1.5938,
+      "frequency": 4,
+      "call_date": "2026-06-02",
+      "maturity_date": null,
+      "is_cumulative": true,
+      "is_suspended": false,
+      "seniority": "Junior Subordinated",
+      "ipo_date": "2021-05-25",
+      "last": 17.45,
+      "net_change": -0.03,
+      "change_pct": -0.1716,
+      "volume": 2579,
+      "close": 17.48,
+      "avg_volume_10d": 10079.74,
+      "accumulated_dividend": 0.1119,
+      "last_stripped": 17.3381,
+      "par_stripped_pct": 69.35,
+      "cy": 9.1335,
+      "cy_div": 9.1324,
+      "cy_stripped": 9.1925,
+      "current_annual_amount": 1.5938,
+      "ytc_simple": 172.9221,
+      "ytc_xirr": 317.3047,
+      "ytc30": 317.3047,
+      "dividends_until_call": 0.5429,
+      "years_until_call": 0.2682,
+      "ytm_simple": null,
+      "ytm_xirr": null,
+      "dividends_until_maturity": null,
+      "years_until_maturity": null,
+      "yt30": 543.9376,
+      "dividends_until_30": 0.2462,
+      "ytw": 9.1398,
+      "rsi_14": 46.40,
+      "hl_52w_pct": 23.81,
+      "vwap_30": 17.64,
+      "bid_ask_spread": 0.08,
+      "etf_volume_pct": null
+    }
+  ]
+}
+```
+
+---
+
+### `GET /api/securities/{symbol}`
+
+Full detail record for a single security. Returns all fields including ETF holdings, credit ratings, and dividend history.
+
+- **Auth**: Public
+- **Cache**: Redis, 60s TTL
+
+**Path Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `symbol` | string | Security ticker (e.g., `ABRpD`). Case-insensitive. |
+
+**Response** `200 OK`:
+```json
+{
+  "symbol": "ABRpD",
+  "company_name": "...",
+  "cik": "1253986",
+  "common_stock_symbol": "ABR",
+  "cusip": "38923876",
+  "figi": "BBG0116Z9JS1",
+  "sector": "MORTGAGE",
+  "sic_classification": "Real Estate",
+  "gics_industry": "REIT - Mortgage",
+  "par": 25.0,
+  "coupon": 6.375,
+  "annual_amount": 1.5938,
+  "is_tax_deductible": false,
+  "seniority": "Junior Subordinated",
+  "ipo_date": "2021-05-25",
+  "security_type": "Traditional Preferred Stock, PFD",
+  "fi_type": "Fixed",
+  "issue_size": 9200000,
+  "exchange": "XNYS",
+  "call_date": "2026-06-02",
+  "maturity_date": null,
+  "is_cumulative": true,
+  "is_suspended": false,
+  "distribution_dates": "1/30, 4/30, 7/30 & 10/30",
+  "frequency": 4,
+  "price": { "last": 17.45, "close": 17.48, "net_change": -0.03, "change_pct": -0.1716, "volume": 2579, "avg_volume_10d": 10079.74, "bid": 17.44, "ask": 17.52, "high_52w": 20.50, "low_52w": 16.10, "fetched_at": "2026-02-26T14:00:00Z" },
+  "calculated": { "cy": 9.1335, "ytw": 9.1398, "ytc_xirr": 317.3047, "ytm_xirr": null, "accumulated_dividend": 0.1119, "last_stripped": 17.3381, "rsi_14": 46.40 },
+  "floating_rate_params": null,
+  "credit_ratings": { "sp_rating": null, "moodys_rating": null, "fitch_rating": null },
+  "recent_dividends": [
+    { "ex_date": "2026-01-15", "payment_date": "2026-01-30", "amount": 0.3984, "declared_date": null }
+  ],
+  "etf_holdings": [
+    { "etf_symbol": "PFF", "shares": 698884, "weight_pct": 7.5966, "market_value": 12195525.80, "delta_10d": null, "snapshot_date": "2026-02-24" }
+  ],
+  "earnings": { "eps_report_date": "2024-03-19", "eps": null, "eps_estimated": null, "eps_surprise": null, "next_report_date": null }
+}
+```
+
+**Response** `404 Not Found` if symbol does not exist.
+
+---
+
+### `GET /api/securities/search`
+
+Lightweight symbol/name search for autocomplete inputs (e.g., Portfolio "Add Position", Yield Calculator "Load from Symbol").
+
+- **Auth**: Public
+- **Cache**: None (fast query, no cache needed)
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `q` | string | Search term. Matches symbol prefix or company name (contains). Min 2 characters. |
+| `limit` | integer | Max results. Default `10`, max `20`. |
+
+**Response** `200 OK`:
+```json
+[
+  { "symbol": "ABRpD", "company_name": "Arbor Realty Trust, Inc. 6.375% Series D...", "sector": "MORTGAGE" },
+  { "symbol": "ABRpE", "company_name": "Arbor Realty Trust, Inc. 6.25% Series E...", "sector": "MORTGAGE" }
+]
+```
+
+---
+
+## 3. Calculations
+
+**Router**: `backend/routers/calculations.py` | **Milestone**: 11+
+
+Triggers batch yield recalculations. Not called by users directly — called by scheduled jobs and the admin panel.
+
+---
+
+### `POST /api/calculations/run`
+
+Trigger a full recalculation of all yield metrics for all (or specified) securities. Writes results to `calculated_metrics`.
+
+- **Auth**: Admin
+- **Cache**: Invalidates all screener caches after completion
+
+**Request Body**:
+```json
+{
+  "symbols": ["ABRpD", "ABRpE"],
+  "force": false
+}
+```
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `symbols` | array of strings | No | If provided, recalculate only these symbols. If omitted, recalculate all. |
+| `force` | boolean | No | If `true`, recalculate even if data hasn't changed since last run. Default `false`. |
+
+**Response** `200 OK`:
+```json
+{
+  "status": "completed",
+  "symbols_processed": 693,
+  "symbols_failed": 0,
+  "elapsed_seconds": 14.2,
+  "calculated_at": "2026-02-26T14:35:00Z"
+}
+```
+
+---
+
+### `GET /api/calculations/status`
+
+Check the status of the last calculation run.
+
+- **Auth**: Admin
+- **Cache**: None
+
+**Response** `200 OK`:
+```json
+{
+  "last_run_at": "2026-02-26T14:35:00Z",
+  "symbols_total": 693,
+  "symbols_with_stale_calculations": 12,
+  "oldest_calculation": "2026-02-26T08:00:00Z"
+}
+```
+
+---
+
+## 4. ETF Holdings
+
+**Router**: `backend/routers/etf_holdings.py` | **Milestone**: 22
+
+---
+
+### `GET /api/etf-holdings/{etf_symbol}`
+
+Holdings list for a specific ETF on a given date. Powers the ETF Holdings page.
+
+- **Auth**: Public (page visible to all; full data requires Basic+ subscription. Free users see a message prompting upgrade.)
+- **Cache**: Redis, 300s TTL
+
+**Path Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `etf_symbol` | string | One of the 14 ETF tickers (e.g., `PFF`). Case-insensitive. |
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `date` | date | Snapshot date (`YYYY-MM-DD`). Defaults to most recent available. |
+| `sort` | string | Column to sort by. Default `weight_pct`. |
+| `order` | string | `"asc"` or `"desc"`. Default `"desc"`. |
+
+**Response** `200 OK`:
+```json
+{
+  "etf_symbol": "PFF",
+  "snapshot_date": "2026-02-24",
+  "total_holdings": 448,
+  "data": [
+    {
+      "symbol": "ABRpD",
+      "company_name": "Arbor Realty Trust, Inc. 6.375% Series D...",
+      "sector": "MORTGAGE",
+      "shares": 698884,
+      "weight_pct": 7.5966,
+      "market_value": 12195525.80,
+      "delta_10d": null,
+      "last": 17.45,
+      "cy": 9.1335
+    }
+  ]
+}
+```
+
+**Response** `404 Not Found` if ETF symbol is not one of the 14 tracked ETFs.
+
+---
+
+### `GET /api/etf-holdings/{etf_symbol}/dates`
+
+List available snapshot dates for an ETF (for the date picker on the ETF Holdings page).
+
+- **Auth**: Public (same gating as above)
+- **Cache**: Redis, 3600s TTL
+
+**Response** `200 OK`:
+```json
+{
+  "etf_symbol": "PFF",
+  "available_dates": ["2026-02-24", "2026-02-21", "2026-02-20", "..."]
+}
+```
+
+---
+
+### `GET /api/etf-holdings/{etf_symbol}/compare`
+
+Compare holdings between two dates. Returns securities that were added, removed, or changed in weight.
+
+- **Auth**: Public (same gating as above)
+- **Cache**: None
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `date_from` | date | Earlier date (`YYYY-MM-DD`). Required. |
+| `date_to` | date | Later date (`YYYY-MM-DD`). Required. |
+
+**Response** `200 OK`:
+```json
+{
+  "etf_symbol": "PFF",
+  "date_from": "2026-01-01",
+  "date_to": "2026-02-24",
+  "added": [{ "symbol": "XYZpA", "shares": 50000, "weight_pct": 0.12 }],
+  "removed": [{ "symbol": "OLDpB", "last_shares": 30000 }],
+  "changed": [
+    { "symbol": "ABRpD", "shares_from": 650000, "shares_to": 698884, "shares_delta": 48884, "weight_delta": 0.52 }
+  ]
+}
+```
+
+---
+
+## 5. Benchmarks
+
+**Router**: `backend/routers/benchmarks.py` | **Milestone**: 16
+
+---
+
+### `GET /api/benchmarks`
+
+Current values of all tracked benchmark rates. Used in Screener (Benchmark Rate column) and floating-rate calculations.
+
+- **Auth**: Public
+- **Cache**: Redis, 3600s TTL
+
+**Response** `200 OK`:
+```json
+{
+  "fetched_at": "2026-02-26T07:05:00Z",
+  "rates": [
+    { "benchmark_type": "SOFR3M", "rate_value": 4.3168, "rate_date": "2026-02-25" },
+    { "benchmark_type": "SOFR", "rate_value": 4.3050, "rate_date": "2026-02-25" },
+    { "benchmark_type": "T5Y", "rate_value": 4.1200, "rate_date": "2026-02-25" },
+    { "benchmark_type": "T10Y", "rate_value": 4.4500, "rate_date": "2026-02-25" }
+  ]
+}
+```
+
+---
+
+### `GET /api/benchmarks/{benchmark_type}/history`
+
+Historical rate values for charting on the homepage dashboard.
+
+- **Auth**: Public
+- **Cache**: Redis, 3600s TTL
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `days` | integer | How many days of history to return. Default `90`, max `365`. |
+
+**Response** `200 OK`:
+```json
+{
+  "benchmark_type": "SOFR3M",
+  "data": [
+    { "date": "2026-02-25", "rate_value": 4.3168 },
+    { "date": "2026-02-24", "rate_value": 4.3200 }
+  ]
+}
+```
+
+---
+
+## 6. Dividends
+
+**Router**: `backend/routers/dividends.py` | **Milestone**: 19
+
+---
+
+### `GET /api/dividends/{symbol}`
+
+Dividend history for a single security.
+
+- **Auth**: Public
+- **Cache**: Redis, 300s TTL
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `limit` | integer | Number of recent dividend events to return. Default `12`. |
+
+**Response** `200 OK`:
+```json
+{
+  "symbol": "ABRpD",
+  "frequency": 4,
+  "annual_amount": 1.5938,
+  "dividends": [
+    { "ex_date": "2026-01-15", "payment_date": "2026-01-30", "amount": 0.3984, "declared_date": null },
+    { "ex_date": "2025-10-15", "payment_date": "2025-10-30", "amount": 0.3984, "declared_date": null }
+  ]
+}
+```
+
+---
+
+### `GET /api/dividends/upcoming`
+
+All upcoming ex-dividend events within a date range. Powers the homepage "Nearest Ex-Dividend" widget and Calendar page.
+
+- **Auth**: Public
+- **Cache**: Redis, 300s TTL
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `days_ahead` | integer | Look ahead this many days. Default `30`. |
+| `limit` | integer | Max results. Default `50`. |
+
+**Response** `200 OK`:
+```json
+{
+  "data": [
+    { "symbol": "ABRpD", "company_name": "...", "ex_date": "2026-04-15", "days_to_ex": 48, "amount": 0.3984, "cy": 9.13 }
+  ]
+}
+```
+
+---
+
+## 7. News
+
+**Router**: `backend/routers/news.py` | **Milestone**: 24
+
+---
+
+### `GET /api/news`
+
+Paginated list of financial news articles.
+
+- **Auth**: Public
+- **Cache**: Redis, 900s TTL
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `page` | integer | Page number. Default `1`. |
+| `limit` | integer | Articles per page. Default `20`. |
+| `symbol` | string | Filter to articles tagged with this symbol. |
+| `category` | string | Filter by category (`"dividend"`, `"earnings"`, `"credit rating"`, `"general"`). |
+
+**Response** `200 OK`:
+```json
+{
+  "total": 245,
+  "page": 1,
+  "limit": 20,
+  "data": [
+    {
+      "id": 1,
+      "headline": "Arbor Realty Trust Declares Preferred Stock Dividends",
+      "summary": "Arbor Realty Trust announced quarterly dividends on its preferred stock series...",
+      "source_name": "Globe Newswire",
+      "source_url": "https://...",
+      "published_at": "2026-02-15T12:00:00Z",
+      "tagged_symbols": ["ABRpD", "ABRpE", "ABRpF"],
+      "category": "dividend"
+    }
+  ]
+}
+```
+
+---
+
+## 8. Calendar
+
+**Router**: `backend/routers/calendar.py` | **Milestone**: 25
+
+---
+
+### `GET /api/calendar/dividends`
+
+All ex-dividend events within a calendar month. Powers the dividend calendar view.
+
+- **Auth**: Public
+- **Cache**: Redis, 300s TTL
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `year` | integer | Year (e.g., `2026`). Required. |
+| `month` | integer | Month 1–12. Required. |
+
+**Response** `200 OK`:
+```json
+{
+  "year": 2026,
+  "month": 4,
+  "events": {
+    "2026-04-15": [
+      { "symbol": "ABRpD", "amount": 0.3984, "cy": 9.13 },
+      { "symbol": "ABRpE", "amount": 0.3906, "cy": 9.00 }
+    ],
+    "2026-04-01": [
+      { "symbol": "ACGLN", "amount": 0.5000, "cy": 6.25 }
+    ]
+  }
+}
+```
+
+---
+
+### `GET /api/calendar/earnings`
+
+Upcoming parent company earnings dates. Powers the earnings calendar tab.
+
+- **Auth**: Public
+- **Cache**: Redis, 3600s TTL
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `year` | integer | Year. Required. |
+| `month` | integer | Month 1–12. Required. |
+
+**Response** `200 OK`:
+```json
+{
+  "year": 2026,
+  "month": 4,
+  "events": {
+    "2026-04-22": [
+      { "common_stock_symbol": "ABR", "company_name": "Arbor Realty Trust", "next_eps_estimated": 0.42, "preferred_symbols": ["ABRpD", "ABRpE", "ABRpF"] }
+    ]
+  }
+}
+```
+
+---
+
+## 9. Groups
+
+**Router**: `backend/routers/groups.py` | **Milestone**: 27
+
+---
+
+### `GET /api/groups`
+
+Aggregate statistics for all securities grouped by a dimension.
+
+- **Auth**: Public
+- **Cache**: Redis, 120s TTL
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `by` | string | Grouping dimension. Required. One of: `"sector"`, `"gics_industry"`, `"security_type"`, `"fi_type"`, `"seniority"`, `"exchange"`, `"sp_rating_bucket"`, `"benchmark_type"`. |
+
+**Response** `200 OK` (example: `by=sector`):
+```json
+{
+  "group_by": "sector",
+  "data": [
+    {
+      "group_value": "MORTGAGE",
+      "count": 87,
+      "avg_cy": 8.92,
+      "avg_ytw": 9.15,
+      "avg_last": 21.40,
+      "avg_par_stripped_pct": 85.6,
+      "total_market_cap": 4200000000
+    },
+    {
+      "group_value": "BANKING",
+      "count": 142,
+      "avg_cy": 6.75,
+      "avg_ytw": 7.10,
+      "avg_last": 23.80,
+      "avg_par_stripped_pct": 95.2,
+      "total_market_cap": 12600000000
+    }
+  ]
+}
+```
+
+---
+
+## 10. Yield Calculator
+
+**Router**: `backend/routers/yield_calc.py` | **Milestone**: 28
+
+Stateless calculation endpoint. Takes raw security parameters and returns all yield metrics. Does not read from or write to the database.
+
+---
+
+### `POST /api/yield-calculator/calculate`
+
+Calculate all yield metrics for given inputs. Used by the interactive Yield Calculator page.
+
+- **Auth**: Auth (basic tier+)
+- **Cache**: None (user input, no caching)
+
+**Request Body**:
+```json
+{
+  "last_price": 17.45,
+  "par": 25.0,
+  "annual_amount": 1.5938,
+  "frequency": 4,
+  "fi_type": "Fixed",
+  "call_date": "2026-06-02",
+  "maturity_date": null,
+  "distribution_dates": "1/30, 4/30, 7/30 & 10/30",
+  "benchmark_type": null,
+  "benchmark_spread": null,
+  "arrc_value": null,
+  "min_rate": null,
+  "max_rate": null,
+  "is_pro_rata": false
+}
+```
+
+**Response** `200 OK`:
+```json
+{
+  "cy": 9.1335,
+  "cy_stripped": 9.1925,
+  "accumulated_dividend": 0.1119,
+  "last_stripped": 17.3381,
+  "par_stripped_pct": 69.35,
+  "ytc_simple": 172.9221,
+  "ytc_xirr": 317.3047,
+  "ytc30": 317.3047,
+  "dividends_until_call": 0.5429,
+  "years_until_call": 0.2682,
+  "ytm_simple": null,
+  "ytm_xirr": null,
+  "yt30": 543.9376,
+  "ytw": 9.1398,
+  "cash_flows": [
+    { "date": "2026-04-30", "amount": 0.3984, "type": "dividend" },
+    { "date": "2026-06-02", "amount": 25.0, "type": "redemption" }
+  ]
+}
+```
+
+---
+
+## 11. Auth
+
+**Router**: `backend/routers/auth.py` | **Milestone**: 31
+
+---
+
+### `POST /api/auth/register`
+
+Create a new user account.
+
+- **Auth**: Public
+- **Cache**: None
+
+**Request Body**:
+```json
+{
+  "email": "user@example.com",
+  "password": "strongpassword123",
+  "display_name": "John"
+}
+```
+
+**Response** `201 Created`:
+```json
+{
+  "id": 42,
+  "email": "user@example.com",
+  "display_name": "John",
+  "subscription_tier": "free"
+}
+```
+
+**Response** `400 Bad Request` if email already exists.
+
+---
+
+### `POST /api/auth/login`
+
+Authenticate a user and return a JWT.
+
+- **Auth**: Public
+- **Cache**: None
+
+**Request Body**:
+```json
+{
+  "email": "user@example.com",
+  "password": "strongpassword123"
+}
+```
+
+**Response** `200 OK`:
+```json
+{
+  "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "token_type": "bearer",
+  "expires_in": 86400,
+  "user": {
+    "id": 42,
+    "email": "user@example.com",
+    "display_name": "John",
+    "subscription_tier": "free",
+    "is_admin": false
+  }
+}
+```
+
+**Response** `401 Unauthorized` if credentials are wrong.
+
+---
+
+### `GET /api/auth/me`
+
+Get the currently authenticated user's profile.
+
+- **Auth**: Auth
+
+**Response** `200 OK`:
+```json
+{
+  "id": 42,
+  "email": "user@example.com",
+  "display_name": "John",
+  "subscription_tier": "basic",
+  "is_admin": false,
+  "subscription_valid_until": "2027-02-26T00:00:00Z"
+}
+```
+
+---
+
+## 12. Portfolios
+
+**Router**: `backend/routers/portfolios.py` | **Milestone**: 32
+
+All portfolio endpoints require authentication. Users can only access their own portfolios.
+
+---
+
+### `GET /api/portfolios`
+
+List all portfolios for the authenticated user.
+
+- **Auth**: Auth
+
+**Response** `200 OK`:
+```json
+[
+  { "id": 1, "name": "Income Portfolio", "description": "High yield picks", "holding_count": 12, "total_value": 54320.00, "total_annual_income": 4815.00, "created_at": "2026-01-01T00:00:00Z" }
+]
+```
+
+---
+
+### `POST /api/portfolios`
+
+Create a new portfolio.
+
+- **Auth**: Auth
+
+**Request Body**:
+```json
+{ "name": "Income Portfolio", "description": "High yield picks" }
+```
+
+**Response** `201 Created`:
+```json
+{ "id": 1, "name": "Income Portfolio", "description": "High yield picks", "created_at": "2026-02-26T14:00:00Z" }
+```
+
+---
+
+### `GET /api/portfolios/{portfolio_id}`
+
+Get full portfolio detail with all holdings and computed metrics.
+
+- **Auth**: Auth (must own portfolio)
+
+**Response** `200 OK`:
+```json
+{
+  "id": 1,
+  "name": "Income Portfolio",
+  "total_value": 54320.00,
+  "total_cost": 51000.00,
+  "unrealized_pnl": 3320.00,
+  "unrealized_pnl_pct": 6.51,
+  "total_annual_income": 4815.00,
+  "weighted_avg_cy": 8.86,
+  "holdings": [
+    {
+      "symbol": "ABRpD",
+      "company_name": "...",
+      "shares": 200,
+      "cost_basis_per_share": 17.20,
+      "current_price": 17.45,
+      "current_value": 3490.00,
+      "unrealized_pnl": 50.00,
+      "unrealized_pnl_pct": 1.45,
+      "annual_income": 318.76,
+      "cy": 9.13
+    }
+  ]
+}
+```
+
+---
+
+### `POST /api/portfolios/{portfolio_id}/holdings`
+
+Add a position to a portfolio.
+
+- **Auth**: Auth
+
+**Request Body**:
+```json
+{ "symbol": "ABRpD", "shares": 200, "cost_basis_per_share": 17.20, "notes": "Bought on dip" }
+```
+
+**Response** `201 Created`: Returns the created holding object.
+
+---
+
+### `PUT /api/portfolios/{portfolio_id}/holdings/{holding_id}`
+
+Update a position (shares or cost basis).
+
+- **Auth**: Auth
+
+**Request Body**:
+```json
+{ "shares": 250, "cost_basis_per_share": 17.10 }
+```
+
+**Response** `200 OK`: Returns the updated holding object.
+
+---
+
+### `DELETE /api/portfolios/{portfolio_id}/holdings/{holding_id}`
+
+Remove a position from a portfolio.
+
+- **Auth**: Auth
+
+**Response** `204 No Content`
+
+---
+
+### `DELETE /api/portfolios/{portfolio_id}`
+
+Delete an entire portfolio and all its holdings.
+
+- **Auth**: Auth
+
+**Response** `204 No Content`
+
+---
+
+### `GET /api/portfolios/{portfolio_id}/export`
+
+Export portfolio holdings as a CSV file.
+
+- **Auth**: Auth
+
+**Response** `200 OK` with `Content-Type: text/csv` and `Content-Disposition: attachment; filename="portfolio.csv"`.
+
+---
+
+## 13. Saved Screeners
+
+**Router**: `backend/routers/screeners.py` | **Milestone**: 10+
+
+Users can save and reload screener configurations (filters, column visibility, sort order).
+
+---
+
+### `GET /api/screeners`
+
+List all saved screeners for the authenticated user.
+
+- **Auth**: Auth
+
+**Response** `200 OK`:
+```json
+[
+  { "id": 1, "name": "High Yield BBs", "created_at": "2026-02-01T00:00:00Z", "updated_at": "2026-02-15T00:00:00Z" }
+]
+```
+
+---
+
+### `POST /api/screeners`
+
+Save a new screener configuration.
+
+- **Auth**: Auth
+
+**Request Body**:
+```json
+{
+  "name": "High Yield BBs",
+  "filter_config": { "cy": { "filterType": "number", "type": "greaterThan", "filter": 8 } },
+  "column_config": [{ "colId": "symbol", "width": 100, "hide": false }],
+  "sort_config": [{ "colId": "cy", "sort": "desc" }]
+}
+```
+
+**Response** `201 Created`: Returns the created screener object with `id`.
+
+---
+
+### `PUT /api/screeners/{screener_id}`
+
+Update an existing saved screener.
+
+- **Auth**: Auth (must own screener)
+
+**Request Body**: Same shape as POST (partial updates accepted).
+
+**Response** `200 OK`: Returns the updated screener object.
+
+---
+
+### `DELETE /api/screeners/{screener_id}`
+
+Delete a saved screener.
+
+- **Auth**: Auth (must own screener)
+
+**Response** `204 No Content`
+
+---
+
+## 14. SEC Filings
+
+**Router**: `backend/routers/edgar.py` | **Milestone**: 33
+
+---
+
+### `GET /api/edgar/filings`
+
+Search SEC EDGAR filings by company symbol or CIK.
+
+- **Auth**: Public
+- **Cache**: Redis, 3600s TTL (filings don't change often)
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `symbol` | string | Security or common stock symbol. Will resolve CIK automatically. |
+| `cik` | string | Direct CIK lookup (alternative to symbol). |
+| `type` | string | Filter by filing type (e.g., `"8-K"`, `"10-K"`, `"10-Q"`, `"S-3"`). |
+| `limit` | integer | Max results. Default `20`. |
+
+**Response** `200 OK`:
+```json
+{
+  "company_name": "Arbor Realty Trust Inc",
+  "cik": "1253986",
+  "filings": [
+    {
+      "accession_number": "0001253986-26-000012",
+      "filing_type": "8-K",
+      "filed_at": "2026-02-15",
+      "description": "Dividend declaration",
+      "edgar_url": "https://www.sec.gov/Archives/edgar/data/1253986/..."
+    }
+  ]
+}
+```
+
+---
+
+## 15. Admin
+
+**Router**: `backend/routers/admin.py` | **Milestone**: 34
+
+All admin endpoints require `is_admin = true`. Regular auth tokens return `403 Forbidden`.
+
+---
+
+### `PUT /api/admin/securities/{symbol}`
+
+Update any field on a security record (data correction).
+
+- **Auth**: Admin
+
+**Request Body**: Partial object with fields to update.
+```json
+{ "call_date": "2026-09-15", "seniority": "Senior" }
+```
+
+**Response** `200 OK`: Returns full updated security object.
+
+---
+
+### `POST /api/admin/securities`
+
+Add a new security (newly listed preferred stock).
+
+- **Auth**: Admin
+
+**Request Body**: Full security object (same fields as `securities` table).
+
+**Response** `201 Created`: Returns created security object.
+
+---
+
+### `PUT /api/admin/credit-ratings/{symbol}`
+
+Update credit ratings for a security.
+
+- **Auth**: Admin
+
+**Request Body**:
+```json
+{
+  "sp_rating": "BB+",
+  "sp_outlook": "Stable",
+  "sp_date": "2025-06-01",
+  "moodys_rating": "Ba1",
+  "moodys_outlook": "Negative",
+  "moodys_date": "2025-03-15"
+}
+```
+
+**Response** `200 OK`: Returns updated credit rating object.
+
+---
+
+### `POST /api/admin/credit-ratings/bulk`
+
+Bulk import credit ratings from a CSV upload.
+
+- **Auth**: Admin
+
+**Request**: `multipart/form-data` with a `file` field (CSV).
+
+**CSV Format**:
+```
+symbol,sp_rating,sp_outlook,sp_date,moodys_rating,moodys_outlook,moodys_date,fitch_rating,fitch_outlook,fitch_date
+ABRpD,BB+,Stable,2025-06-01,,,,,
+```
+
+**Response** `200 OK`:
+```json
+{ "rows_processed": 25, "rows_updated": 23, "rows_skipped": 2, "errors": [] }
+```
+
+---
+
+### `GET /api/admin/data-quality`
+
+Dashboard showing data completeness: which securities are missing ratings, dividends, prices, etc.
+
+- **Auth**: Admin
+
+**Response** `200 OK`:
+```json
+{
+  "total_securities": 693,
+  "missing_prices": 4,
+  "missing_credit_ratings": 512,
+  "missing_dividends_last_90d": 8,
+  "suspended_dividends": 6,
+  "stale_calculations": 0,
+  "missing_call_date": 220,
+  "missing_maturity_date": 580
+}
+```
+
+---
+
+## 16. Comments
+
+**Router**: `backend/routers/comments.py` | **Milestone**: 30
+
+---
+
+### `GET /api/securities/{symbol}/comments`
+
+List comments for a specific security.
+
+- **Auth**: Public (read-only). Auth required to post.
+- **Cache**: None
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `sort` | string | `"newest"` or `"top"`. Default `"newest"`. |
+| `page` | integer | Page number. Default `1`. |
+| `limit` | integer | Comments per page. Default `20`. |
+
+**Response** `200 OK`:
+```json
+{
+  "total": 15,
+  "page": 1,
+  "data": [
+    {
+      "id": 1,
+      "user_display_name": "John",
+      "body": "I think ABRpD is undervalued at this price.",
+      "upvotes": 5,
+      "downvotes": 1,
+      "created_at": "2026-02-20T10:00:00Z",
+      "replies": [
+        { "id": 2, "user_display_name": "Sarah", "body": "Agreed, but watch the call date.", "upvotes": 2, "downvotes": 0, "created_at": "2026-02-20T11:00:00Z" }
+      ]
+    }
+  ]
+}
+```
+
+---
+
+### `POST /api/securities/{symbol}/comments`
+
+Create a comment or reply on a security.
+
+- **Auth**: Auth
+- **Cache**: None
+
+**Request Body**:
+```json
+{ "body": "Comment text here", "parent_comment_id": null }
+```
+
+Set `parent_comment_id` to a comment ID to reply (1 level deep only).
+
+**Response** `201 Created`: Returns the created comment object.
+
+---
+
+### `POST /api/comments/{comment_id}/vote`
+
+Upvote or downvote a comment.
+
+- **Auth**: Auth
+
+**Request Body**:
+```json
+{ "value": 1 }
+```
+
+`value` must be `1` (upvote) or `-1` (downvote). Voting again with the same value removes the vote. Voting with opposite value changes the vote.
+
+**Response** `200 OK`:
+```json
+{ "upvotes": 6, "downvotes": 1 }
+```
+
+---
+
+### `DELETE /api/comments/{comment_id}`
+
+Delete a comment. Only the comment owner or an admin can delete.
+
+- **Auth**: Auth (own comment) or Admin
+
+**Response** `204 No Content`
+
+---
+
+## 17. Common Stock
+
+**Router**: `backend/routers/stocks.py` | **Milestone**: 23+
+
+---
+
+### `GET /api/stocks/{symbol}`
+
+Fetch common stock data (price, fundamentals, sparkline) from Massive API. Used by the Common Stock page and the homepage benchmark charts (PFF, SPY, TLT).
+
+- **Auth**: Public
+- **Cache**: Redis, 300s TTL
+
+**Path Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `symbol` | string | Common stock ticker (e.g., `ABR`, `PFF`, `SPY`). |
+
+**Response** `200 OK`:
+```json
+{
+  "symbol": "ABR",
+  "company_name": "Arbor Realty Trust, Inc.",
+  "last": 14.52,
+  "change_pct": 1.25,
+  "net_change": 0.18,
+  "market_cap": 1800000000,
+  "pe_ratio": 8.5,
+  "eps": 1.71,
+  "dividend_yield": 3.2,
+  "revenue_ttm": 1400000000,
+  "net_income": 320000000,
+  "shares_outstanding": 124000000,
+  "high_52w": 16.20,
+  "low_52w": 10.50,
+  "sparkline_30d": [14.10, 14.25, 14.30, 14.18, 14.52]
+}
+```
+
+---
+
+## 18. Market Breadth
+
+**Router**: `backend/routers/securities.py` | **Milestone**: 23
+
+---
+
+### `GET /api/securities/breadth`
+
+Market breadth indicators for the preferred stock universe. Powers the homepage breadth bars.
+
+- **Auth**: Public
+- **Cache**: Redis, 60s TTL
+
+**Response** `200 OK`:
+```json
+{
+  "advance_decline": { "advancing": 420, "declining": 273, "unchanged": 0 },
+  "new_highs_lows": { "new_highs": 18, "new_lows": 42 },
+  "sma20": { "above": 385, "below": 308 },
+  "sma200": { "above": 448, "below": 245 }
+}
+```
+
+---
+
+## 19. Economic Calendar
+
+**Router**: `backend/routers/calendar.py` | **Milestone**: 23
+
+---
+
+### `GET /api/economic-calendar`
+
+Upcoming macroeconomic events relevant to fixed-income investors (FOMC, CPI, jobs, etc.).
+
+- **Auth**: Public
+- **Cache**: Redis, 3600s TTL
+
+**Query Parameters**:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `limit` | integer | Max events. Default `10`. |
+
+**Response** `200 OK`:
+```json
+{
+  "data": [
+    {
+      "date": "2026-03-18",
+      "time": "14:00 ET",
+      "event": "FOMC Rate Decision",
+      "previous": "4.50%",
+      "forecast": "4.50%",
+      "actual": null
+    }
+  ]
+}
+```
+
+---
+
+## 20. Maps
+
+**Router**: `backend/routers/maps.py` | **Milestone**: 26
+
+---
+
+### `GET /api/maps/common-stocks`
+
+Aggregated data for the treemap heatmap. Returns one entry per unique parent company (common stock), with preferred stock aggregates and common stock market data.
+
+- **Auth**: Public
+- **Cache**: Redis, 120s TTL
+
+**Response** `200 OK`:
+```json
+{
+  "data": [
+    {
+      "common_stock_symbol": "ABR",
+      "company_name": "Arbor Realty Trust, Inc.",
+      "gics_industry": "REIT - Mortgage",
+      "common_stock_price": 14.52,
+      "common_stock_change_pct": 1.25,
+      "market_cap": 1800000000,
+      "preferred_count": 3,
+      "avg_preferred_cy": 8.39,
+      "avg_preferred_ytw": 8.40
+    }
+  ]
+}
+```
+
+---
+
+## 21. Jobs (Internal)
+
+These are not HTTP endpoints called by the frontend. They are internal functions invoked by APScheduler.
+Documented here for completeness so agents know which code file handles each data update.
+
+| Job | File | Schedule | What it Does |
+|-----|------|----------|--------------|
+| Fetch Prices | `backend/jobs/fetch_prices.py` | Every 1–5 min (market hours) | Calls Massive API, updates `prices` table, triggers yield recalc for changed symbols |
+| Fetch Benchmarks | `backend/jobs/fetch_benchmarks.py` | Daily at 7:00 AM ET | Calls FRED API, updates `benchmark_rates` table, triggers yield recalc for all floaters |
+| Fetch Dividends | `backend/jobs/fetch_dividends.py` | Daily at 7:30 AM ET | Calls Massive API, updates `dividends` table, recalculates accumulated dividends |
+| Fetch ETF Holdings | `backend/jobs/fetch_etf_holdings.py` | Daily at 6:00 AM ET | Calls Massive ETF Global API for all 14 ETFs, inserts new snapshot rows into `etf_holdings` |
+| Fetch News | `backend/jobs/fetch_news.py` | Every 6 hours | Calls Finnhub, filters relevant articles, stores in `news_articles` |
+| Recalculate Yields | `backend/jobs/recalculate_yields.py` | Triggered (not scheduled) | Reads updated prices/rates, computes all yield fields, writes to `calculated_metrics` |
+
+---
+
+## Endpoint Summary Table
+
+| Endpoint | Method | Auth | Milestone |
+|----------|--------|------|-----------|
+| `/health` | GET | Public | 4 |
+| `/api/test` | GET | Public | 5 |
+| `/api/securities` | GET | Public | 7 |
+| `/api/securities/top` | GET | Public | 23 |
+| `/api/securities/search` | GET | Public | 7 |
+| `/api/securities/{symbol}` | GET | Public | 7 |
+| `/api/calculations/run` | POST | Admin | 11 |
+| `/api/calculations/status` | GET | Admin | 11 |
+| `/api/etf-holdings/{etf_symbol}` | GET | Public | 22 |
+| `/api/etf-holdings/{etf_symbol}/dates` | GET | Public | 22 |
+| `/api/etf-holdings/{etf_symbol}/compare` | GET | Public | 22 |
+| `/api/benchmarks` | GET | Public | 16 |
+| `/api/benchmarks/{benchmark_type}/history` | GET | Public | 16 |
+| `/api/dividends/{symbol}` | GET | Public | 19 |
+| `/api/dividends/upcoming` | GET | Public | 19 |
+| `/api/news` | GET | Public | 24 |
+| `/api/calendar/dividends` | GET | Public | 25 |
+| `/api/calendar/earnings` | GET | Public | 25 |
+| `/api/groups` | GET | Public | 27 |
+| `/api/yield-calculator/calculate` | POST | Auth | 28 |
+| `/api/auth/register` | POST | Public | 31 |
+| `/api/auth/login` | POST | Public | 31 |
+| `/api/auth/me` | GET | Auth | 31 |
+| `/api/portfolios` | GET | Auth | 32 |
+| `/api/portfolios` | POST | Auth | 32 |
+| `/api/portfolios/{portfolio_id}` | GET | Auth | 32 |
+| `/api/portfolios/{portfolio_id}/holdings` | POST | Auth | 32 |
+| `/api/portfolios/{portfolio_id}/holdings/{holding_id}` | PUT | Auth | 32 |
+| `/api/portfolios/{portfolio_id}/holdings/{holding_id}` | DELETE | Auth | 32 |
+| `/api/portfolios/{portfolio_id}` | DELETE | Auth | 32 |
+| `/api/portfolios/{portfolio_id}/export` | GET | Auth | 32 |
+| `/api/screeners` | GET | Auth | 10 |
+| `/api/screeners` | POST | Auth | 10 |
+| `/api/screeners/{screener_id}` | PUT | Auth | 10 |
+| `/api/screeners/{screener_id}` | DELETE | Auth | 10 |
+| `/api/edgar/filings` | GET | Public | 33 |
+| `/api/admin/securities/{symbol}` | PUT | Admin | 34 |
+| `/api/admin/securities` | POST | Admin | 34 |
+| `/api/admin/credit-ratings/{symbol}` | PUT | Admin | 34 |
+| `/api/admin/credit-ratings/bulk` | POST | Admin | 34 |
+| `/api/securities/breadth` | GET | Public | 23 |
+| `/api/securities/{symbol}/comments` | GET | Public | 30 |
+| `/api/securities/{symbol}/comments` | POST | Auth | 30 |
+| `/api/comments/{comment_id}/vote` | POST | Auth | 30 |
+| `/api/comments/{comment_id}` | DELETE | Auth | 30 |
+| `/api/stocks/{symbol}` | GET | Public | 23+ |
+| `/api/economic-calendar` | GET | Public | 23 |
+| `/api/maps/common-stocks` | GET | Public | 26 |
+| `/api/admin/data-quality` | GET | Admin | 34 |

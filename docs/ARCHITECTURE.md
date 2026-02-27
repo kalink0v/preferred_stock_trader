@@ -1,0 +1,417 @@
+# Architecture Overview
+
+> **Purpose of this file**: Any agent working on this project should read this file FIRST.
+> It describes what the project is, the tech stack, folder structure, how the pieces connect,
+> and the key design decisions. For formulas, see FORMULAS.md. For database columns, see DATA_DICTIONARY.md.
+
+## What Is This Project?
+
+**Preferred Stock Trader** is a financial webapp focused exclusively on US preferred stocks and baby bonds.
+Think of it as a specialized version of [finviz.com](https://finviz.com/) but for the ~700 preferred
+securities traded in the US market.
+
+It is a **public paid SaaS product** with free and paid subscription tiers (via Stripe).
+
+### Pages
+
+| Page | Purpose |
+|------|---------|
+| **Home** | Dashboard with PFF/SPY/TLT benchmark charts, market breadth indicators, top movers (gainers/losers/unusual volume), upcoming events (ex-dividend/earnings), economic calendar, benchmark rates, latest news |
+| **Screener** | AG Grid table with 150+ columns. 5 preset views (Overview, Yield, Dividend, ETF Exposure, Fundamentals). Save/load screener configs. Sortable, filterable, columns togglable. |
+| **Security Detail** | Full profile page for a single preferred stock or baby bond: TradingView chart, key stats, all yield variants, dividend history, floating rate params, credit ratings, technical indicators, ETF exposure, related securities, user comments |
+| **Common Stock** | Parent company page: common stock chart, fundamentals (P/E, EPS, market cap), list of all preferred issues from this company |
+| **ETF Holdings** | Track 14 preferred-stock ETFs (PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD). Daily snapshots, date comparison, deltas. Public page; full data for paid users. |
+| **News** | Aggregated financial news filtered for preferred stock relevance |
+| **Calendar** | Dividend calendar (weekly timeline of ex-dates) + Earnings calendar (parent company earnings) |
+| **Maps** | D3.js treemap heatmap of parent companies (common stocks) grouped by GICS Industry, colored by change% or avg preferred CY, sized by market cap or preferred issue count |
+| **Groups** | Aggregate statistics grouped by sector, GICS industry, security type, seniority, rating, benchmark, exchange |
+| **Yield Calculator** | Interactive tool: input security params, get all yield metrics with projected cash flow table |
+| **Portfolio** | Per-user portfolio creation: track positions, P&L, yield income, upcoming dividends |
+| **SEC Filings** | Search EDGAR filings by company |
+| **Admin** | Manual data entry for credit ratings, corrections, new securities |
+
+---
+
+## Tech Stack
+
+### Frontend
+
+| Technology | Version | Purpose |
+|-----------|---------|---------|
+| **Next.js** | 14+ (App Router) | React framework with SSR for SEO, file-based routing, API routes |
+| **TypeScript** | 5+ | Type safety across the frontend |
+| **Tailwind CSS** | 3+ | Utility-first styling, dark/light theme |
+| **AG Grid Community** | Latest | High-performance data table for the Screener (700 rows, 150+ columns) |
+| **Lightweight Charts** | Latest (by TradingView) | Price charts on security detail pages |
+| **Recharts** | Latest | General-purpose charts (bar charts, line charts for widgets) |
+| **D3.js** | 7+ | Treemap heatmap for the Maps page |
+| **Auth.js (NextAuth)** | 5+ | User authentication (email/password, JWT) |
+
+**Why Next.js?** SSR is critical for SEO on a public paid site. The React ecosystem has the best
+data table (AG Grid) and charting libraries. App Router provides clean file-based routing.
+
+### Backend
+
+| Technology | Version | Purpose |
+|-----------|---------|---------|
+| **Python** | 3.12+ | All backend logic, calculations, data pipelines |
+| **FastAPI** | 0.100+ | Async REST API framework with auto-generated Swagger docs |
+| **SQLAlchemy** | 2.0+ (async) | ORM for database models and queries |
+| **Alembic** | Latest | Database migration management |
+| **Pydantic** | 2+ | Request/response validation, settings management |
+| **APScheduler** | 3.10+ | Background job scheduler (price fetching, ETF holdings sync, yield recalculation) |
+| **SciPy** | Latest | XIRR solver for YTC/YTM calculations (scipy.optimize.brentq) |
+| **NumPy** | Latest | Numerical calculations (RSI, VWAP, etc.) |
+| **Pandas** | Latest | CSV import, data manipulation |
+| **httpx** | Latest | Async HTTP client for external API calls |
+| **redis-py** | Latest | Redis client for caching |
+| **bcrypt** | Latest | Password hashing |
+| **python-jose** | Latest | JWT token creation and validation |
+
+**Why Python over Node.js for backend?** The core value is in financial calculations (XIRR, floating
+rate coupons, accumulated dividends with day-count conventions). Python with SciPy/NumPy is the
+standard for quantitative finance. Python is also superior for data pipelines and API integrations.
+
+### Database
+
+| Technology | Purpose |
+|-----------|---------|
+| **PostgreSQL 16** | Primary relational database. Stores securities, prices, dividends, ETF holdings, users, portfolios. |
+| **Redis 7** | Caching layer. Caches API responses (60s TTL for prices), rate limiting, session storage. |
+
+**Why PostgreSQL?** Complex screener queries with multi-column filters, time-series ETF data with
+proper indexing, JSONB for flexible fields (ETF delta arrays), full-text search for news.
+
+### External APIs
+
+> **IMPORTANT**: We do NOT scrape fund websites for ETF holdings. All market data comes from
+> proper APIs. If we ever need data not covered below, research available APIs first.
+
+| API | Cost | Data Provided |
+|-----|------|---------------|
+| **Massive (formerly Polygon.io)** | ~$29-79/mo | **Primary unified data provider.** Base URL: `api.massive.com`. Stock prices (live/delayed/real-time), quotes, aggregates, dividends, stock details, earnings, historical data. **Common stock prices and fundamentals** for the Common Stock page and homepage benchmark charts (PFF, SPY, TLT). **ETF holdings/constituents via ETF Global add-on** (covers PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD -- includes shares held, weight %, market value, effective date, historical snapshots). |
+| **FRED API** | Free | Benchmark rates: SOFR, Treasury yields (5Y, 10Y, 30Y). Authoritative source for interest rates. |
+| **SEC EDGAR** | Free (10 req/sec) | Company filings, prospectus data |
+| **Finnhub** | Free tier | Financial news |
+| **Stripe** | Transaction fees | Subscription payments |
+
+### Infrastructure
+
+| Component | Purpose |
+|-----------|---------|
+| **Docker Compose** | Local development: PostgreSQL, Redis, FastAPI, Next.js all containerized |
+| **Vercel** (planned) | Frontend deployment (free tier, optimized for Next.js) |
+| **DigitalOcean or AWS** (planned) | Backend + database deployment |
+| **Cloudflare** (planned) | CDN, DNS, SSL, DDoS protection |
+| **Sentry** (planned) | Error monitoring |
+
+---
+
+## Folder Structure
+
+```
+Preferred_Stock_Trader_WEBAPP/
+│
+├── frontend/                     # Next.js 14 application
+│   ├── src/
+│   │   ├── app/                  # App Router pages
+│   │   │   ├── page.tsx          # Homepage
+│   │   │   ├── screener/
+│   │   │   │   └── page.tsx      # Screener page
+│   │   │   ├── etf-holdings/
+│   │   │   │   └── page.tsx      # ETF Holdings page
+│   │   │   ├── news/
+│   │   │   │   └── page.tsx      # News page
+│   │   │   ├── calendar/
+│   │   │   │   └── page.tsx      # Calendar page
+│   │   │   ├── maps/
+│   │   │   │   └── page.tsx      # Maps (heatmap) page
+│   │   │   ├── groups/
+│   │   │   │   └── page.tsx      # Groups page
+│   │   │   ├── yield-calculator/
+│   │   │   │   └── page.tsx      # Yield Calculator page
+│   │   │   ├── portfolio/
+│   │   │   │   └── page.tsx      # Portfolio page
+│   │   │   ├── security/
+│   │   │   │   └── [symbol]/
+│   │   │   │       └── page.tsx  # Security Detail page
+│   │   │   ├── stock/
+│   │   │   │   └── [symbol]/
+│   │   │   │       └── page.tsx  # Common Stock page
+│   │   │   ├── sec-filings/
+│   │   │   │   └── page.tsx      # SEC Filings page
+│   │   │   ├── admin/
+│   │   │   │   └── page.tsx      # Admin panel
+│   │   │   └── layout.tsx        # Root layout (Header, Footer, theme provider)
+│   │   │
+│   │   ├── components/           # Reusable React components
+│   │   │   ├── Header.tsx
+│   │   │   ├── Footer.tsx
+│   │   │   ├── ThemeToggle.tsx
+│   │   │   └── ...
+│   │   │
+│   │   ├── lib/                  # Utilities
+│   │   │   ├── apiClient.ts      # Centralized API call wrapper
+│   │   │   └── ...
+│   │   │
+│   │   └── types/                # TypeScript type definitions
+│   │       └── ...
+│   │
+│   ├── public/                   # Static assets
+│   ├── package.json
+│   ├── tailwind.config.ts
+│   ├── tsconfig.json
+│   └── next.config.js
+│
+├── backend/                      # Python FastAPI application
+│   ├── main.py                   # FastAPI app entry point
+│   ├── database.py               # Database connection config
+│   ├── config.py                 # Settings / environment variables
+│   │
+│   ├── models/                   # SQLAlchemy ORM models
+│   │   ├── security.py
+│   │   ├── price.py
+│   │   ├── dividend.py
+│   │   ├── benchmark_rate.py
+│   │   ├── credit_rating.py
+│   │   ├── etf_holding.py
+│   │   ├── calculated_metric.py
+│   │   ├── user.py
+│   │   ├── portfolio.py
+│   │   ├── news_article.py
+│   │   └── comment.py
+│   │
+│   ├── routers/                  # API route handlers (grouped by feature)
+│   │   ├── securities.py         # GET /api/securities, GET /api/securities/{symbol}, /breadth
+│   │   ├── calculations.py       # POST /api/calculations/run
+│   │   ├── etf_holdings.py       # GET /api/etf-holdings/{etf_symbol}
+│   │   ├── news.py               # GET /api/news
+│   │   ├── calendar.py           # GET /api/calendar/dividends, /api/calendar/earnings, /api/economic-calendar
+│   │   ├── portfolio.py          # CRUD /api/portfolios
+│   │   ├── auth.py               # POST /api/auth/login, /api/auth/register
+│   │   ├── admin.py              # Admin-only routes
+│   │   ├── comments.py           # GET/POST /api/securities/{symbol}/comments, votes
+│   │   ├── stocks.py             # GET /api/stocks/{symbol} (common stock data via Massive)
+│   │   ├── maps.py               # GET /api/maps/common-stocks
+│   │   └── screeners.py          # CRUD /api/screeners (saved screener configs)
+│   │
+│   ├── calculations/             # Financial calculation engine
+│   │   ├── current_yield.py      # CY FIXED, CY DIV, CY FLOAT, CY Stripped
+│   │   ├── accumulated_dividend.py
+│   │   ├── stripped_price.py
+│   │   ├── yield_to_call.py      # YTC Simple, YTC XIRR, YTC30
+│   │   ├── yield_to_maturity.py  # YTM Simple, YTM XIRR
+│   │   ├── yield_to_worst.py     # YTW = min(all yields)
+│   │   ├── floating_rate.py      # Effective coupon, pro rata
+│   │   ├── dividends_until_date.py # Project future dividends
+│   │   ├── xirr.py               # XIRR solver using scipy
+│   │   └── technical_indicators.py # RSI, VWAP, 52W HL%, Spread
+│   │
+│   ├── services/                 # External API integrations
+│   │   ├── massive_service.py    # Massive (formerly Polygon.io): prices, dividends, details, ETF holdings
+│   │   ├── fred_service.py       # FRED: SOFR, Treasury rates
+│   │   ├── edgar_service.py      # SEC EDGAR: filings
+│   │   └── finnhub_service.py    # Finnhub: news
+│   │
+│   ├── jobs/                     # Scheduled background jobs
+│   │   ├── scheduler.py          # APScheduler configuration
+│   │   ├── fetch_prices.py       # Every 1-5 min during market hours
+│   │   ├── fetch_benchmarks.py   # Daily at 7 AM ET
+│   │   ├── fetch_dividends.py    # Daily at 7:30 AM ET
+│   │   ├── fetch_etf_holdings.py # Daily at 6 AM ET (via Massive ETF Global API)
+│   │   ├── fetch_news.py         # Every 6 hours
+│   │   └── recalculate_yields.py # Triggered after price/rate updates
+│   │
+│   ├── scripts/                  # One-time utility scripts
+│   │   ├── seed_test_data.py     # Insert 5 test securities
+│   │   └── import_csv.py         # Bulk import from Sentian CSV files
+│   │
+│   ├── alembic/                  # Database migrations
+│   │   ├── versions/
+│   │   └── env.py
+│   ├── alembic.ini
+│   │
+│   ├── tests/                    # Unit and integration tests
+│   │   ├── test_current_yield.py
+│   │   ├── test_ytc.py
+│   │   └── ...
+│   │
+│   ├── requirements.txt          # Python dependencies
+│   └── .env                      # Environment variables (not committed)
+│
+├── docs/                         # Project reference documents
+│   ├── ARCHITECTURE.md           # THIS FILE - tech stack, structure, connections
+│   ├── FORMULAS.md               # All financial calculation formulas
+│   ├── DATA_DICTIONARY.md        # Every database column explained
+│   ├── API_PLAN.md               # All planned API endpoints
+│   ├── PAGES_SPEC.md             # Detailed feature spec for every page
+│   ├── PROGRESS.md               # Master checklist of all milestones/steps
+│   └── AGENTS_GUIDE.md           # Instructions for new agents
+│
+├── Sentian/                      # Original data files from the project owner
+│   ├── Screener/
+│   │   ├── Screener_fullDB_filled_with_data_24.02.2026.csv
+│   │   └── Screener_fullDB_Explanaition.txt
+│   ├── ETF Holdings/
+│   │   ├── ETF_Holdings_fullDB_with_data_24.02.2026
+│   │   └── ETF_Holdings_fullDB_Explanaition.txt
+│   └── Page(TOOL) Ideas.txt
+│
+├── docker-compose.yml            # PostgreSQL + Redis for local development
+├── .gitignore
+└── README.md
+```
+
+---
+
+## How the Pieces Connect
+
+```mermaid
+graph TB
+  subgraph browser [User Browser]
+    NextJS["Next.js Frontend<br/>localhost:3000"]
+  end
+
+  subgraph backendServer [Backend Server]
+    FastAPI["FastAPI<br/>localhost:8000"]
+    CalcEngine["Calculation Engine<br/>(Python modules)"]
+    Scheduler["APScheduler<br/>(background jobs)"]
+  end
+
+  subgraph dataStores [Data Stores]
+    Postgres["PostgreSQL<br/>localhost:5432"]
+    Redis["Redis<br/>localhost:6379"]
+  end
+
+  subgraph externalAPIs [External APIs]
+    Massive["Massive API<br/>(prices, dividends,<br/>ETF holdings)"]
+    FRED["FRED API"]
+    EDGAR["SEC EDGAR"]
+    Finnhub["Finnhub"]
+  end
+
+  NextJS -->|"HTTP REST calls<br/>GET /api/securities<br/>POST /api/auth/login"| FastAPI
+  FastAPI -->|"SQL queries"| Postgres
+  FastAPI -->|"Cache read/write"| Redis
+  FastAPI --> CalcEngine
+  CalcEngine -->|"Read prices, dividends<br/>Write calculated_metrics"| Postgres
+
+  Scheduler -->|"Every 5 min: prices<br/>Daily: dividends, ETF holdings"| Massive
+  Scheduler -->|"Daily"| FRED
+  Scheduler -->|"Weekly"| EDGAR
+  Scheduler -->|"Every 6 hours"| Finnhub
+  Scheduler -->|"Store fetched data"| Postgres
+  Scheduler -->|"Trigger after data update"| CalcEngine
+```
+
+### Request Flow (Example: User loads Screener page)
+
+1. User navigates to `/screener` in their browser
+2. Next.js renders the page shell (header, navigation, empty grid)
+3. Frontend calls `GET http://localhost:8000/api/securities?page=1&limit=50&sort=symbol`
+4. FastAPI checks Redis cache for this exact query
+5. If cache miss: FastAPI queries PostgreSQL, joining `securities`, `prices`, and `calculated_metrics`
+6. FastAPI returns JSON array of securities with all computed fields
+7. FastAPI stores result in Redis with 60-second TTL
+8. Frontend populates AG Grid with the data
+9. User interacts (sort, filter) -> new API calls with updated parameters
+
+### Calculation Flow (Example: Prices update)
+
+1. APScheduler triggers `fetch_prices` job every 5 minutes during market hours
+2. Job calls Massive API, gets latest prices for all ~700 symbols
+3. Job writes updated prices to `prices` table in PostgreSQL
+4. Job triggers `recalculate_yields` for any symbols whose price changed
+5. Calculation engine reads security data + new prices + dividend data + benchmark rates
+6. Engine computes: CY, CY Stripped, YTC (simple + XIRR), YTM (simple + XIRR), YT30, YTW, accumulated dividend, stripped price, technical indicators
+7. Engine writes results to `calculated_metrics` table
+8. Redis cache for screener queries is invalidated
+9. Next time a user loads the screener, they see updated data
+
+---
+
+## Key Design Decisions
+
+### 1. Pre-computed Yields (not on-the-fly)
+
+Yield calculations (especially XIRR) are CPU-intensive. We pre-compute them in batch and store
+in the `calculated_metrics` table. The screener reads from this table. Recalculations are triggered
+when prices or benchmark rates change.
+
+### 2. Separate prices and calculated_metrics tables
+
+Raw market data (`prices` table) is kept separate from computed values (`calculated_metrics` table).
+This makes it clear what came from an API vs. what we computed, and allows recalculating without
+losing source data.
+
+### 3. ETF holdings as daily snapshots
+
+Each day's ETF holdings are stored as a separate row per (etf, symbol, date). This allows
+historical comparison and delta calculation. The `etf_holdings` table will grow by ~6,300 rows/day
+(~450 symbols x 14 ETFs) -- about 1.6M rows/year, which PostgreSQL handles easily.
+
+### 4. Credit ratings are manual initially
+
+S&P, Moody's, and Fitch do not offer affordable APIs (institutional pricing starts at $10K+/year).
+We enter ratings manually through the Admin panel and explore automated extraction from SEC
+filings in a future milestone.
+
+### 5. Authentication: NextAuth on frontend, JWT validated by backend
+
+NextAuth handles the login UI and session on the frontend. It issues JWT tokens that are sent to
+FastAPI in the Authorization header. FastAPI validates the JWT signature and extracts the user ID.
+This keeps auth logic mostly in Next.js while allowing FastAPI to protect routes.
+
+### 6. Subscription tiers gate features, not data
+
+Free users can see the basic screener with limited columns. Paid users unlock the full screener,
+portfolio, alerts, and advanced features. The data itself is the same -- we just control which
+columns and features are rendered on the frontend and enforced on the backend.
+
+---
+
+## Environment Variables
+
+### Frontend (`frontend/.env.local`)
+
+```
+NEXT_PUBLIC_API_URL=http://localhost:8000
+NEXTAUTH_SECRET=<random-secret>
+NEXTAUTH_URL=http://localhost:3000
+STRIPE_PUBLISHABLE_KEY=pk_test_...
+```
+
+### Backend (`backend/.env`)
+
+```
+DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/pst_db
+REDIS_URL=redis://localhost:6379/0
+MASSIVE_API_KEY=<your-key>
+FRED_API_KEY=<your-key>
+FINNHUB_API_KEY=<your-key>
+JWT_SECRET=<same-as-NEXTAUTH_SECRET>
+STRIPE_SECRET_KEY=sk_test_...
+STRIPE_WEBHOOK_SECRET=whsec_...
+```
+
+---
+
+## Ports (Local Development)
+
+| Service | Port |
+|---------|------|
+| Next.js frontend | 3000 |
+| FastAPI backend | 8000 |
+| PostgreSQL | 5432 |
+| Redis | 6379 |
+
+---
+
+## Coding Conventions
+
+- **Frontend**: TypeScript strict mode, functional components, Tailwind for styling, no CSS modules
+- **Backend**: Type hints on all functions, async/await for database and HTTP calls, Pydantic models for all API request/response schemas
+- **Database**: Snake_case for table and column names, integer auto-increment primary keys for all tables
+- **API**: RESTful conventions. All endpoints prefixed with `/api/`. JSON responses. HTTP status codes for errors.
+- **Testing**: Unit tests for every calculation module. Test files live in `backend/tests/`.
+- **Git**: Commit after each completed step. Descriptive commit messages.

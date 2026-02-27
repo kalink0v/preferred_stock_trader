@@ -1,0 +1,1812 @@
+# Page Specifications
+
+> **Purpose of this file**: Detailed feature spec for every page in the application. Covers layout,
+> widgets, charts, tables, data sources, interactions, signals (color coding), and exact behavior.
+> Any agent building frontend pages (Milestones 3, 22–32) should use this as the authoritative
+> reference for what each page looks like and how it behaves.
+>
+> Related docs: ARCHITECTURE.md (tech stack), API_PLAN.md (endpoint contracts), DATA_DICTIONARY.md
+> (field definitions), FORMULAS.md (calculation logic)
+
+---
+
+## Table of Contents
+
+1. [Global UI Conventions](#global-ui-conventions)
+2. [Home](#1-home)
+3. [Screener](#2-screener)
+4. [Security Detail](#3-security-detail)
+5. [Common Stock](#4-common-stock)
+6. [ETF Holdings](#5-etf-holdings)
+7. [News](#6-news)
+8. [Calendar](#7-calendar)
+9. [Maps](#8-maps)
+10. [Groups](#9-groups)
+11. [Yield Calculator](#10-yield-calculator)
+12. [Portfolio](#11-portfolio)
+13. [SEC Filings](#12-sec-filings)
+14. [Admin](#13-admin)
+
+---
+
+## Global UI Conventions
+
+These rules apply to every page unless stated otherwise.
+
+### Theme
+
+| Property | Dark Mode (default) | Light Mode |
+|----------|-------------------|------------|
+| Background | Near-black (e.g., `#0d1117`) | White (`#ffffff`) |
+| Surface / cards | Dark gray (e.g., `#161b22`) | Light gray (`#f6f8fa`) |
+| Primary text | White / off-white | Near-black |
+| Secondary text | Muted gray | Medium gray |
+| Accent | Blue (links, active nav) | Blue |
+| Positive / gain | Green | Green |
+| Negative / loss | Red | Red |
+| Border / divider | Subtle dark border | Light border |
+
+Dark mode is the default. A toggle in the header switches between modes. The theme preference
+is persisted in `localStorage`.
+
+### Header / Navigation
+
+Flat horizontal nav bar pinned to the top of every page.
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  [Logo] PST   Home  Screener  ETF Holdings  News  Calendar  Maps  Groups   │
+│        Yield Calculator  Portfolio   [🔍 Search...]  [Theme ☀/☽] [Login]   │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+- **Left side**: Logo/site name + all navigation links laid out horizontally.
+- **Global search bar**: A compact search input always visible in the header (between nav links
+  and the right-side controls). Allows searching by security symbol or company name from any
+  page. Typing at least 2 characters opens an autocomplete dropdown (from
+  `GET /api/securities/search?q={query}&limit=10`). Each suggestion shows Symbol + Company Name
+  (truncated). Selecting a result navigates to `/security/{symbol}`. Pressing Enter with a
+  partial query navigates to `/screener?search={query}`.
+- **Right side**: Dark/light theme toggle button, Login/Register button (or username + dropdown
+  when logged in).
+- **Active link**: The currently active page link is visually highlighted (underline, bold, or
+  accent color).
+- **Responsive**: On screens narrower than ~1024px, overflow nav items collapse into a "More"
+  dropdown. The search bar shrinks to an icon that expands on click. On mobile (<768px), the
+  entire nav collapses into a hamburger menu with the search bar at the top of the menu.
+- **Admin link**: Visible only to users with `is_admin = true`. Appears at the far right.
+
+### Footer
+
+Minimal footer at the bottom of every page.
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  © 2026 Preferred Stock Trader. All rights reserved.   About | Contact     │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Loading States
+
+Every data-dependent section displays a **skeleton loader** (animated gray placeholder blocks
+matching the shape of the expected content) while data is being fetched. No blank screens,
+no raw spinners.
+
+### Error States
+
+If an API call fails:
+- Display an inline error message in the section that failed (not a full-page error).
+- Show a "Retry" button that re-fetches the data.
+- Other sections on the page that loaded successfully remain visible.
+
+### Responsive Design
+
+- **Desktop-first** design. All layouts are optimized for 1280px+ screens.
+- **Tablet** (768–1279px): Card grids collapse from multi-column to fewer columns. Tables
+  gain horizontal scroll.
+- **Mobile** (<768px): Single-column layout. AG Grid tables get pinned first column + horizontal
+  scroll. Header becomes hamburger menu.
+
+### Symbol Links
+
+Anywhere a security symbol appears as clickable text (in tables, widgets, badges), clicking it
+navigates to `/security/{symbol}`. Symbols are rendered in monospace bold font.
+
+### Number Formatting
+
+| Type | Format | Example |
+|------|--------|---------|
+| Price (USD) | 2 decimal places, no $ sign in tables | `17.45` |
+| Percentage | 2 decimal places + `%` suffix | `9.13%` |
+| Volume | Abbreviated with K/M suffix | `10.1K`, `2.5M` |
+| Market cap | Abbreviated with M/B suffix | `$230M`, `$4.2B` |
+| Dates | `MMM DD, YYYY` in display, `YYYY-MM-DD` in API calls | `Feb 24, 2026` |
+| Dollar amounts (dividends) | 4 decimal places | `0.3984` |
+
+### Conditional Color Signals
+
+These color rules apply globally wherever the relevant data appears:
+
+| Condition | Color |
+|-----------|-------|
+| `change_pct > 0` or any positive change | Green text |
+| `change_pct < 0` or any negative change | Red text |
+| `change_pct == 0` | Neutral / default text color |
+| `is_suspended == true` | Red badge or strikethrough |
+| `is_cumulative == true` | Green "Cum" badge |
+| `is_cumulative == false` | Orange "Non-Cum" badge |
+| Price above par | Subtle yellow/amber background in par-comparison contexts |
+| Price below par | Subtle blue background in par-comparison contexts |
+| RSI > 70 | Red (overbought) |
+| RSI < 30 | Green (oversold) |
+| Days to ex-dividend <= 5 | Yellow highlight (imminent) |
+
+### Subscription Gating
+
+Deferred to a later milestone. For MVP, all features are fully unlocked for all users. The spec
+describes the complete feature set. Gating rules (Free vs Basic vs Pro) will be defined in a
+separate document when Milestone 34 (Stripe Subscriptions) is reached.
+
+---
+
+## 1. Home
+
+**Route**: `/`
+**Purpose**: Market dashboard that gives an instant overview of the preferred stock universe with benchmark charts, market breadth indicators, top movers, upcoming events, economic calendar, and news.
+
+### Layout
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  [Header / Nav Bar]                                                         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ┌─── Row 1: Benchmark Charts ──────────────────────────────────────────┐  │
+│  │  ┌──────────────────┐ ┌──────────────────┐ ┌──────────────────┐     │  │
+│  │  │  PFF              │ │  SPY              │ │  TLT              │     │  │
+│  │  │  $31.42 +0.15%    │ │  $512.30 +0.30%   │ │  $88.75 -0.22%    │     │  │
+│  │  │  ┌──────────────┐ │ │  ┌──────────────┐ │ │  ┌──────────────┐ │     │  │
+│  │  │  │  (sparkline)  │ │ │  │  (sparkline)  │ │ │  │  (sparkline)  │ │     │  │
+│  │  │  └──────────────┘ │ │  └──────────────┘ │ │  └──────────────┘ │     │  │
+│  │  └──────────────────┘ └──────────────────┘ └──────────────────┘     │  │
+│  └──────────────────────────────────────────────────────────────────────┘  │
+│                                                                              │
+│  ┌─── Row 2: Market Breadth Indicators ─────────────────────────────────┐  │
+│  │  Advance / Decline    [███████████████░░░░░░░░] 420 ▲ / 273 ▼        │  │
+│  │  New Highs / Lows     [██░░░░░░░░░░░░░░░░░░░░]  18 H /  42 L        │  │
+│  │  Above / Below SMA20  [████████████░░░░░░░░░░] 385 A / 308 B        │  │
+│  │  Above / Below SMA200 [██████████████░░░░░░░░] 448 A / 245 B        │  │
+│  └──────────────────────────────────────────────────────────────────────┘  │
+│                                                                              │
+│  ┌─── Row 3: Top Movers ───────────────────────────────────────────────┐  │
+│  │ ┌─ Top Gainers ──────┐┌─ Top Losers ──────┐┌─ Unusual Volume ────┐ │  │
+│  │ │  (10 items)         ││  (10 items)        ││  (10 items)         │ │  │
+│  │ │  [View All →]       ││  [View All →]      ││  [View All →]       │ │  │
+│  │ └────────────────────┘└────────────────────┘└─────────────────────┘ │  │
+│  └──────────────────────────────────────────────────────────────────────┘  │
+│                                                                              │
+│  ┌─── Row 4: Upcoming Events ──────────────────────────────────────────┐  │
+│  │ ┌─ Nearest Ex-Dividend ──────────┐ ┌─ Nearest Earnings ──────────┐  │  │
+│  │ │  (10 items)                     │ │  (10 items)                  │  │  │
+│  │ │  [View Full Calendar →]         │ │  [View Full Calendar →]      │  │  │
+│  │ └────────────────────────────────┘ └──────────────────────────────┘  │  │
+│  └──────────────────────────────────────────────────────────────────────┘  │
+│                                                                              │
+│  ┌─── Row 5: Economic Calendar & Benchmark Rates ──────────────────────┐  │
+│  │ ┌─ Economic Calendar ────────────┐ ┌─ Benchmark Rates ───────────┐  │  │
+│  │ │  Upcoming macro events         │ │  SOFR     │ 4.31% │ +0.02   │  │  │
+│  │ │  (FOMC, CPI, Jobs, etc.)       │ │  SOFR3M   │ 4.32% │ -0.01   │  │  │
+│  │ │                                 │ │  T5Y      │ 4.12% │ +0.03   │  │  │
+│  │ │                                 │ │  T10Y     │ 4.45% │ -0.01   │  │  │
+│  │ │                                 │ │  PRIME    │ 8.50% │  0.00   │  │  │
+│  │ └────────────────────────────────┘ └─────────────────────────────┘  │  │
+│  └──────────────────────────────────────────────────────────────────────┘  │
+│                                                                              │
+│  ┌─── Row 6: Latest News ──────────────────────────────────────────────┐  │
+│  │  (10 headlines)                                                      │  │
+│  │  [More News →]                                                       │  │
+│  └──────────────────────────────────────────────────────────────────────┘  │
+│                                                                              │
+│  [Footer]                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Data Sources
+
+| Section | API Endpoint |
+|---------|-------------|
+| PFF Chart | Massive API: `GET /api/stocks/PFF` (price + sparkline data) |
+| SPY Chart | Massive API: `GET /api/stocks/SPY` (price + sparkline data) |
+| TLT Chart | Massive API: `GET /api/stocks/TLT` (price + sparkline data) |
+| Market Breadth | `GET /api/securities/breadth` (new endpoint) |
+| Top Gainers | `GET /api/securities/top?category=gainers&limit=10` |
+| Top Losers | `GET /api/securities/top?category=losers&limit=10` |
+| Unusual Volume | `GET /api/securities/top?category=unusual_volume&limit=10` |
+| Nearest Ex-Dividend | `GET /api/dividends/upcoming?days_ahead=30&limit=10` |
+| Nearest Earnings | `GET /api/calendar/earnings?year={current}&month={current}` (next 10 events) |
+| Economic Calendar | `GET /api/economic-calendar` (new endpoint, proxies external source) |
+| Benchmark Rates | `GET /api/benchmarks` |
+| Latest News | `GET /api/news?limit=10` |
+
+### Row 1: Benchmark Charts (PFF, SPY, TLT)
+
+Three equal-width cards displayed side-by-side, each showing a key market benchmark ETF.
+
+| Card | Ticker | Represents |
+|------|--------|-----------|
+| Left | **PFF** | iShares Preferred & Income Securities ETF -- the primary preferred stock benchmark |
+| Center | **SPY** | S&P 500 ETF -- broad equity market health |
+| Right | **TLT** | iShares 20+ Year Treasury Bond ETF -- long-duration bond market / interest rate sensitivity |
+
+Each card displays:
+- **Ticker symbol** (bold) and **ETF name** (muted, abbreviated)
+- **Current price** and **daily change%** (green/red colored)
+- **Sparkline chart**: A compact line chart (~100px tall) showing the last 30 trading days of
+  closing prices. Uses the Recharts `<Sparklines>` component or a lightweight SVG sparkline.
+  The line color matches the daily change direction (green if up, red if down).
+
+The sparkline is not interactive (no tooltips, no click behavior). It provides an at-a-glance
+trend visualization.
+
+Data for these cards comes from Massive API via `GET /api/stocks/{symbol}`, which returns
+current price, change, and recent price history for any stock/ETF ticker.
+
+### Row 2: Market Breadth Indicators
+
+Four horizontal 100% stacked bar charts (segmented progress bar style) displayed vertically,
+one per line. Each bar spans the full width of the content area. These provide a quick
+health check of the entire preferred stock universe (~700 tickers).
+
+| Indicator | Left Segment (green) | Right Segment (red) | Calculation |
+|-----------|---------------------|---------------------|-------------|
+| **Advance / Decline** | Securities with `change_pct > 0` today | Securities with `change_pct < 0` today | Count of positive vs negative daily changes |
+| **New Highs / New Lows** | Securities at or within 2% of their 52-week high | Securities at or within 2% of their 52-week low | Derived from `hl_52w_pct >= 98%` vs `hl_52w_pct <= 2%` |
+| **Above / Below SMA20** | Securities where `last > sma_20` | Securities where `last <= sma_20` | Requires SMA20 calculation (20-day simple moving average) |
+| **Above / Below SMA200** | Securities where `last > sma_200` | Securities where `last <= sma_200` | Requires SMA200 calculation (200-day simple moving average) |
+
+Each bar displays:
+- **Label** on the left (e.g., "Advance / Decline")
+- **Stacked bar** in the middle: green segment proportional to left count, red segment
+  proportional to right count. A thin neutral divider between them.
+- **Counts** on the right (e.g., "420 ▲ / 273 ▼")
+
+Securities with zero change or at neither extreme are counted as neutral and excluded from
+the bar (or shown as a thin gray sliver in the center).
+
+**New backend requirements**:
+- New endpoint `GET /api/securities/breadth` returning:
+  ```json
+  {
+    "advance_decline": { "advancing": 420, "declining": 273, "unchanged": 0 },
+    "new_highs_lows": { "new_highs": 18, "new_lows": 42 },
+    "sma20": { "above": 385, "below": 308 },
+    "sma200": { "above": 448, "below": 245 }
+  }
+  ```
+- SMA20 and SMA200 calculations need to be added to the calculation engine (requires 20 and
+  200 days of price history respectively). Store `sma_20` and `sma_200` in `calculated_metrics`
+  or compute on the fly for the breadth endpoint.
+
+### Row 3: Top Movers
+
+Three equal-width widget cards displayed side-by-side.
+
+| Widget | Items | Columns per Row | Sort |
+|--------|-------|----------------|------|
+| **Top Gainers** | 10 | Symbol, Last, Change%, Volume | `change_pct DESC` where `change_pct > 0` |
+| **Top Losers** | 10 | Symbol, Last, Change%, Volume | `change_pct ASC` where `change_pct < 0` |
+| **Unusual Volume** | 10 | Symbol, Volume, Avg Vol, Ratio | `(volume / avg_volume_10d) DESC` where `volume > 3 × avg_volume_10d` |
+
+Each card has:
+- **Title** header
+- **10 rows** of data in a compact table
+- **"View All" link** at the bottom navigating to the Screener with pre-applied sort/filter:
+  - Top Gainers → `/screener?sort=change_pct&order=desc`
+  - Top Losers → `/screener?sort=change_pct&order=asc`
+  - Unusual Volume → `/screener?sort=volume&order=desc`
+
+Change% values are green (positive) or red (negative). Volume uses K/M abbreviations.
+
+### Row 4: Upcoming Events
+
+Two equal-width cards displayed side-by-side.
+
+#### Nearest Ex-Dividend (Left Card)
+
+Shows the next 10 upcoming ex-dividend events across all securities.
+
+| Column | Description |
+|--------|-------------|
+| Symbol | Clickable → `/security/{symbol}` |
+| Ex-Date | Formatted as `MMM DD` |
+| Days Away | Number of days until ex-date. Yellow highlight if <= 5 days |
+| Amount | Dividend per share |
+| CY | Current yield |
+
+**"View Full Calendar" link** → navigates to `/calendar` (Dividend Calendar tab).
+
+#### Nearest Earnings (Right Card)
+
+Shows the next 10 upcoming parent company earnings announcements.
+
+| Column | Description |
+|--------|-------------|
+| Common Stock | Parent company ticker (e.g., "ABR") |
+| Company | Company name (truncated) |
+| Report Date | Expected date, formatted as `MMM DD` |
+| EPS Est. | Consensus EPS estimate (or `—` if unavailable) |
+| Preferred | Count of preferred issues (e.g., "3 issues") |
+
+Clicking a row navigates to `/stock/{common_stock_symbol}`.
+**"View Full Calendar" link** → navigates to `/calendar` (Earnings Calendar tab).
+
+### Row 5: Economic Calendar and Benchmark Rates
+
+Two cards displayed side-by-side.
+
+#### Economic Calendar (Left Card, wider)
+
+A compact list of upcoming macroeconomic events that are relevant to preferred stock and
+fixed-income investors.
+
+| Column | Description |
+|--------|-------------|
+| Date | Event date, formatted as `MMM DD` |
+| Time | Release time (ET) |
+| Event | Event name (e.g., "FOMC Rate Decision", "CPI", "Non-Farm Payrolls", "Initial Jobless Claims") |
+| Previous | Previous reported value |
+| Forecast | Consensus forecast |
+| Actual | Actual value (filled in after release, or `—` if upcoming) |
+
+Events are sorted by date ascending (next upcoming first). Show the next ~10 events.
+Events happening today are highlighted with a subtle accent background.
+
+**New backend requirements**:
+- New endpoint `GET /api/economic-calendar` that fetches upcoming macro events. Data can be
+  sourced from Finnhub's economic calendar endpoint, a free calendar API, or stored manually.
+  Returns an array of event objects sorted by date.
+
+#### Benchmark Rates (Right Card, narrower)
+
+A compact table showing the current values of all tracked floating-rate benchmarks.
+
+| Column | Description |
+|--------|-------------|
+| Benchmark | Rate name (e.g., "SOFR", "SOFR3M", "T5Y", "T10Y", "PRIME") |
+| Rate | Current rate value as percentage |
+| Change | Daily change in basis points (green if positive, red if negative, gray if zero) |
+
+Data from `GET /api/benchmarks`. Sorted in the order: SOFR, SOFR3M, T5Y, T10Y, PRIME.
+
+### Row 6: Latest News
+
+A full-width section at the bottom showing the 10 most recent news headlines.
+
+Each headline row shows:
+- **Headline text** (truncated to 1 line, full text on hover tooltip)
+- **Source name** (e.g., "Reuters") in muted text
+- **Time ago** (e.g., "2h ago")
+- **Symbol tags** (if any) as clickable badges
+
+Clicking a headline opens the source URL in a new tab.
+Clicking a symbol badge navigates to `/security/{symbol}`.
+A **"More News"** link at the bottom navigates to `/news`.
+
+### Interactions
+
+| Action | Behavior |
+|--------|----------|
+| Click any **symbol** in any widget | Navigate to `/security/{symbol}` |
+| Click a **common stock symbol** in earnings | Navigate to `/stock/{symbol}` |
+| Click **"View All"** on a mover widget | Navigate to Screener with pre-applied sort |
+| Click **"View Full Calendar"** | Navigate to `/calendar` with the appropriate tab |
+| Click a **news headline** | Open source URL in new tab |
+| Click a **news symbol badge** | Navigate to `/security/{symbol}` |
+| All data loads on page mount | No auto-refresh (user refreshes the page to update) |
+
+---
+
+## 2. Screener
+
+**Route**: `/screener`
+**Purpose**: Full-featured data table for all ~700 preferred stocks with 150+ sortable, filterable, togglable columns.
+
+### Layout
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  [Header / Nav Bar]                                                         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ┌─── Toolbar ────────────────────────────────────────────────────────┐     │
+│  │ [Search: 🔍 ___________]  [Preset: Overview ▾]  [Columns ⚙]      │     │
+│  │ [Filters: Sector ▾  FI Type ▾  Exchange ▾  CY Range ▾  More ▾]   │     │
+│  │ [Save Screener 💾]  [Load Saved ▾]                                │     │
+│  └────────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── AG Grid ───────────────────────────────────────────────────────┐     │
+│  │ Symbol │ Last │ Change% │ Volume │ CY │ YTW │ Sector │ ...       │     │
+│  │────────│──────│─────────│────────│────│─────│────────│───         │     │
+│  │ ABRpD  │17.45 │ -0.17%  │ 2.6K   │9.13│9.14 │MORTGAGE│ ...       │     │
+│  │ ABRpE  │17.35 │ -0.29%  │ 1.3K   │9.01│9.00 │MORTGAGE│ ...       │     │
+│  │ ...    │...   │ ...     │ ...    │... │...  │...     │ ...       │     │
+│  │                                                                   │     │
+│  │  [Showing 1-50 of 693]  [◄ Prev]  [Page 1 ▾]  [Next ►]          │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  [Footer]                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Data Sources
+
+| Action | API Endpoint |
+|--------|-------------|
+| Load table data | `GET /api/securities?page=1&limit=50&sort=symbol&order=asc` |
+| Search | `GET /api/securities?search={query}` |
+| Filter by field | `GET /api/securities?sector=MORTGAGE&min_cy=8` (etc.) |
+| Save screener | `POST /api/screeners` |
+| Load saved | `GET /api/screeners` then `GET /api/screeners/{id}` |
+
+### Toolbar
+
+The toolbar sits above the AG Grid and contains:
+
+1. **Search box**: Text input with a search icon. Filters by symbol or company name
+   (case-insensitive). Debounced (300ms) -- triggers a new API call with `?search=` param
+   as the user types.
+
+2. **Preset selector**: Dropdown or tab bar to switch between the 5 preset column views:
+
+   | Preset | Visible Columns |
+   |--------|----------------|
+   | **Overview** | Symbol, Company Name, Last, Net, Change%, Volume, CY, YTW, Sector, Security Type, Exchange, Par, Call Date, Maturity Date |
+   | **Yield** | Symbol, Last, CY, CY DIV, CY Stripped, YTC Simple, YTC XIRR, YTC30, YTM Simple, YTM XIRR, YT30, YTW, Years Until Call, Years Until Maturity |
+   | **Dividend** | Symbol, Last, Ex-Dividend, Days to Ex-Div, Dividend, Accumulated Div, Current Annual Amount, Suspended, Cumulative, Distribution Dates, Frequency |
+   | **ETF Exposure** | Symbol, Last, PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD, ETF % Volume |
+   | **Fundamentals** | Symbol, Last, Par, Coupon, Annual Amount, Seniority, IPO Date, Years Since IPO, FI Type, Issue Size, Market Cap, S&P, Moody's, Fitch |
+
+   Switching presets changes which columns are visible. The user can further customize from
+   any preset using the column toggle panel.
+
+3. **Column toggle panel**: A gear icon that opens a sidebar or dropdown listing all ~150
+   columns organized by group (Price, CY, YTC, YTM, 30&W, Dividend, ID, Classification,
+   Fundamentals, Float, Technical, Ratings, Earnings, ETF Holdings, ETF %, ETF MV, ETF Deltas).
+   Each column has a checkbox. Toggling a checkbox shows/hides that column in the grid.
+
+4. **Filter controls**: Dropdown selectors for commonly-filtered fields:
+   - Sector (multi-select)
+   - FI Type (Fixed / Fixed-to-Float / Floating)
+   - Exchange (XNYS / XNAS)
+   - CY Range (min/max number inputs)
+   - YTW Range (min/max number inputs)
+   - "More Filters" expands additional options: Cumulative, Suspended, Has Maturity,
+     Call Date range
+
+5. **Save / Load Screener**: For logged-in users:
+   - "Save" button captures the current filter config, column visibility, column order, and
+     sort state as a named screener configuration.
+   - "Load Saved" dropdown lists previously saved screeners. Selecting one restores that
+     configuration.
+
+### AG Grid Configuration
+
+| Setting | Value |
+|---------|-------|
+| Row model | Client-side (all ~700 rows loaded; server-side pagination as fallback for slow connections) |
+| Virtual scrolling | Enabled (only visible rows rendered in the DOM) |
+| Default row height | 32px (compact) |
+| Header height | 36px |
+| Column resizing | Enabled (drag column borders) |
+| Column reordering | Enabled (drag column headers) |
+| Multi-sort | Enabled (hold Shift + click to add secondary sort) |
+| Row selection | Single-click to highlight row, double-click or click symbol to navigate |
+| Pinned columns | Symbol column is always pinned to the left |
+| Alternating row colors | Subtle alternating background for readability |
+| Hover effect | Row highlight on hover |
+
+### Column Groups
+
+Columns are organized under collapsible group headers:
+
+| Group | Columns |
+|-------|---------|
+| **Price** | Last, Net, Change%, Volume, Close, Avg Vol, Last Stripped, Par Stripped % |
+| **CY** | CY, CY DIV, CY Stripped |
+| **YTC** | YTC Simple, YTC XIRR, YTC30, Dividends Until Call, Call Date, Years Until Call |
+| **YTM** | YTM Simple, YTM XIRR, Dividends Until Maturity, Maturity Date, Years Until Maturity |
+| **30 & W** | YT30, Dividends Until 30 Days, YTW |
+| **Dividend** | Ex-Dividend, Days to Ex-Div, Dividend, Declared Date, Furthest Declared, Accumulated Dividend, Suspended, Cumulative, Distribution Dates, Frequency |
+| **ID** | Company Name, CIK, Common Stock, CUSIP, SEDOL, FIGI |
+| **Classification** | Sector, SIC Classification, GICS Industry |
+| **Fundamentals** | Annual Amount, Current Annual Amount, Par, Coupon, Is Tax Deductible, Seniority, IPO, Years Since IPO, Security Type, FI Type, Issue, Market Cap, Exchange |
+| **Float** | Benchmark, Benchmark Rate, Fixed Rate, Min Rate, Max Rate, ARRC, Pro Rata |
+| **Technical** | RSI, 52W HL%, VWAP 30, Spread |
+| **Ratings** | S&P, Moody's, Fitch, S&P Dated, S&P Outlook, Moody's Dated, Moody's Outlook, Fitch Dated, Fitch Outlook |
+| **Earnings** | EPS Report Date, EPS, EPS Estimated, EPS Surprise, EPS Fiscal Period, Next Report Date, Next Estimate, Next Fiscal Period |
+| **ETF Holdings** | PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD |
+| **ETF % of Issue** | PFF %, PGX %, ..., PFLD % |
+| **ETF MV** | PFF MV, PGX MV, ..., PFLD MV |
+| **ETF Deltas** | PFF Delta, PGX Delta, ..., PFLD Delta (rendered as mini bar charts in cells) |
+| **ETF Aggregate** | ETF % Volume |
+
+### Cell Renderers
+
+| Column(s) | Renderer |
+|-----------|----------|
+| Symbol | Bold monospace, clickable link to `/security/{symbol}` |
+| Change% | Green text if positive, red if negative, neutral if zero |
+| Net | Green text if positive, red if negative |
+| Suspended | Red "Yes" / Green "No" |
+| Cumulative | Green "Yes" / Orange "No" |
+| CY, YTW, YTC*, YTM*, YT30 | Right-aligned, 2 decimal places, `%` suffix |
+| RSI | Color-coded: red if >70, green if <30, neutral otherwise |
+| ETF Delta columns | Mini column chart (10 bars) rendered inline. Green bars for positive, red for negative |
+| Call Date, Maturity Date | Formatted as `MMM DD, YYYY`. Red text if date is in the past |
+| Days to Ex-Div | Yellow highlight if <= 5 days |
+
+### Pagination
+
+- Default 50 rows per page.
+- Pagination controls below the grid: "Prev", "Next", page number selector, "Showing X–Y of Z".
+- Page, limit, sort, order, and all filter params are reflected in the URL query string so
+  the view is shareable/bookmarkable.
+
+### Interactions
+
+| Action | Behavior |
+|--------|----------|
+| Click symbol cell | Navigate to `/security/{symbol}` |
+| Click column header | Sort by that column (toggle asc/desc). Triggers new API call with `?sort=&order=` |
+| Shift + click header | Add secondary sort |
+| Type in search box | Debounced search, filters results |
+| Change filter dropdown | Triggers new API call with filter params |
+| Switch preset | Changes visible columns (client-side only, no API call) |
+| Toggle column in panel | Show/hide that column (client-side) |
+| Click "Save Screener" | Opens a name input modal, saves to backend |
+| Click "Load Saved" | Dropdown of saved screeners, selecting restores that view |
+| Resize/reorder columns | Persisted in the saved screener config if saved |
+
+---
+
+## 3. Security Detail
+
+**Route**: `/security/{symbol}`
+**Purpose**: Full profile page for a single preferred stock or baby bond, with chart, all data sections, related securities, and comments.
+
+This page is reached by clicking any symbol link throughout the app. It is the central
+detail view that aggregates data from multiple API endpoints into one comprehensive page.
+
+### Layout
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  [Header / Nav Bar]                                                         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ┌─── Hero Section ──────────────────────────────────────────────────┐      │
+│  │  ABRpD                                        MORTGAGE │ PFD │ NYSE│      │
+│  │  Arbor Realty Trust, Inc. 6.375% Series D...                     │      │
+│  │  $17.45   -$0.03 (-0.17%)  ▼                                    │      │
+│  └──────────────────────────────────────────────────────────────────┘      │
+│                                                                              │
+│  ┌─── Price Chart ───────────────────────────────────────────────────┐     │
+│  │  [1D] [1W] [1M] [3M] [6M] [1Y] [5Y] [All]   [Candle │ Line]    │     │
+│  │  ┌────────────────────────────────────────────────────────┐      │     │
+│  │  │              (Lightweight Charts)                       │      │     │
+│  │  └────────────────────────────────────────────────────────┘      │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Key Stats ──────────┐  ┌─── Yield Breakdown ──────────────────┐     │
+│  │  CY        9.13%       │  │  CY Fixed    9.13% ◀ active          │     │
+│  │  YTW       9.14%       │  │  CY DIV      9.13%                   │     │
+│  │  YTC XIRR  317.30%     │  │  CY Float    —                       │     │
+│  │  YTM XIRR  —           │  │  CY Stripped  9.19%                  │     │
+│  │  Par       $25.00      │  │  YTC Simple   172.92%                │     │
+│  │  Coupon    6.375%      │  │  YTC XIRR     317.30%               │     │
+│  │  Call Date Jun 02, 2026│  │  YTC30        317.30%                │     │
+│  │  Maturity  —           │  │  YTM Simple   —                      │     │
+│  │  Frequency Quarterly   │  │  YTM XIRR     —                      │     │
+│  │  Seniority Jr. Sub.    │  │  YT30         543.94%                │     │
+│  │  Cumulative Yes ✓      │  │  YTW          9.14% ◀ selected       │     │
+│  │  Suspended  No         │  │                                       │     │
+│  └────────────────────────┘  └───────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Dividends ──────────────────────┐  ┌─── Floating Rate ──────────┐   │
+│  │  Accumulated: $0.1119              │  │  (hidden for fixed-rate     │   │
+│  │  Next Expected Ex-Date: ~Apr 15    │  │   securities)               │   │
+│  │                                    │  │                             │   │
+│  │  Ex-Date     │ Pay Date │ Amount   │  │  Benchmark:  SOFR3M        │   │
+│  │  Jan 15 2026 │ Jan 30   │ $0.3984  │  │  Rate:       4.31%         │   │
+│  │  Oct 15 2025 │ Oct 30   │ $0.3984  │  │  Spread:     +3.67%        │   │
+│  │  Jul 15 2025 │ Jul 30   │ $0.3984  │  │  ARRC:       +0.26%        │   │
+│  │  ...                               │  │  Effective:  8.24%          │   │
+│  └────────────────────────────────────┘  │  Min / Max:  — / —          │   │
+│                                           └────────────────────────────┘   │
+│                                                                              │
+│  ┌─── Credit Ratings ─────┐  ┌─── Technical Indicators ───────────────┐   │
+│  │  S&P:    —              │  │  RSI (14):      46.40                  │   │
+│  │  Moody's: —             │  │  52W HL%:       23.81%                 │   │
+│  │  Fitch:  —              │  │  VWAP 30:       $17.64                 │   │
+│  └─────────────────────────┘  │  Spread:        $0.08                  │   │
+│                                └───────────────────────────────────────┘   │
+│                                                                              │
+│  ┌─── ETF Exposure ─────────────────────────────────────────────────┐      │
+│  │  ETF   │ Shares   │ Weight%  │ Market Value  │ 10-Day Delta      │      │
+│  │  PFF   │ 698,884  │ 7.60%   │ $12,195,526   │ (mini bar chart)  │      │
+│  │  PFFV  │  47,118  │ 0.51%   │ $822,209      │ (mini bar chart)  │      │
+│  │  PFFR  │  41,850  │ 0.45%   │ $730,283      │ (mini bar chart)  │      │
+│  └──────────────────────────────────────────────────────────────────┘      │
+│                                                                              │
+│  ┌─── Earnings ───────────┐                                                │
+│  │  Last Report: Mar 19   │                                                │
+│  │  EPS: —                │                                                │
+│  │  Estimated: —          │                                                │
+│  │  Surprise: —           │                                                │
+│  │  Next Report: —        │                                                │
+│  └────────────────────────┘                                                │
+│                                                                              │
+│  ┌─── Related Securities ────────────────────────────────────────────┐     │
+│  │  Other preferred issues from Arbor Realty Trust (ABR):            │     │
+│  │                                                                    │     │
+│  │  Symbol │ Last  │ CY    │ YTW   │ Call Date    │ Type             │     │
+│  │  ABRpD  │ 17.45 │ 9.13% │ 9.14% │ Jun 02 2026 │ PFD (current)   │     │
+│  │  ABRpE  │ 17.35 │ 9.01% │ 9.00% │ Aug 11 2026 │ PFD             │     │
+│  │  ABRpF  │ 22.18 │ 7.04% │ 7.05% │ Oct 12 2026 │ PFD (F-to-F)   │     │
+│  │                                                                    │     │
+│  │  [View ABR Common Stock →]                                        │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Actions ───────────────────────────────────────────────────────┐     │
+│  │  [View SEC Filings]   [Open in Yield Calculator]                  │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Comments ──────────────────────────────────────────────────────┐     │
+│  │  Sort: [Newest ▾ | Top Voted]                                     │     │
+│  │                                                                    │     │
+│  │  [Write a comment... ]                          [Post]            │     │
+│  │                                                                    │     │
+│  │  ┌─ John  •  2 hours ago  •  ▲ 5  ▼ 1 ─────────────────────┐    │     │
+│  │  │ I think ABRpD is undervalued at this price. Good CY.      │    │     │
+│  │  │ [Reply]                                                    │    │     │
+│  │  │  ┌─ Sarah  •  1 hour ago  •  ▲ 2  ▼ 0 ───────────────┐  │    │     │
+│  │  │  │ Agreed, but watch the call date in June.             │  │    │     │
+│  │  │  └──────────────────────────────────────────────────────┘  │    │     │
+│  │  └────────────────────────────────────────────────────────────┘    │     │
+│  │                                                                    │     │
+│  │  [Load more comments...]                                          │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  [Footer]                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Data Sources
+
+| Section | API Endpoint |
+|---------|-------------|
+| Hero + Key Stats + Yield + Float + Ratings + Earnings + ETF | `GET /api/securities/{symbol}` |
+| Dividend history | `GET /api/dividends/{symbol}?limit=12` |
+| Price chart | Massive API historical price data (proxied through backend) |
+| Related securities | `GET /api/securities?search={common_stock_symbol}` (filter by common stock) |
+| Comments | `GET /api/securities/{symbol}/comments` (new endpoint) |
+
+### Hero Section
+
+Displays at the top of the page:
+- **Symbol** in large bold text (e.g., "ABRpD")
+- **Company Name** in smaller text below
+- **Last Price** in large font with Change$ and Change% next to it (green/red colored)
+- **Badges** on the right side: Sector (e.g., "MORTGAGE"), Security Type (e.g., "PFD"),
+  Exchange (e.g., "NYSE")
+
+### Price Chart
+
+TradingView Lightweight Charts component.
+
+| Feature | Detail |
+|---------|--------|
+| Library | `lightweight-charts` by TradingView |
+| Chart type toggle | Candlestick (default) or Line chart |
+| Time range buttons | 1D, 1W, 1M, 3M, 6M, 1Y, 5Y, All |
+| Default range | 1Y |
+| Tooltip | Date, Open, High, Low, Close, Volume on hover |
+| Theme | Matches app dark/light theme |
+| Height | ~350px |
+
+Switching time range fetches new data from the backend (which proxies to Massive API).
+
+### Key Stats Grid
+
+Two-column key-value grid displayed to the left of the yield breakdown.
+
+| Stat | Value Format |
+|------|-------------|
+| CY | `9.13%` |
+| YTW | `9.14%` |
+| YTC XIRR | `317.30%` or `—` if null |
+| YTM XIRR | Value or `—` |
+| Par | `$25.00` |
+| Coupon | `6.375%` |
+| Call Date | `Jun 02, 2026` or `—` |
+| Maturity | Date or `—` (perpetual) |
+| Frequency | `Quarterly` / `Monthly` / `Semi-Annual` / `Annual` |
+| Seniority | Full text |
+| Cumulative | Green checkmark or red X |
+| Suspended | Green "No" or red "Yes" |
+
+### Yield Breakdown Card
+
+Lists every yield variant with values. The "active" yield (the one selected for CY) is
+highlighted with a left-border accent and a label like "active". The YTW value is also
+marked as "selected" showing which yield was chosen as the worst.
+
+Null yields display as `—` (em dash) in muted text.
+
+### Dividend Section
+
+- **Accumulated Dividend**: Dollar amount displayed prominently.
+- **Next Expected Ex-Date**: Computed from `distribution_dates` and frequency. Displayed
+  with days-away count.
+- **History table**: Last 12 dividend events. Columns: Ex-Date, Payment Date, Amount,
+  Declared Date. Sorted by date descending (most recent first).
+
+### Floating Rate Section
+
+Only rendered when `fi_type` is `"Fixed-to-Float"` or `"Floating"`. Hidden entirely for
+fixed-rate securities.
+
+Displays: Benchmark Type, Current Benchmark Rate, Fixed Spread, ARRC, Effective Rate,
+Min Rate, Max Rate, Pro Rata flag.
+
+### Credit Ratings Card
+
+Three-column layout for S&P, Moody's, Fitch. Each shows:
+- Rating value (e.g., "BB+") or "NR" or "—" if unrated
+- Outlook (e.g., "Stable") in muted text
+- Date of last rating action
+
+### ETF Exposure Table
+
+Only shows ETFs that actually hold this security (rows where shares > 0).
+Columns: ETF Symbol, Shares Held, Weight%, Market Value, 10-Day Delta (mini bar chart).
+Sorted by weight% descending.
+
+### Earnings Card
+
+Displays the most recent parent company earnings data and next expected report.
+If no earnings data exists, shows "No earnings data available" in muted text.
+
+### Technical Indicators Card
+
+Four key technical metrics in a 2x2 grid:
+- RSI (14) with overbought/oversold color coding
+- 52W HL% with a visual progress bar (0% = at low, 100% = at high)
+- VWAP 30 compared to current price (above/below indicator)
+- Spread with liquidity assessment (tight <$0.10 = green, wide >$0.50 = red)
+
+### Related Securities Section
+
+Queries all securities sharing the same `common_stock_symbol`.
+
+- Table columns: Symbol, Last, CY, YTW, Call Date, Security Type
+- The current security is highlighted in the table (different background or "current" label)
+- Click any other symbol → navigate to that security's detail page
+- **"View Common Stock"** button at the bottom → navigates to `/stock/{common_stock_symbol}`
+
+### Action Buttons
+
+- **"View SEC Filings"** → navigates to `/sec-filings?symbol={symbol}`
+- **"Open in Yield Calculator"** → navigates to `/yield-calculator?symbol={symbol}` (auto-loads
+  this security's data into the calculator)
+
+### Comments Section
+
+Threaded comment system at the bottom of the page.
+
+| Feature | Detail |
+|---------|--------|
+| Authentication | Must be logged in to post a comment. Non-logged-in users see comments read-only with a "Log in to comment" prompt |
+| Comment content | Plain text (no markdown, no HTML). Max 2000 characters |
+| Threading | 1 level deep. Top-level comments can have replies. Replies cannot have replies |
+| Voting | Upvote (▲) and downvote (▼) buttons on each comment. Vote count displayed. One vote per user per comment |
+| Sorting | Toggle between "Newest" (by `created_at` DESC) and "Top Voted" (by `upvotes - downvotes` DESC) |
+| Pagination | Show 20 comments initially, "Load more" button to fetch the next batch |
+| Display | Each comment shows: username, time ago, vote count, comment text. Replies are indented below their parent |
+| Moderation | Users can delete their own comments. Admins can delete any comment |
+
+**New backend requirements** (to be added to API_PLAN.md and DATA_DICTIONARY.md in future milestones):
+
+- **Table**: `comments` (id, security_id FK, user_id FK, parent_comment_id nullable FK self-referencing, body TEXT, upvotes INT default 0, downvotes INT default 0, created_at TIMESTAMPTZ, updated_at TIMESTAMPTZ)
+- **Table**: `comment_votes` (id, comment_id FK, user_id FK, vote_value SMALLINT +1 or -1, unique constraint on comment_id + user_id)
+- **Endpoints**:
+  - `GET /api/securities/{symbol}/comments?sort=newest&page=1&limit=20`
+  - `POST /api/securities/{symbol}/comments` (body: `{ "body": "text", "parent_comment_id": null }`)
+  - `POST /api/comments/{comment_id}/vote` (body: `{ "value": 1 }` or `{ "value": -1 }`)
+  - `DELETE /api/comments/{comment_id}` (owner or admin only)
+
+---
+
+## 4. Common Stock
+
+**Route**: `/stock/{symbol}`
+**Purpose**: Lightweight page for the parent company's common stock, showing its price chart, fundamental data, and links to all its preferred issues.
+
+### Layout
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  [Header / Nav Bar]                                                         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ┌─── Hero ──────────────────────────────────────────────────────────┐      │
+│  │  ABR  •  Arbor Realty Trust, Inc.                                 │      │
+│  │  $14.52   +$0.18 (+1.25%)  ▲                                     │      │
+│  └──────────────────────────────────────────────────────────────────┘      │
+│                                                                              │
+│  ┌─── Price Chart ───────────────────────────────────────────────────┐     │
+│  │  [1D] [1W] [1M] [3M] [6M] [1Y] [5Y] [All]   [Candle │ Line]    │     │
+│  │  ┌────────────────────────────────────────────────────────┐      │     │
+│  │  │              (Lightweight Charts)                       │      │     │
+│  │  └────────────────────────────────────────────────────────┘      │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Fundamentals ────────────────────────────────────────────────┐       │
+│  │  Market Cap     │ P/E Ratio  │ EPS       │ Dividend Yield       │       │
+│  │  $1.8B          │ 8.5        │ $1.71     │ 3.2%                 │       │
+│  │                 │            │           │                      │       │
+│  │  Revenue (TTM)  │ Net Income │ Shares Out│ 52W Range            │       │
+│  │  $1.4B          │ $320M      │ 124M      │ $10.50 - $16.20      │       │
+│  └─────────────────────────────────────────────────────────────────┘       │
+│                                                                              │
+│  ┌─── Preferred Issues ─────────────────────────────────────────────┐      │
+│  │  Preferred stocks and baby bonds issued by Arbor Realty Trust:    │      │
+│  │                                                                    │      │
+│  │  Symbol │ Last  │ CY    │ YTW   │ Call Date    │ Maturity │ Type  │      │
+│  │  ABRpD  │ 17.45 │ 9.13% │ 9.14% │ Jun 02 2026 │ —        │ PFD   │      │
+│  │  ABRpE  │ 17.35 │ 9.01% │ 9.00% │ Aug 11 2026 │ —        │ PFD   │      │
+│  │  ABRpF  │ 22.18 │ 7.04% │ 7.05% │ Oct 12 2026 │ —        │ PFD   │      │
+│  └──────────────────────────────────────────────────────────────────┘      │
+│                                                                              │
+│  [Footer]                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Data Sources
+
+| Section | API Endpoint |
+|---------|-------------|
+| Hero + Chart + Fundamentals | `GET /api/stocks/{symbol}` (new endpoint, proxies Massive API) |
+| Preferred Issues table | `GET /api/securities?common_stock={symbol}` (new query param) |
+
+### Hero Section
+
+Displays the common stock symbol, full company name, current price, and daily change with
+green/red coloring. Simpler than the Security Detail hero (no badges).
+
+### Price Chart
+
+Same TradingView Lightweight Charts component as the Security Detail page. Same time ranges
+(1D, 1W, 1M, 3M, 6M, 1Y, 5Y, All), same candlestick/line toggle.
+
+### Fundamentals Grid
+
+Key financial metrics displayed in a clean grid layout:
+
+| Metric | Source |
+|--------|--------|
+| Market Cap | Massive API |
+| P/E Ratio | Massive API |
+| EPS (TTM) | Massive API |
+| Dividend Yield | Massive API |
+| Revenue (TTM) | Massive API |
+| Net Income | Massive API |
+| Shares Outstanding | Massive API |
+| 52-Week Range | Massive API |
+
+If any metric is unavailable, display `—` instead.
+
+### Preferred Issues Table
+
+Lists all preferred stocks and baby bonds from the `securities` table that share this
+`common_stock_symbol`. Columns: Symbol, Last, CY, YTW, Call Date, Maturity Date, Security Type.
+Clicking a symbol navigates to `/security/{symbol}`.
+
+**New backend requirements**:
+- New endpoint `GET /api/stocks/{symbol}` that fetches common stock data from Massive API
+  (price, fundamentals) and returns it in a normalized JSON response.
+- New query parameter on `GET /api/securities`: `common_stock={symbol}` to filter by parent
+  company common stock ticker.
+
+---
+
+## 5. ETF Holdings
+
+**Route**: `/etf-holdings`
+**Purpose**: Explore the composition of the 14 tracked preferred stock ETFs, with historical snapshots and date comparison.
+**Auth**: Public page. Full ETF holdings data requires Basic+ subscription. Free-tier users see the page with a banner prompting them to upgrade for full access.
+
+### Layout
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  [Header / Nav Bar]                                                         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ┌─── Controls ──────────────────────────────────────────────────────┐     │
+│  │  ETF: [PFF - iShares Preferred ▾]    Date: [Feb 24, 2026 ▾]      │     │
+│  │                                                                    │     │
+│  │  [Compare Mode ☐]  Date From: [___]  Date To: [___]               │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Holdings Table ────────────────────────────────────────────────┐     │
+│  │  Symbol │ Company      │ Sector   │ Shares  │ Weight%│ MV         │     │
+│  │─────────│──────────────│──────────│─────────│────────│────────────│     │
+│  │  ABRpD  │ Arbor Realty │ MORTGAGE │ 698,884 │ 7.60%  │ $12.2M     │     │
+│  │  ABRpE  │ Arbor Realty │ MORTGAGE │ 436,784 │ 7.60%  │ $7.6M      │     │
+│  │  ...                                                               │     │
+│  │                                                                    │     │
+│  │  Total holdings: 448   │   Total AUM: $XX.XB                      │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  [Footer]                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Data Sources
+
+| Action | API Endpoint |
+|--------|-------------|
+| Load holdings | `GET /api/etf-holdings/{etf_symbol}?date=2026-02-24` |
+| Available dates | `GET /api/etf-holdings/{etf_symbol}/dates` |
+| Compare dates | `GET /api/etf-holdings/{etf_symbol}/compare?date_from=X&date_to=Y` |
+
+### Controls
+
+- **ETF selector**: Dropdown listing all 14 ETFs. Format: `"PFF - iShares Preferred & Income Securities ETF"`.
+  Default selection: PFF (largest by AUM).
+- **Date selector**: Dropdown populated with available snapshot dates from the API. Default:
+  most recent date.
+- **Compare mode toggle**: Checkbox that reveals two date pickers (Date From, Date To). When
+  enabled, the table switches to comparison view.
+
+### Holdings Table (Normal Mode)
+
+| Column | Description |
+|--------|-------------|
+| Symbol | Security ticker (clickable → `/security/{symbol}`) |
+| Company Name | Truncated to ~30 chars |
+| Sector | Sector badge |
+| Shares | Number of shares held, formatted with commas |
+| Weight% | Percentage weight in the ETF |
+| Market Value | `shares × last_price`, formatted with $ and abbreviation |
+| Delta 10D | Share count change vs 10 trading days ago. Green if positive, red if negative |
+| Last Price | Current price |
+| CY | Current yield |
+
+Default sort: Weight% descending (largest holdings first).
+Summary row at the bottom: total holdings count and total market value.
+
+### Holdings Table (Compare Mode)
+
+When compare mode is active, the table shows the diff between two dates:
+
+| Column | Description |
+|--------|-------------|
+| Symbol | Security ticker |
+| Status | "Added" (green), "Removed" (red), or "Changed" (yellow) |
+| Shares (From) | Shares on the earlier date |
+| Shares (To) | Shares on the later date |
+| Shares Delta | Difference (green if positive, red if negative) |
+| Weight (From) | Weight% on earlier date |
+| Weight (To) | Weight% on later date |
+| Weight Delta | Difference |
+
+Added securities (not present on the earlier date) are grouped at the top with green background.
+Removed securities are grouped next with red background.
+Changed securities follow, sorted by absolute shares delta descending.
+
+### Interactions
+
+| Action | Behavior |
+|--------|----------|
+| Change ETF dropdown | Fetches new holdings for selected ETF |
+| Change date dropdown | Fetches holdings for selected date |
+| Toggle compare mode | Shows/hides date range pickers, switches table layout |
+| Click symbol | Navigate to `/security/{symbol}` |
+| Click column header | Sort by that column |
+
+---
+
+## 6. News
+
+**Route**: `/news`
+**Purpose**: Aggregated financial news filtered for preferred stock relevance.
+
+### Layout
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  [Header / Nav Bar]                                                         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ┌─── Filters ───────────────────────────────────────────────────────┐     │
+│  │  [Search by symbol: ___]  Category: [All ▾]                       │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Article ───────────────────────────────────────────────────────┐     │
+│  │  Arbor Realty Trust Declares Preferred Stock Dividends             │     │
+│  │  Globe Newswire  •  Feb 15, 2026  •  11 days ago                  │     │
+│  │  Arbor Realty Trust announced quarterly dividends on its pref...   │     │
+│  │  Tags: [ABRpD] [ABRpE] [ABRpF]                          [Read →] │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Article ───────────────────────────────────────────────────────┐     │
+│  │  ...                                                               │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  [◄ Prev]  Page 1 of 13  [Next ►]                                          │
+│                                                                              │
+│  [Footer]                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Data Sources
+
+| Action | API Endpoint |
+|--------|-------------|
+| Load news | `GET /api/news?page=1&limit=20` |
+| Filter by symbol | `GET /api/news?symbol=ABRpD` |
+| Filter by category | `GET /api/news?category=dividend` |
+
+### Filters
+
+- **Symbol search**: Text input. Filters to articles tagged with a specific symbol. Debounced
+  300ms.
+- **Category dropdown**: Options: All, Dividend, Earnings, Credit Rating, General.
+
+### Article Cards
+
+Each article renders as a card with:
+- **Headline**: Bold text, clickable (opens source URL in new tab)
+- **Source + Date**: `"Globe Newswire • Feb 15, 2026 • 11 days ago"` in muted text
+- **Summary**: First 200 characters of the article summary, truncated with `...`
+- **Symbol tags**: Clickable badges for each tagged symbol. Click → `/security/{symbol}`
+- **"Read" link**: Opens the full article at the source URL in a new tab
+
+### Pagination
+
+Standard pagination below the article list: Previous, Next, page indicator.
+20 articles per page.
+
+---
+
+## 7. Calendar
+
+**Route**: `/calendar`
+**Purpose**: Chronological timeline of upcoming dividend ex-dates and parent company earnings dates.
+
+### Layout
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  [Header / Nav Bar]                                                         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ┌─── Tabs ──────────────────────────────────────────────────────────┐     │
+│  │  [Dividend Calendar]  [Earnings Calendar]                         │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Month Navigation ─────────────────────────────────────────────┐     │
+│  │  [◄ Jan 2026]   February 2026   [Mar 2026 ►]                     │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Week: Feb 24 – Feb 28 ────────────────────────────────────────┐     │
+│  │                                                                    │     │
+│  │  Feb 25 (Tue)                                                     │     │
+│  │    ABRpD  │ $0.3984  │ CY 9.13%  │ Quarterly                     │     │
+│  │    XYZpA  │ $0.5000  │ CY 7.20%  │ Quarterly                     │     │
+│  │                                                                    │     │
+│  │  Feb 27 (Thu)                                                     │     │
+│  │    DEFpB  │ $0.2500  │ CY 6.00%  │ Monthly                       │     │
+│  │                                                                    │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Week: Mar 3 – Mar 7 ──────────────────────────────────────────┐     │
+│  │  ...                                                               │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  [Footer]                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Data Sources
+
+| Tab | API Endpoint |
+|-----|-------------|
+| Dividend Calendar | `GET /api/calendar/dividends?year=2026&month=2` |
+| Earnings Calendar | `GET /api/calendar/earnings?year=2026&month=2` |
+
+### Dividend Calendar Tab
+
+A chronological list view grouped by week, then by date within each week.
+
+Each event row shows:
+- **Date** (with day of week)
+- **Symbol** (clickable → `/security/{symbol}`)
+- **Dividend amount** per share
+- **CY** of that security
+- **Frequency** (Monthly, Quarterly, Semi-Annual, Annual)
+
+**Color signals**:
+- Events happening today or tomorrow: highlighted background (yellow/amber)
+- Events in the past (already happened this month): muted/grayed out
+- Events in the future: normal styling
+
+**Month navigation**: Arrow buttons to go to previous/next month. The current month is shown
+in the header.
+
+### Earnings Calendar Tab
+
+Same list/timeline layout but for parent company earnings announcements.
+
+Each event row shows:
+- **Date** (expected report date)
+- **Common Stock Symbol** (e.g., "ABR")
+- **Company Name**
+- **Next EPS Estimate** (if available)
+- **Preferred symbols affected**: List of preferred tickers for this company (clickable badges)
+
+Clicking a preferred symbol badge → `/security/{symbol}`.
+
+---
+
+## 8. Maps
+
+**Route**: `/maps`
+**Purpose**: D3.js treemap heatmap visualization of the parent companies (common stocks) whose preferred stocks and baby bonds are traded. Each tile represents a unique common stock, grouped by GICS Industry.
+
+### Layout
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  [Header / Nav Bar]                                                         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ┌─── Controls ──────────────────────────────────────────────────────┐     │
+│  │  Color by: [Change% ▾ | Avg Preferred CY]                        │     │
+│  │  Size by:  [Market Cap ▾ | Preferred Issue Count]                 │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Treemap ───────────────────────────────────────────────────────┐     │
+│  │  ┌────────────────────────┐┌──────────┐┌─────────────────┐       │     │
+│  │  │   REIT - Mortgage      ││Banks -   ││ Utilities        │       │     │
+│  │  │  ┌──────┐┌────┐┌────┐ ││Regional  ││ ┌─────┐┌──────┐ │       │     │
+│  │  │  │ ABR  ││NLY ││AGNC│ ││┌───┐┌──┐ ││ │ NEE ││ DUK  │ │       │     │
+│  │  │  │+1.2% ││-0.5││+0.3│ │││WFC││BAC│ ││ │-0.5%││+0.1% │ │       │     │
+│  │  │  └──────┘└────┘└────┘ ││└───┘└──┘ ││ └─────┘└──────┘ │       │     │
+│  │  └────────────────────────┘└──────────┘└─────────────────┘       │     │
+│  │  ┌──────────┐┌──────────────────────────┐                        │     │
+│  │  │Insurance ││  Real Estate (other)      │                        │     │
+│  │  │ ...      ││  ...                      │                        │     │
+│  │  └──────────┘└──────────────────────────┘                        │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  [Footer]                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Data Sources
+
+| Action | API Endpoint |
+|--------|-------------|
+| Load common stock map data | `GET /api/maps/common-stocks` (new endpoint) |
+
+The treemap needs one tile per unique `common_stock_symbol`. The backend aggregates preferred
+stock data per parent company. For each common stock, the API returns:
+- `common_stock_symbol` (e.g., "ABR")
+- `company_name` (e.g., "Arbor Realty Trust, Inc.")
+- `gics_industry` (e.g., "REIT - Mortgage")
+- `common_stock_price` and `common_stock_change_pct` (from Massive API)
+- `market_cap` (common stock market cap from Massive API)
+- `preferred_count` (number of preferred issues for this company)
+- `avg_preferred_cy` (average CY across all its preferred issues)
+- `avg_preferred_ytw` (average YTW across all its preferred issues)
+
+### Treemap Configuration
+
+| Setting | Value |
+|---------|-------|
+| Library | D3.js v7+ |
+| Tiles | One tile per unique **common stock** (parent company), NOT per preferred issue |
+| Grouping | By `gics_industry` (each GICS industry is a parent rectangle containing its common stocks) |
+| Tile layout | D3's `treemapSquarify` for aesthetically pleasing rectangles |
+| Tile gaps | 2px gap between tiles within a group, 4px gap between groups |
+| Tile corners | 3px border-radius for a modern look |
+| Animation | Smooth transition (500ms) when switching color/size modes |
+| Min tile size | Tiles too small to display text show only the color. Tooltip still works on hover |
+
+### Color Modes
+
+| Mode | Gradient | Midpoint |
+|------|----------|----------|
+| **Change%** (default) | Deep red (-3%) → Neutral gray (0%) → Deep green (+3%) | 0% change. Uses the common stock's daily `change_pct` |
+| **Avg Preferred CY** | Light blue (0%) → Deep blue (15%+) | Continuous, no midpoint. Uses the average CY across the company's preferred issues |
+
+Companies with null values for the selected color metric are rendered in neutral gray.
+
+### Size Modes
+
+| Mode | Tile Area Proportional To |
+|------|--------------------------|
+| **Market Cap** (default) | Common stock `market_cap` (from Massive API) |
+| **Preferred Issue Count** | Number of preferred stock / baby bond issues for this company |
+
+Companies with null/zero size values get a minimum tile size so they remain visible.
+
+### Tile Content
+
+Each tile displays (space permitting):
+- **Common stock symbol** (bold, e.g., "ABR")
+- **Value** (change% or avg preferred CY depending on color mode)
+
+Tiles too small for text show nothing but still respond to hover.
+
+### Tooltip on Hover
+
+A floating tooltip appears near the cursor showing:
+- Common Stock Symbol
+- Company Name (truncated)
+- Common Stock Price + Change%
+- Preferred Issue Count (e.g., "3 preferred issues")
+- Avg Preferred CY
+- Avg Preferred YTW
+- GICS Industry
+
+### Interactions
+
+| Action | Behavior |
+|--------|----------|
+| Hover over tile | Show tooltip |
+| Click tile | Navigate to `/stock/{common_stock_symbol}` (the common stock page, which lists all its preferreds) |
+| Change color dropdown | Re-color all tiles with smooth transition |
+| Change size dropdown | Re-layout the treemap with smooth transition |
+
+### New Backend Requirements
+
+- New endpoint `GET /api/maps/common-stocks` that:
+  1. Groups all securities by `common_stock_symbol`
+  2. For each unique common stock, aggregates preferred data (count, avg CY, avg YTW)
+  3. Fetches common stock price and market cap from Massive API (can be cached)
+  4. Returns the array sorted by GICS industry for treemap grouping
+
+---
+
+## 9. Groups
+
+**Route**: `/groups`
+**Purpose**: Aggregate statistics for all preferred stocks grouped by a chosen dimension.
+
+### Layout
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  [Header / Nav Bar]                                                         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ┌─── Controls ──────────────────────────────────────────────────────┐     │
+│  │  Group by: [Sector ▾]                                              │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Groups Table ──────────────────────────────────────────────────┐     │
+│  │  Group       │ Count │ Avg CY │ Avg YTW │ Avg Price │ Market Cap  │     │
+│  │──────────────│───────│────────│─────────│───────────│─────────────│     │
+│  │  MORTGAGE    │  87   │ 8.92%  │ 9.15%   │ $21.40    │ $4.2B       │     │
+│  │  BANKING     │ 142   │ 6.75%  │ 7.10%   │ $23.80    │ $12.6B      │     │
+│  │  UTILITIES   │  65   │ 5.80%  │ 6.20%   │ $24.10    │ $8.3B       │     │
+│  │  INSURANCE   │  48   │ 7.10%  │ 7.55%   │ $22.50    │ $3.1B       │     │
+│  │  REAL ESTATE │  52   │ 7.40%  │ 7.80%   │ $22.00    │ $5.6B       │     │
+│  │  ...                                                               │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  [Footer]                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Data Sources
+
+| Action | API Endpoint |
+|--------|-------------|
+| Load groups | `GET /api/groups?by=sector` |
+| Change dimension | `GET /api/groups?by={dimension}` |
+
+### Dimension Selector
+
+Dropdown with the following grouping dimensions:
+
+| Dimension | Groups By | Example Values |
+|-----------|-----------|---------------|
+| Sector | `sector` | MORTGAGE, BANKING, UTILITIES, INSURANCE, REAL ESTATE |
+| GICS Industry | `gics_industry` | REIT - Mortgage, Banks - Regional, Electric Utilities, Insurance - Life |
+| Security Type | `security_type` | Traditional Preferred Stock (PFD), Exchange-Traded Debt (ETD), Baby Bond |
+| FI Type | `fi_type` | Fixed, Fixed-to-Float, Floating |
+| Seniority | `seniority` | Senior, Senior Subordinated, Subordinated, Junior Subordinated |
+| Exchange | `exchange` | XNYS (NYSE), XNAS (NASDAQ) |
+| S&P Rating Bucket | Derived from `sp_rating` | Investment Grade, Speculative Grade, Not Rated |
+| Benchmark Type | `benchmark_type` | SOFR3M, SOFR, T5Y, T10Y, PRIME, None (fixed-rate) |
+
+### Groups Table
+
+| Column | Description |
+|--------|-------------|
+| Group | The group value (e.g., "MORTGAGE") |
+| Count | Number of securities in this group |
+| Avg CY | Average current yield across the group |
+| Avg YTW | Average yield to worst |
+| Avg Last Price | Average last traded price |
+| Avg Par Stripped% | Average par stripped percentage |
+| Total Market Cap | Sum of market caps |
+
+Default sort: Count descending (largest groups first).
+All columns are sortable (click header to toggle asc/desc).
+
+### Interactions
+
+| Action | Behavior |
+|--------|----------|
+| Change dimension dropdown | Fetches new grouped data from API |
+| Click column header | Sort the table by that column |
+| Click a group row | Navigate to Screener with that filter: `/screener?{dimension}={value}` |
+
+For example, clicking the "MORTGAGE" row when grouped by Sector navigates to
+`/screener?sector=MORTGAGE`.
+
+---
+
+## 10. Yield Calculator
+
+**Route**: `/yield-calculator`
+**Purpose**: Interactive tool where users input security parameters and see all yield metrics calculated in real time, with a projected cash flow table.
+
+### Layout
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  [Header / Nav Bar]                                                         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ┌─── Load from Symbol ─────────────────────────────────────────────┐      │
+│  │  [🔍 Search by symbol... ▾]   [Load]                              │      │
+│  └──────────────────────────────────────────────────────────────────┘      │
+│                                                                              │
+│  ┌─── Input Form ─────────────┐  ┌─── Results ─────────────────────┐      │
+│  │                             │  │                                  │      │
+│  │  Purchase Price: [17.45  ]  │  │  CY:          9.13%             │      │
+│  │  Par Value:      [25.00  ]  │  │  CY Stripped:  9.19%            │      │
+│  │  Coupon Rate:    [6.375 %]  │  │  YTC Simple:   172.92%          │      │
+│  │  Annual Amount:  [1.5938 ]  │  │  YTC XIRR:     317.30%          │      │
+│  │  Frequency:      [Quarterly]│  │  YTM Simple:   —                │      │
+│  │  Distribution Dates:        │  │  YTM XIRR:     —                │      │
+│  │    [1/30, 4/30, 7/30, 10/30]│  │  YT30:         543.94%          │      │
+│  │  Call Date:      [2026-06-02]│  │  YTW:          9.14%            │      │
+│  │  Maturity Date:  [        ] │  │                                  │      │
+│  │                             │  │  Accumulated Div: $0.1119       │      │
+│  │  ── Floating Rate ────────  │  │  Last Stripped:    $17.3381      │      │
+│  │  Benchmark:   [None      ▾] │  │  Par Stripped%:    69.35%        │      │
+│  │  Spread:      [        %]   │  │                                  │      │
+│  │  ARRC:        [        %]   │  │                                  │      │
+│  │  Floor:       [        %]   │  │                                  │      │
+│  │  Cap:         [        %]   │  │                                  │      │
+│  │  Pro Rata:    [☐]           │  │                                  │      │
+│  └─────────────────────────────┘  └──────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Projected Cash Flows ──────────────────────────────────────────┐     │
+│  │  Date         │ Amount    │ Type        │ Running Total            │     │
+│  │───────────────│───────────│─────────────│──────────────────────────│     │
+│  │  Today        │ -$17.45   │ Purchase    │ -$17.45                  │     │
+│  │  Apr 30, 2026 │ +$0.3984  │ Dividend    │ -$17.05                  │     │
+│  │  Jun 02, 2026 │ +$25.00   │ Redemption  │ +$7.95                   │     │
+│  │               │           │             │                          │     │
+│  │  Total Cash Flows: +$7.9468   Net Return: +45.5%                  │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  [Footer]                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Data Sources
+
+| Action | API Endpoint |
+|--------|-------------|
+| Calculate yields | `POST /api/yield-calculator/calculate` |
+| Symbol search | `GET /api/securities/search?q={query}` |
+| Load security data | `GET /api/securities/{symbol}` |
+
+### Load from Symbol
+
+An autocomplete search input at the top of the page.
+- Type at least 2 characters to see suggestions (from `GET /api/securities/search`).
+- Selecting a security and clicking "Load" auto-fills all input fields with that security's data.
+- If the page is reached via `/yield-calculator?symbol=ABRpD`, auto-load that security on mount.
+
+### Input Form
+
+| Field | Type | Default | Notes |
+|-------|------|---------|-------|
+| Purchase Price | Number | Empty | The price at which the user is buying/bought |
+| Par Value | Number | `25.00` | Liquidation preference |
+| Coupon Rate | Number (%) | Empty | Stated coupon rate |
+| Annual Amount | Number ($) | Auto-computed | `par × coupon / 100`. Editable for override |
+| Frequency | Dropdown | Quarterly | Options: Monthly (12), Quarterly (4), Semi-Annual (2), Annual (1) |
+| Distribution Dates | Text | Empty | Format: `1/30, 4/30, 7/30 & 10/30` |
+| Call Date | Date picker | Empty | Leave empty if not callable |
+| Maturity Date | Date picker | Empty | Leave empty if perpetual |
+| Benchmark | Dropdown | None | Options: None, SOFR3M, SOFR, T5Y, T10Y, PRIME |
+| Spread | Number (%) | Empty | Only enabled when benchmark is not None |
+| ARRC | Number (%) | Empty | Only enabled when benchmark is not None |
+| Floor | Number (%) | Empty | Min rate |
+| Cap | Number (%) | Empty | Max rate |
+| Pro Rata | Checkbox | Unchecked | Actual/360 day count |
+
+The floating rate fields section is visually collapsed/dimmed when Benchmark is "None".
+
+### Results Panel
+
+Updates live as the user changes inputs. Each keystroke triggers a debounced (500ms) API call
+to `POST /api/yield-calculator/calculate` with the current form values. Results display on the
+right side in a clean key-value layout.
+
+Null results show `—` (em dash).
+
+### Cash Flow Table
+
+A table showing the complete projected cash flow series returned by the API:
+
+| Column | Description |
+|--------|-------------|
+| Date | The date of each cash flow |
+| Amount | Dollar amount (negative for purchase, positive for dividends/redemption) |
+| Type | "Purchase", "Dividend", or "Redemption" |
+| Running Total | Cumulative sum of all cash flows to this point |
+
+The table also shows a summary row: total cash flows and net return percentage.
+
+Purchase amount is colored red. Dividend and redemption amounts are colored green.
+
+---
+
+## 11. Portfolio
+
+**Route**: `/portfolio`
+**Purpose**: Per-user portfolio creation and tracking with P&L, yield income, and upcoming dividends.
+
+**Authentication**: Required. Non-logged-in users see a prompt to log in or register.
+
+### Layout (Portfolio List)
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  [Header / Nav Bar]                                                         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  My Portfolios                                      [+ Create Portfolio]    │
+│                                                                              │
+│  ┌─── Portfolio Card ────────────────────────────────────────────────┐     │
+│  │  Income Portfolio                                                  │     │
+│  │  12 holdings  │  Value: $54,320  │  Annual Income: $4,815         │     │
+│  │  Unrealized P&L: +$3,320 (+6.5%)                                  │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Portfolio Card ────────────────────────────────────────────────┐     │
+│  │  High Yield Picks                                                  │     │
+│  │  5 holdings  │  Value: $12,800  │  Annual Income: $1,200          │     │
+│  │  Unrealized P&L: -$400 (-3.0%)                                    │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  [Footer]                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Layout (Portfolio Detail)
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  [Header / Nav Bar]                                                         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  [← Back to Portfolios]  Income Portfolio   [Edit ✏] [Delete 🗑] [CSV ↓]   │
+│                                                                              │
+│  ┌─── Summary ───────────────────────────────────────────────────────┐     │
+│  │  Total Value: $54,320  │  Total Cost: $51,000  │  Avg CY: 8.86%  │     │
+│  │  Unrealized P&L: +$3,320 (+6.5%)   │  Annual Income: $4,815      │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  [+ Add Position]                                                           │
+│                                                                              │
+│  ┌─── Holdings Table ────────────────────────────────────────────────┐     │
+│  │  Symbol │ Shares│ Cost/Share│ Price │ Value   │ P&L     │ P&L%   │     │
+│  │─────────│───────│──────────│───────│─────────│─────────│────────│     │
+│  │  ABRpD  │  200  │ $17.20   │$17.45 │$3,490   │ +$50    │ +1.5%  │     │
+│  │  ABRpE  │  300  │ $17.50   │$17.35 │$5,205   │ -$45    │ -0.9%  │     │
+│  │  ...                                                               │     │
+│  │─────────│───────│──────────│───────│─────────│─────────│────────│     │
+│  │  TOTAL  │       │          │       │$54,320  │+$3,320  │ +6.5%  │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  ┌─── Upcoming Dividends (Next 30 Days) ─────────────────────────────┐     │
+│  │  Symbol │ Ex-Date      │ Amount/Share │ Shares │ Total Income      │     │
+│  │  ABRpD  │ Apr 15, 2026 │ $0.3984      │ 200    │ $79.68           │     │
+│  │  ABRpE  │ Apr 15, 2026 │ $0.3906      │ 300    │ $117.18          │     │
+│  │                                                                    │     │
+│  │  Total upcoming income: $196.86                                    │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  [Footer]                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Data Sources
+
+| Action | API Endpoint |
+|--------|-------------|
+| List portfolios | `GET /api/portfolios` |
+| Portfolio detail | `GET /api/portfolios/{id}` |
+| Create portfolio | `POST /api/portfolios` |
+| Add position | `POST /api/portfolios/{id}/holdings` |
+| Edit position | `PUT /api/portfolios/{id}/holdings/{holding_id}` |
+| Remove position | `DELETE /api/portfolios/{id}/holdings/{holding_id}` |
+| Delete portfolio | `DELETE /api/portfolios/{id}` |
+| Export CSV | `GET /api/portfolios/{id}/export` |
+| Symbol search | `GET /api/securities/search?q={query}` |
+
+### Portfolio List View
+
+Displayed when the user first visits `/portfolio`. Shows all portfolios as cards.
+
+Each card shows:
+- Portfolio name
+- Holding count
+- Total current value
+- Annual income
+- Unrealized P&L (dollar and percentage, green/red colored)
+
+Clicking a card navigates to the portfolio detail view.
+
+**"Create Portfolio"** button opens a modal with:
+- Name (required, text input)
+- Description (optional, text area)
+
+### Portfolio Detail View
+
+#### Summary Bar
+
+A horizontal summary at the top showing key aggregated metrics:
+- Total Value (sum of all holdings' current values)
+- Total Cost (sum of all holdings' cost basis)
+- Unrealized P&L (dollar + percentage, green/red)
+- Weighted Average CY
+- Total Annual Income
+
+#### Holdings Table
+
+| Column | Description |
+|--------|-------------|
+| Symbol | Clickable → `/security/{symbol}` |
+| Shares | Number of shares |
+| Cost/Share | Average cost basis per share |
+| Current Price | Latest price |
+| Current Value | `shares × current_price` |
+| Unrealized P&L | `(current_price - cost_basis) × shares` (green/red) |
+| P&L % | Percentage gain/loss (green/red) |
+| Annual Income | `shares × current_annual_amount` |
+| CY | Current yield |
+| Actions | Edit (pencil icon), Remove (trash icon) |
+
+A **totals row** at the bottom sums: Value, P&L, Annual Income.
+
+#### Add Position
+
+Clicking "+ Add Position" opens a form:
+- **Symbol**: Autocomplete search input (from `GET /api/securities/search`)
+- **Shares**: Number input
+- **Cost Basis per Share**: Number input
+- **Notes**: Optional text input
+
+#### Edit Position
+
+Clicking the edit icon opens a pre-filled form with shares, cost basis, and notes editable.
+
+#### Remove Position
+
+Clicking the trash icon shows a confirmation prompt. Confirming deletes the holding.
+
+#### Delete Portfolio
+
+Button in the header area. Shows a modal: "Are you sure you want to delete 'Income Portfolio'
+and all its holdings? This cannot be undone." Confirm → deletes and returns to portfolio list.
+
+#### CSV Export
+
+Downloads a CSV file with columns: Symbol, Shares, Cost Basis/Share, Current Price,
+Current Value, P&L, P&L%, Annual Income.
+
+#### Upcoming Dividends
+
+A section below the holdings table showing expected dividend payments in the next 30 days
+for all held securities.
+
+| Column | Description |
+|--------|-------------|
+| Symbol | Clickable |
+| Ex-Date | Expected ex-dividend date |
+| Amount/Share | Dividend per share |
+| Shares | Number of shares held |
+| Total Income | `amount × shares` |
+
+Summary line: total expected income over the next 30 days.
+
+---
+
+## 12. SEC Filings
+
+**Route**: `/sec-filings`
+**Purpose**: Search and browse SEC EDGAR filings by company.
+
+### Layout
+
+```
+┌──────────────────────────────────────────────────────────────────────────────┐
+│  [Header / Nav Bar]                                                         │
+├──────────────────────────────────────────────────────────────────────────────┤
+│                                                                              │
+│  ┌─── Search ────────────────────────────────────────────────────────┐     │
+│  │  [🔍 Search by symbol or company name... ]   Type: [All ▾]       │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│                                                                              │
+│  Arbor Realty Trust Inc (CIK: 1253986)                                     │
+│                                                                              │
+│  ┌─── Filings Table ────────────────────────────────────────────────┐      │
+│  │  Type │ Filed       │ Description                    │ Action    │      │
+│  │───────│─────────────│────────────────────────────────│───────────│      │
+│  │  8-K  │ Feb 15 2026 │ Dividend declaration            │ [View →] │      │
+│  │  10-K │ Mar 01 2025 │ Annual report                   │ [View →] │      │
+│  │  8-K  │ Dec 10 2025 │ Other events                    │ [View →] │      │
+│  │  ...                                                              │      │
+│  └──────────────────────────────────────────────────────────────────┘      │
+│                                                                              │
+│  [Footer]                                                                    │
+└──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### Data Sources
+
+| Action | API Endpoint |
+|--------|-------------|
+| Search filings | `GET /api/edgar/filings?symbol=ABRpD&limit=20` |
+| Filter by type | `GET /api/edgar/filings?symbol=ABRpD&type=8-K` |
+
+### Search
+
+- Text input for symbol or company name. Resolves to CIK automatically via the backend.
+- If the page is reached via `/sec-filings?symbol=ABRpD`, auto-search on page load.
+
+### Filing Type Filter
+
+Dropdown with options:
+- All
+- 8-K (Current Reports)
+- 10-K (Annual Reports)
+- 10-Q (Quarterly Reports)
+- S-3 (Registration Statements)
+
+### Filings Table
+
+| Column | Description |
+|--------|-------------|
+| Type | Filing type (e.g., "8-K") |
+| Filed | Date filed, formatted as `MMM DD, YYYY` |
+| Description | Filing description/title |
+| Action | "View" link that opens the SEC EDGAR URL in a new tab |
+
+Results are sorted by filed date descending (most recent first).
+The company name and CIK are displayed above the table as context.
+
+---
+
+## 13. Admin
+
+**Route**: `/admin`
+**Purpose**: Administrative panel for manual data entry and data quality monitoring.
+
+**Authentication**: Requires `is_admin = true`. Non-admin users are redirected or shown a 403 page.
+
+> **Note**: This page is specified at a minimal level. Full detailed specifications will be
+> written when Milestone 32 is reached.
+
+### Sections
+
+The admin page is organized into tabs or a sidebar-navigated layout with these sections:
+
+| Section | Purpose |
+|---------|---------|
+| **Credit Ratings Entry** | Form to enter/update S&P, Moody's, Fitch ratings for a security (by symbol) |
+| **Bulk CSV Upload** | Upload a CSV file of credit ratings for batch import |
+| **Security Data Correction** | Search for a security by symbol, edit any field, save |
+| **New Security Entry** | Form to add a newly listed preferred stock or baby bond with all required fields |
+| **Data Quality Dashboard** | Summary of data completeness: missing ratings count, stale calculations count, missing dividends count, suspended count |
+
+### Data Quality Dashboard Metrics
+
+| Metric | Description |
+|--------|-------------|
+| Total Securities | Count of all securities in the database |
+| Missing Prices | Securities with no recent price data |
+| Missing Credit Ratings | Securities with no S&P, Moody's, or Fitch rating |
+| Missing Dividends (90d) | Securities with no dividend events in the last 90 days |
+| Suspended Dividends | Count of securities with `is_suspended = true` |
+| Stale Calculations | Securities where `calculated_at < prices.fetched_at` |
+| Missing Call Date | Count (informational, not an error -- perpetuals have no call date) |
+| Missing Maturity Date | Count (informational -- perpetuals have no maturity) |
+
+Data: `GET /api/admin/data-quality`
+
+---
+
+## New Backend Requirements Summary
+
+The following new backend work is required to support pages introduced in this spec. These
+should be incorporated into the relevant milestones when they are reached.
+
+### New Database Tables
+
+| Table | Purpose | Milestone |
+|-------|---------|-----------|
+| `comments` | User comments on security detail pages | New (add to M29 or after) |
+| `comment_votes` | Upvote/downvote tracking per user per comment | New (add to M29 or after) |
+
+### New API Endpoints
+
+| Endpoint | Method | Purpose | Milestone |
+|----------|--------|---------|-----------|
+| `GET /api/securities/{symbol}/comments` | GET | List comments for a security | New |
+| `POST /api/securities/{symbol}/comments` | POST | Create a comment or reply | New |
+| `POST /api/comments/{comment_id}/vote` | POST | Upvote or downvote a comment | New |
+| `DELETE /api/comments/{comment_id}` | DELETE | Delete own comment or admin delete | New |
+| `GET /api/stocks/{symbol}` | GET | Common stock data from Massive API (price, fundamentals, sparkline) | New |
+| `GET /api/securities/breadth` | GET | Market breadth indicators (advance/decline, highs/lows, SMA20/200) | New (Home page) |
+| `GET /api/economic-calendar` | GET | Upcoming macroeconomic events (FOMC, CPI, etc.) | New (Home page) |
+| `GET /api/maps/common-stocks` | GET | Aggregated common stock data for the treemap (per parent company) | New (Maps page) |
+| `GET /api/securities?common_stock={symbol}` | GET | Filter securities by parent company | Extend existing |
+
+### New Query Parameters on Existing Endpoints
+
+| Endpoint | New Param | Purpose |
+|----------|-----------|---------|
+| `GET /api/securities` | `common_stock` | Filter by parent company common stock symbol |
+
+### New Calculated Metrics
+
+| Metric | Purpose | Used By |
+|--------|---------|---------|
+| `sma_20` | 20-day simple moving average of closing price | Home page breadth indicator (Above/Below SMA20) |
+| `sma_200` | 200-day simple moving average of closing price | Home page breadth indicator (Above/Below SMA200) |
+
+---
+
+## Page Summary Table
+
+| # | Page | Route | Auth | Key Components |
+|---|------|-------|------|---------------|
+| 1 | Home | `/` | Public | PFF/SPY/TLT charts, 4 breadth bars, top movers (10 each), upcoming ex-div + earnings, economic calendar, benchmark rates, news (10) |
+| 2 | Screener | `/screener` | Public | AG Grid, 5 presets, filters, save/load, 150+ columns |
+| 3 | Security Detail | `/security/{symbol}` | Public (comments require auth) | Chart, stats, yields, dividends, ratings, ETFs, related, comments |
+| 4 | Common Stock | `/stock/{symbol}` | Public | Chart, fundamentals, preferred issues list |
+| 5 | ETF Holdings | `/etf-holdings` | Auth | ETF selector, date selector, holdings table, compare mode |
+| 6 | News | `/news` | Public | Paginated news feed, symbol/category filters |
+| 7 | Calendar | `/calendar` | Public | Dividend + Earnings tabs, list/timeline view |
+| 8 | Maps | `/maps` | Public | D3 treemap of common stocks by GICS Industry, color/size toggles, click-through to /stock |
+| 9 | Groups | `/groups` | Public | 8 dimensions (incl. GICS Industry), summary table, click-through to screener |
+| 10 | Yield Calculator | `/yield-calculator` | Auth | Input form, live results, cash flow table, load from symbol |
+| 11 | Portfolio | `/portfolio` | Auth | Portfolio CRUD, holdings table, P&L, upcoming dividends |
+| 12 | SEC Filings | `/sec-filings` | Public | Search, filing type filter, results table with SEC links |
+| 13 | Admin | `/admin` | Admin | Ratings entry, CSV upload, data correction, quality dashboard |

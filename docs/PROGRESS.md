@@ -1,0 +1,632 @@
+# Project Progress
+
+> **Purpose of this file**: Master checklist tracking every step across all milestones.
+> After completing a step, check the box `[x]`. This lets any agent (or you) see exactly
+> where the project stands at a glance.
+>
+> Related docs: ARCHITECTURE.md, FORMULAS.md, DATA_DICTIONARY.md, API_PLAN.md
+
+---
+
+## Milestone 0: Project Reference Documents (7 steps)
+
+Create `/docs` files so any future agent has full project context.
+
+- [x] **0.1** Create `docs/ARCHITECTURE.md` -- tech stack, folder structure, how pieces connect
+- [x] **0.2** Create `docs/FORMULAS.md` -- every yield/financial calculation with exact formulas
+- [x] **0.3** Create `docs/DATA_DICTIONARY.md` -- every database column, meaning, data source
+- [x] **0.4** Create `docs/API_PLAN.md` -- all planned API endpoints grouped by feature
+- [x] **0.5** Create `docs/PROGRESS.md` -- this file (master checklist)
+- [x] **0.6** Create `docs/AGENTS_GUIDE.md` -- instructions for new agents joining the project
+- [x] **0.7** Create `docs/PAGES_SPEC.md` -- detailed feature spec for every page
+
+---
+
+## Milestone 1: Development Environment (5 steps)
+
+Install Node.js, Python, Git, Docker on Windows.
+
+- [ ] **1.1** Install Node.js 20 LTS (`node --version`, `npm --version`)
+- [ ] **1.2** Install Python 3.12 (`python --version`, `pip --version`)
+- [ ] **1.3** Install Docker Desktop for Windows (`docker --version`)
+- [ ] **1.4** Initialize Git repo, create `.gitignore`, make first commit
+- [ ] **1.5** Create the project folder structure (frontend/, backend/, docs/)
+
+---
+
+## Milestone 2: Hello World Frontend (4 steps)
+
+Get a Next.js app running in the browser.
+
+- [ ] **2.1** Create Next.js 14 app inside `frontend/` with TypeScript and App Router
+- [ ] **2.2** Run it, open `http://localhost:3000`, see the default Next.js page
+- [ ] **2.3** Add Tailwind CSS, show "Preferred Stock Trader" in styled text
+- [ ] **2.4** Add dark background with light text (dark theme like Finviz)
+
+---
+
+## Milestone 3: App Shell and Navigation (7 steps)
+
+Build the skeleton that every page lives inside.
+
+- [ ] **3.1** Create `<Header>` component with site name and horizontal nav bar
+- [ ] **3.2** Add nav links: Home, Screener, ETF Holdings, News, Calendar, Maps, Groups, Yield Calculator, Portfolio
+- [ ] **3.3** Create placeholder pages for each (centered heading with page name)
+- [ ] **3.4** Click each nav link, verify correct routing
+- [ ] **3.5** Add dark/light theme toggle button in the header
+- [ ] **3.6** Add footer with copyright text
+- [ ] **3.7** Highlight the currently active nav link
+
+---
+
+## Milestone 4: Hello World Backend (4 steps)
+
+Get Python FastAPI running and responding.
+
+- [ ] **4.1** Create Python virtual environment in `backend/`, install FastAPI and Uvicorn
+- [ ] **4.2** Create `backend/main.py` with `GET /health` returning `{"status": "ok"}`
+- [ ] **4.3** Open `http://localhost:8000/health` in browser, see JSON response
+- [ ] **4.4** Open `http://localhost:8000/docs`, see auto-generated Swagger docs
+
+---
+
+## Milestone 5: Connect Frontend to Backend (5 steps)
+
+Frontend fetches data from FastAPI.
+
+- [ ] **5.1** Add CORS middleware to FastAPI
+- [ ] **5.2** Create `GET /api/test` endpoint returning message + timestamp
+- [ ] **5.3** On Next.js homepage, fetch `/api/test` and display the message
+- [ ] **5.4** Add `NEXT_PUBLIC_API_URL=http://localhost:8000` env var
+- [ ] **5.5** Create reusable `apiClient` utility in the frontend
+
+---
+
+## Milestone 6: Database Setup (8 steps)
+
+PostgreSQL in Docker, first table, seed data.
+
+- [ ] **6.1** Create `docker-compose.yml` with PostgreSQL 16 service
+- [ ] **6.2** Run `docker-compose up -d`, verify with `docker ps`
+- [ ] **6.3** Install SQLAlchemy 2.0 and asyncpg
+- [ ] **6.4** Create `backend/database.py` -- DB connection config
+- [ ] **6.5** Create `backend/models/security.py` with 10 basic columns
+- [ ] **6.6** Install Alembic, init, create first migration
+- [ ] **6.7** Run migration, verify table exists
+- [ ] **6.8** Seed script: insert 5 test stocks (ABRpD, ABRpE, ABRpF, ACGLN, ACGLO)
+
+---
+
+## Milestone 7: First Real Feature -- Display Securities (5 steps)
+
+Show data from DB in the browser.
+
+- [ ] **7.1** Create `GET /api/securities` endpoint
+- [ ] **7.2** On Screener page, fetch and display in basic HTML table
+- [ ] **7.3** Style table with Tailwind (dark rows, hover effects)
+- [ ] **7.4** Add client-side column sorting
+- [ ] **7.5** Add text search box (filter by symbol or company name)
+
+---
+
+## Milestone 8: Full Database Schema (11 steps)
+
+All tables from DATA_DICTIONARY.md.
+
+- [ ] **8.1** Expand `securities` model to all ~30 static columns
+- [ ] **8.2** Create `floating_rate_params` model
+- [ ] **8.3** Create `prices` model
+- [ ] **8.4** Create `dividends` model
+- [ ] **8.5** Create `benchmark_rates` model
+- [ ] **8.6** Create `credit_ratings` model
+- [ ] **8.7** Create `etf_holdings` model
+- [ ] **8.8** Create `calculated_metrics` model
+- [ ] **8.9** Create `users`, `portfolios`, `portfolio_holdings` models
+- [ ] **8.10** Create `news_articles` and `saved_screeners` models
+- [ ] **8.11** Generate Alembic migration for all new tables, run it, verify
+
+---
+
+## Milestone 9: Import CSV Data (9 steps)
+
+Load ~700 securities from the Screener CSV.
+
+- [ ] **9.1** Write CSV import script for `Screener_fullDB_filled_with_data_24.02.2026.csv`
+- [ ] **9.2** Parse and map CSV columns to `securities` table
+- [ ] **9.3** Parse and insert price data into `prices`
+- [ ] **9.4** Parse and insert dividend data into `dividends`
+- [ ] **9.5** Parse and insert floating rate params
+- [ ] **9.6** Parse and insert credit ratings
+- [ ] **9.7** Parse and insert ETF holdings (14 ETFs)
+- [ ] **9.8** Run full import, log row counts per table
+- [ ] **9.9** Update API to return paginated results
+
+---
+
+## Milestone 10: Real Screener Table (10 steps)
+
+AG Grid replaces basic HTML table. Preset views and saved screeners.
+
+- [ ] **10.1** Install AG Grid Community in frontend
+- [ ] **10.2** Replace HTML table with AG Grid (5 columns: Symbol, Last, Change%, Coupon, Sector)
+- [ ] **10.3** Add 10 more columns (Par, Annual Amount, Security Type, Exchange, etc.)
+- [ ] **10.4** Add column grouping headers (Price, Fundamentals, ID)
+- [ ] **10.5** Enable AG Grid built-in filtering
+- [ ] **10.6** Enable AG Grid built-in sorting
+- [ ] **10.7** Add server-side filtering (filter params to API, filter in SQL)
+- [ ] **10.8** Add column visibility toggle panel
+- [ ] **10.9** Add 5 preset column views (Overview, Yield, Dividend, ETF Exposure, Fundamentals)
+- [ ] **10.10** Add saved screener functionality (save/load filters, columns, sort per user)
+
+---
+
+## Milestone 11: First Calculation -- Current Yield (9 steps)
+
+Backend computes CY, frontend displays it.
+
+- [ ] **11.1** Create `backend/calculations/current_yield.py` with CY FIXED formula
+- [ ] **11.2** Unit test: ABRpD CY should be ~9.13%
+- [ ] **11.3** Batch calculation function, store in `calculated_metrics`
+- [ ] **11.4** Create `POST /api/calculations/run` endpoint
+- [ ] **11.5** Add CY column to screener grid
+- [ ] **11.6** Add CY DIV formula
+- [ ] **11.7** Add CY selection logic (fixed vs floating)
+- [ ] **11.8** Write tests for CY DIV and selection logic
+- [ ] **11.9** Verify CY values match CSV for 5-10 securities
+
+---
+
+## Milestone 12: Accumulated Dividend and Stripped Price (8 steps)
+
+Two linked calculations that build on each other.
+
+- [ ] **12.1** Create `accumulated_dividend.py` -- days since payment, accrued amount
+- [ ] **12.2** Handle edge case: no accrual between ex-date and payment date
+- [ ] **12.3** Write unit tests with known CSV values
+- [ ] **12.4** Create `stripped_price.py` -- `Last - Accumulated Dividend`
+- [ ] **12.5** Create Par Stripped % -- `Last Stripped / Par`
+- [ ] **12.6** Add CY Stripped formula
+- [ ] **12.7** Add all three new columns to screener
+- [ ] **12.8** Verify values match CSV for 5-10 securities
+
+---
+
+## Milestone 13: Yield to Call and Yield to Maturity (12 steps)
+
+Most complex calculations.
+
+- [ ] **13.1** Create `dividends_until_date.py` -- future dividend dates and amounts
+- [ ] **13.2** Test dividend date generator with quarterly stock
+- [ ] **13.3** Create YTC Simple
+- [ ] **13.4** Test YTC Simple against CSV values
+- [ ] **13.5** Create XIRR solver using `scipy.optimize.brentq`
+- [ ] **13.6** Create YTC XIRR -- build cash flows, solve
+- [ ] **13.7** Test YTC XIRR against CSV values
+- [ ] **13.8** Create YTC30 (assumes redemption 30 days from today when call date passed)
+- [ ] **13.9** Create YTM Simple and YTM XIRR
+- [ ] **13.10** Add DividendsUntilCall, YearsUntilCall, DividendsUntilMaturity, YearsUntilMaturity
+- [ ] **13.11** Add all YTC/YTM columns to screener
+- [ ] **13.12** Verify against CSV for 5-10 securities (callable, non-callable, maturity, perpetual)
+
+---
+
+## Milestone 14: Floating Rate Logic (8 steps)
+
+Variable coupon rates tied to benchmarks.
+
+- [ ] **14.1** Create `floating_rate.py` -- `clamp(benchmark + spread + ARRC, min, max)`
+- [ ] **14.2** Seed `benchmark_rates` with current SOFR rate
+- [ ] **14.3** Test effective rate for ABRpF (SOFR3M benchmark)
+- [ ] **14.4** Create Current Annual Amount for floaters: `Effective Rate * Par`
+- [ ] **14.5** Update CY to use CY FLOAT when applicable
+- [ ] **14.6** Handle pro rata dividend (actual/360 day count)
+- [ ] **14.7** Update future dividend projections for floaters
+- [ ] **14.8** Verify CY FLOAT and YTC/YTM for floaters match CSV
+
+---
+
+## Milestone 15: YTW and Full Yield Suite (8 steps)
+
+Complete the yield calculation engine.
+
+- [ ] **15.1** Create YT30 calculation
+- [ ] **15.2** Create Dividend Until 30 Days
+- [ ] **15.3** Create YTW: `min(YTC, YTM, YT30, CY)` ignoring nulls
+- [ ] **15.4** Run full batch calculation for all ~700 securities
+- [ ] **15.5** Compare values vs CSV for 20+ securities across all types
+- [ ] **15.6** Fix any discrepancies found
+- [ ] **15.7** Add YT30, DivUntil30, YTW columns to screener
+- [ ] **15.8** Create summary report: yield type coverage, nulls
+
+---
+
+## Milestone 16: FRED API -- Live Benchmark Rates (6 steps)
+
+Live rates from the Federal Reserve.
+
+- [ ] **16.1** Register for FRED API key (free)
+- [ ] **16.2** Create `backend/services/fred_service.py` -- fetch SOFR
+- [ ] **16.3** Test: print current SOFR rate
+- [ ] **16.4** Add Treasury rate fetching (10Y, 5Y)
+- [ ] **16.5** Create scheduled job: daily fetch, store in `benchmark_rates`
+- [ ] **16.6** After fetch, trigger recalculation for all floaters
+
+---
+
+## Milestone 17: Massive API -- Live Price Data (8 steps)
+
+Near-real-time prices from Massive (formerly Polygon.io).
+
+- [ ] **17.1** Sign up for Massive, get API key
+- [ ] **17.2** Create `backend/services/massive_service.py` -- fetch price for one symbol
+- [ ] **17.3** Test: fetch ABRpD price, print it
+- [ ] **17.4** Fetch prices for all ~700 symbols in batches
+- [ ] **17.5** Store fetched prices in `prices` table
+- [ ] **17.6** After price update, trigger yield recalculations
+- [ ] **17.7** Add Redis caching (60-second TTL)
+- [ ] **17.8** Scheduled job: fetch prices every 5 min during market hours
+
+---
+
+## Milestone 18: Technical Indicators (7 steps)
+
+RSI, VWAP, 52W range from price history.
+
+- [ ] **18.1** Fetch 52-week price history from Massive API (one-time backfill)
+- [ ] **18.2** Create RSI-14 calculation
+- [ ] **18.3** Create VWAP-30 calculation
+- [ ] **18.4** Create 52W HL%: `(Last - Low) / (High - Low)`
+- [ ] **18.5** Spread = Ask - Bid
+- [ ] **18.6** Add all four columns to screener
+- [ ] **18.7** Verify against CSV values
+
+---
+
+## Milestone 19: Dividend Data Pipeline (6 steps)
+
+Automated dividend information.
+
+- [ ] **19.1** Fetch dividend history from Massive API
+- [ ] **19.2** Store in `dividends` table
+- [ ] **19.3** Scheduled job: check for new declarations daily
+- [ ] **19.4** Update screener: Ex-Dividend, Days to Ex-Dividend, Dividend columns
+- [ ] **19.5** Add Distribution Dates and Frequency columns
+- [ ] **19.6** Recalculate accumulated dividends from live data
+
+---
+
+## Milestone 20: Screener Column Completion (11 steps)
+
+All ~150 columns matching the CSV spec.
+
+- [ ] **20.1** Add Classification columns (Sector, SIC, GICS Industry)
+- [ ] **20.2** Add Fundamentals columns (Par, Coupon, Tax Deductible, Seniority, IPO, etc.)
+- [ ] **20.3** Add Float columns (Benchmark, Rate, Spread, Min/Max, ARRC, Pro Rata)
+- [ ] **20.4** Add Ratings columns (S&P, Moody's, Fitch with dates and outlook)
+- [ ] **20.5** Add Earnings columns (EPS, Estimated, Surprise, Next Report Date)
+- [ ] **20.6** Add ETF Holdings columns (shares for all 14 ETFs)
+- [ ] **20.7** Add ETF % of Issue columns
+- [ ] **20.8** Add ETF Market Value columns
+- [ ] **20.9** Add ETF 10-Day Delta columns (mini bar charts)
+- [ ] **20.10** Add ETF % Volume column
+- [ ] **20.11** Organize all columns into collapsible groups
+
+---
+
+## Milestone 21: ETF Holdings via Massive API (8 steps)
+
+Daily ETF holdings from Massive ETF Global add-on.
+
+- [ ] **21.1** Research Massive ETF Global API endpoints
+- [ ] **21.2** Add ETF holdings fetch methods to `massive_service.py`
+- [ ] **21.3** Test: fetch PFF holdings, print symbol count
+- [ ] **21.4** Store daily PFF holdings in `etf_holdings`
+- [ ] **21.5** Compute deltas vs previous day
+- [ ] **21.6** Extend to all 14 ETFs
+- [ ] **21.7** Scheduled job: fetch all ETF holdings daily at 6 AM ET
+- [ ] **21.8** Build ETF derived metrics (% issue, MV, 10-day deltas, % volume)
+
+---
+
+## Milestone 22: ETF Holdings Page (6 steps)
+
+Dedicated page for exploring ETF composition.
+
+- [ ] **22.1** Create ETF Holdings page layout -- dropdown for 14 ETFs
+- [ ] **22.2** Display holdings table (symbol, shares, weight, delta, change)
+- [ ] **22.3** Add date selector for historical snapshots
+- [ ] **22.4** Add delta highlighting (green = increase, red = decrease)
+- [ ] **22.5** Add date-range comparison (pick two dates)
+- [ ] **22.6** Import existing ETF Holdings CSV as historical seed
+
+---
+
+## Milestone 23: Homepage Dashboard (11 steps)
+
+Dashboard with benchmark charts, breadth indicators, top movers, upcoming events, economic calendar, and news.
+
+- [ ] **23.1** Row 1: PFF, SPY, TLT benchmark chart cards with sparklines (via `GET /api/stocks/{symbol}`)
+- [ ] **23.2** Row 2: Market breadth indicators -- 4 stacked bars (Advance/Decline, Highs/Lows, SMA20, SMA200) via `GET /api/securities/breadth`
+- [ ] **23.3** Row 3: "Top Gainers" widget (top 10 by daily change%)
+- [ ] **23.4** Row 3: "Top Losers" widget (top 10)
+- [ ] **23.5** Row 3: "Unusual Volume" widget (top 10, volume > 3x average)
+- [ ] **23.6** Row 4: "Nearest Ex-Dividend" widget (next 10 upcoming)
+- [ ] **23.7** Row 4: "Nearest Earnings" widget (next 10 parent company earnings)
+- [ ] **23.8** Row 5: Economic Calendar card (upcoming FOMC, CPI, jobs via `GET /api/economic-calendar`)
+- [ ] **23.9** Row 5: Benchmark Rates card (SOFR, SOFR3M, T5Y, T10Y, PRIME)
+- [ ] **23.10** Row 6: Latest News section (10 headlines from `GET /api/news?limit=10`)
+- [ ] **23.11** Style: polished cards, colors, spacing, dark theme
+
+---
+
+## Milestone 24: News Page (8 steps)
+
+Aggregated financial news.
+
+- [ ] **24.1** Sign up for Finnhub free tier, get API key
+- [ ] **24.2** Create `backend/services/finnhub_service.py`
+- [ ] **24.3** Filter news for preferred stock relevance
+- [ ] **24.4** Store in `news_articles` table
+- [ ] **24.5** Create News page (headline, source, date, link)
+- [ ] **24.6** Add symbol tagging
+- [ ] **24.7** Add filter by sector or symbol
+- [ ] **24.8** Add "Latest News" ticker to homepage
+
+---
+
+## Milestone 25: Calendar Page (7 steps)
+
+Dividend + earnings calendar as weekly timeline.
+
+- [ ] **25.1** Create Calendar page with Dividend Calendar and Earnings Calendar tabs
+- [ ] **25.2** Dividend Calendar tab -- chronological list grouped by week (ex-dates, amounts, CY, frequency)
+- [ ] **25.3** Add month navigation (previous/next month arrows)
+- [ ] **25.4** Add color signals: today/tomorrow highlighted, past muted, upcoming normal
+- [ ] **25.5** Yellow highlight for events within 5 days
+- [ ] **25.6** Earnings Calendar tab -- timeline of parent company earnings with EPS estimates
+- [ ] **25.7** Fetch earnings dates from Massive API
+
+---
+
+## Milestone 26: Maps Page -- Heatmap (9 steps)
+
+D3.js treemap of parent companies (common stocks) grouped by GICS Industry.
+
+- [ ] **26.1** Install D3.js in frontend
+- [ ] **26.2** Create `GET /api/maps/common-stocks` backend endpoint
+- [ ] **26.3** Create treemap with test data (5 rectangles with labels)
+- [ ] **26.4** Feed real data: one tile per unique common stock, grouped by GICS Industry
+- [ ] **26.5** Color tiles by common stock daily change% (red → gray → green)
+- [ ] **26.6** Add tooltip on hover (symbol, company, price, change%, preferred count, avg CY, avg YTW)
+- [ ] **26.7** Add color toggle: change% vs average preferred CY
+- [ ] **26.8** Add size toggle: market cap vs preferred issue count
+- [ ] **26.9** Make tiles clickable (navigate to `/stock/{common_stock_symbol}`)
+
+---
+
+## Milestone 27: Groups Page (8 steps)
+
+Aggregate statistics by dimension.
+
+- [ ] **27.1** Create Groups page layout -- dropdown for grouping dimension
+- [ ] **27.2** Group by Sector (count, avg CY, avg YTW, total market cap)
+- [ ] **27.3** Group by Security Type
+- [ ] **27.4** Group by Seniority
+- [ ] **27.5** Group by Credit Rating bucket
+- [ ] **27.6** Group by Benchmark Type
+- [ ] **27.7** Group by Exchange
+- [ ] **27.8** Click a group row -> link to filtered screener
+
+---
+
+## Milestone 28: Yield Calculator Tool (8 steps)
+
+Interactive yield calculator page.
+
+- [ ] **28.1** Create input form (purchase price, par, coupon, frequency, call date, maturity date)
+- [ ] **28.2** Wire CY -- live update as user types
+- [ ] **28.3** Add YTC Simple and YTM Simple live
+- [ ] **28.4** Add XIRR-based YTC and YTM
+- [ ] **28.5** Add floating rate inputs (benchmark, spread, ARRC, floor, cap)
+- [ ] **28.6** Show projected cash flow table
+- [ ] **28.7** "Load from Symbol" button -- auto-fill from selected security
+- [ ] **28.8** Add YTW display
+
+---
+
+## Milestone 29: Security Detail Page (10 steps)
+
+Full profile page for a single preferred stock or baby bond.
+
+- [ ] **29.1** Create `/security/{symbol}` page with hero section (symbol, name, price, change, badges)
+- [ ] **29.2** Add TradingView Lightweight Charts price chart with time range buttons (1D to All)
+- [ ] **29.3** Add Key Stats grid and Yield Breakdown card (all yield variants with active/selected indicators)
+- [ ] **29.4** Add Dividend section (accumulated dividend, next expected ex-date, history table)
+- [ ] **29.5** Add Floating Rate section (only shown for floaters: benchmark, spread, ARRC, effective rate)
+- [ ] **29.6** Add Credit Ratings card (S&P, Moody's, Fitch with outlook and dates)
+- [ ] **29.7** Add Technical Indicators card (RSI, 52W HL%, VWAP 30, Spread)
+- [ ] **29.8** Add ETF Exposure table (ETFs holding this security, with shares, weight, MV, deltas)
+- [ ] **29.9** Add Related Securities section (other preferreds from same parent company)
+- [ ] **29.10** Add Action buttons (View SEC Filings, Open in Yield Calculator)
+
+---
+
+## Milestone 30: Common Stock Page and Comments (10 steps)
+
+Parent company page and user comments feature.
+
+- [ ] **30.1** Create `/stock/{symbol}` page with hero section (common stock symbol, name, price, change)
+- [ ] **30.2** Add Lightweight Charts price chart (same as security detail)
+- [ ] **30.3** Add Fundamentals grid (market cap, P/E, EPS, dividend yield, revenue, net income, shares outstanding, 52W range)
+- [ ] **30.4** Create `GET /api/stocks/{symbol}` backend endpoint (proxy Massive API for common stock data)
+- [ ] **30.5** Add Preferred Issues table (list all preferreds sharing this common stock)
+- [ ] **30.6** Add `common_stock` query param to `GET /api/securities` for filtering by parent company
+- [ ] **30.7** Create `comments` and `comment_votes` database tables
+- [ ] **30.8** Create comment API endpoints (list, create, vote, delete)
+- [ ] **30.9** Add Comments section to Security Detail page (threaded, votable, sorted by newest/top)
+- [ ] **30.10** Add comment moderation (users delete own, admins delete any)
+
+---
+
+## Milestone 31: User Authentication (8 steps)
+
+Login, register, JWT.
+
+- [ ] **31.1** Install NextAuth.js in frontend
+- [ ] **31.2** Create registration page (email + password)
+- [ ] **31.3** Create login page
+- [ ] **31.4** Create user table in DB with hashed passwords (bcrypt)
+- [ ] **31.5** Issue JWT tokens on login, validate in FastAPI
+- [ ] **31.6** Add Login/Register buttons to header (show username when logged in)
+- [ ] **31.7** Protect certain API routes (require auth)
+- [ ] **31.8** Add logout functionality
+
+---
+
+## Milestone 32: Portfolio Feature (10 steps)
+
+Per-user portfolio tracking.
+
+- [ ] **32.1** Create "My Portfolios" page -- list portfolios
+- [ ] **32.2** "Create Portfolio" form (name)
+- [ ] **32.3** "Add Position" form (symbol search, shares, cost basis)
+- [ ] **32.4** Display positions table (symbol, shares, cost basis, current price, P&L)
+- [ ] **32.5** Calculate total portfolio value and unrealized P&L
+- [ ] **32.6** Calculate weighted average yield
+- [ ] **32.7** Show upcoming dividends for holdings
+- [ ] **32.8** "Remove Position" and "Edit Position" functionality
+- [ ] **32.9** "Delete Portfolio" with confirmation
+- [ ] **32.10** CSV export of portfolio
+
+---
+
+## Milestone 33: SEC Filings Page (5 steps)
+
+Search EDGAR filings.
+
+- [ ] **33.1** Create `backend/services/edgar_service.py` -- search by CIK
+- [ ] **33.2** Create SEC Filings page with search box
+- [ ] **33.3** Display results (type, date, description, link to SEC)
+- [ ] **33.4** Filter by filing type (8-K, 10-K, 10-Q, S-3)
+- [ ] **33.5** Link from screener: click symbol -> see its filings
+
+---
+
+## Milestone 34: Admin Panel (6 steps)
+
+Manual data entry for ratings, corrections, new securities.
+
+- [ ] **34.1** Create `/admin` route protected by admin role
+- [ ] **34.2** Credit Ratings entry form (S&P, Moody's, Fitch + outlook + date)
+- [ ] **34.3** Bulk CSV upload for ratings
+- [ ] **34.4** Security data correction form (edit any field)
+- [ ] **34.5** New security entry form
+- [ ] **34.6** Data quality dashboard (missing ratings, dividends, etc.)
+
+---
+
+## Milestone 35: Redis Caching Layer (6 steps)
+
+Cache expensive API responses.
+
+- [ ] **35.1** Add Redis service to `docker-compose.yml`
+- [ ] **35.2** Install redis-py in backend
+- [ ] **35.3** Cache screener query result (TTL = 60s)
+- [ ] **35.4** Cache individual security lookups
+- [ ] **35.5** Invalidate cache on price/calculation updates
+- [ ] **35.6** Measure response time before and after caching
+
+---
+
+## Milestone 36: Stripe Subscriptions (8 steps)
+
+Paid subscription tiers.
+
+- [ ] **36.1** Create Stripe account, get test API keys
+- [ ] **36.2** Define tiers: Free, Basic ($9.99/mo), Pro ($29.99/mo)
+- [ ] **36.3** Create Stripe Products and Prices in dashboard
+- [ ] **36.4** Create pricing page in frontend
+- [ ] **36.5** Create checkout flow (redirect to Stripe Checkout)
+- [ ] **36.6** Handle Stripe webhooks (created, cancelled, payment failed)
+- [ ] **36.7** Gate features based on subscription tier
+- [ ] **36.8** Test with Stripe test credit cards
+
+---
+
+## Milestone 37: Performance and Polish (9 steps)
+
+Mobile, SEO, error handling, visual polish.
+
+- [ ] **37.1** Add loading skeletons to all pages
+- [ ] **37.2** Add error boundaries and error pages (404, 500)
+- [ ] **37.3** Optimize screener query (add DB indexes)
+- [ ] **37.4** Mobile responsive header (hamburger menu)
+- [ ] **37.5** Mobile responsive screener (horizontal scroll, pinned columns)
+- [ ] **37.6** Add SEO meta tags to all pages
+- [ ] **37.7** Add sitemap.xml generation
+- [ ] **37.8** Add Sentry error monitoring
+- [ ] **37.9** Final visual polish pass
+
+---
+
+## Milestone 38: Production Deployment (10 steps)
+
+Go live on the internet.
+
+- [ ] **38.1** Create production Docker images (multi-stage builds)
+- [ ] **38.2** Set up production PostgreSQL (DigitalOcean or AWS RDS)
+- [ ] **38.3** Set up production Redis
+- [ ] **38.4** Deploy backend to cloud (DigitalOcean App Platform or AWS ECS)
+- [ ] **38.5** Deploy frontend to Vercel
+- [ ] **38.6** Set up Cloudflare DNS and CDN
+- [ ] **38.7** Set up SSL certificates
+- [ ] **38.8** Configure environment variables for production
+- [ ] **38.9** Run smoke tests on production
+- [ ] **38.10** Set up automated backups for the database
+
+---
+
+## Summary
+
+| Milestone | Steps | Status |
+|-----------|-------|--------|
+| M0: Reference Docs | 7/7 | Complete |
+| M1: Dev Environment | 0/5 | Not Started |
+| M2: Hello Frontend | 0/4 | Not Started |
+| M3: App Shell | 0/7 | Not Started |
+| M4: Hello Backend | 0/4 | Not Started |
+| M5: Connect | 0/5 | Not Started |
+| M6: Database | 0/8 | Not Started |
+| M7: Display Data | 0/5 | Not Started |
+| M8: Full Schema | 0/11 | Not Started |
+| M9: CSV Import | 0/9 | Not Started |
+| M10: AG Grid + Screener | 0/10 | Not Started |
+| M11: CY Calc | 0/9 | Not Started |
+| M12: Accum/Stripped | 0/8 | Not Started |
+| M13: YTC/YTM | 0/12 | Not Started |
+| M14: Float Logic | 0/8 | Not Started |
+| M15: YTW Suite | 0/8 | Not Started |
+| M16: FRED API | 0/6 | Not Started |
+| M17: Massive API | 0/8 | Not Started |
+| M18: Technicals | 0/7 | Not Started |
+| M19: Dividends | 0/6 | Not Started |
+| M20: All Columns | 0/11 | Not Started |
+| M21: ETF Holdings API | 0/8 | Not Started |
+| M22: ETF Page | 0/6 | Not Started |
+| M23: Homepage | 0/11 | Not Started |
+| M24: News | 0/8 | Not Started |
+| M25: Calendar | 0/7 | Not Started |
+| M26: Maps | 0/9 | Not Started |
+| M27: Groups | 0/8 | Not Started |
+| M28: Yield Calc | 0/8 | Not Started |
+| M29: Security Detail | 0/10 | Not Started |
+| M30: Common Stock + Comments | 0/10 | Not Started |
+| M31: Auth | 0/8 | Not Started |
+| M32: Portfolio | 0/10 | Not Started |
+| M33: SEC Filings | 0/5 | Not Started |
+| M34: Admin | 0/6 | Not Started |
+| M35: Redis | 0/6 | Not Started |
+| M36: Stripe | 0/8 | Not Started |
+| M37: Polish | 0/9 | Not Started |
+| M38: Deploy | 0/10 | Not Started |
+| **TOTAL** | **7/~305** | **~2% complete** |

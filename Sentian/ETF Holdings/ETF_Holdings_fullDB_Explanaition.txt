@@ -1,0 +1,29 @@
+Reports
+
+-2026/02/18 (Each day's data is stored and compared to previous day)
+-Shares
+-Delta
+-Change
+-Weight
+-Weight Delta
+
+-2026/02/19
+-Shares
+-Delta
+-Change
+-Weight
+-Weight Delta
+
+-2026/02/20
+-Shares
+-Delta
+-Change
+-Weight
+-Weight Delta
+
+-2026/02/22
+-Shares
+-Delta
+-Change
+-Weight
+-Weight Delta
