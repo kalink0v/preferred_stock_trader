@@ -26,11 +26,11 @@ Create `/docs` files so any future agent has full project context.
 
 Install Node.js, Python, Git, Docker on Windows.
 
-- [ ] **1.1** Install Node.js 20 LTS (`node --version`, `npm --version`)
-- [ ] **1.2** Install Python 3.12 (`python --version`, `pip --version`)
-- [ ] **1.3** Install Docker Desktop for Windows (`docker --version`)
-- [ ] **1.4** Initialize Git repo, create `.gitignore`, make first commit
-- [ ] **1.5** Create the project folder structure (frontend/, backend/, docs/)
+- [x] **1.1** Install Node.js 20 LTS (`node --version`, `npm --version`)
+- [x] **1.2** Install Python 3.12 (`python --version`, `pip --version`)
+- [x] **1.3** Install Docker Desktop for Windows (`docker --version`)
+- [x] **1.4** Initialize Git repo, create `.gitignore`, make first commit
+- [x] **1.5** Create the project folder structure (frontend/, backend/, docs/)
 
 ---
 
@@ -591,7 +591,7 @@ Go live on the internet.
 | Milestone | Steps | Status |
 |-----------|-------|--------|
 | M0: Reference Docs | 7/7 | Complete |
-| M1: Dev Environment | 0/5 | Not Started |
+| M1: Dev Environment | 5/5 | Complete |
 | M2: Hello Frontend | 0/4 | Not Started |
 | M3: App Shell | 0/7 | Not Started |
 | M4: Hello Backend | 0/4 | Not Started |
