@@ -38,10 +38,10 @@ Install Node.js, Python, Git, Docker on Windows.
 
 Get a Next.js app running in the browser.
 
-- [ ] **2.1** Create Next.js 14 app inside `frontend/` with TypeScript and App Router
-- [ ] **2.2** Run it, open `http://localhost:3000`, see the default Next.js page
-- [ ] **2.3** Add Tailwind CSS, show "Preferred Stock Trader" in styled text
-- [ ] **2.4** Add dark background with light text (dark theme like Finviz)
+- [x] **2.1** Create Next.js 14 app inside `frontend/` with TypeScript and App Router
+- [x] **2.2** Run it, open `http://localhost:3000`, see the default Next.js page
+- [x] **2.3** Add Tailwind CSS, show "Preferred Stock Trader" in styled text
+- [x] **2.4** Add dark background with light text (dark theme like Finviz)
 
 ---
 
