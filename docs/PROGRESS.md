@@ -63,10 +63,10 @@ Build the skeleton that every page lives inside.
 
 Get Python FastAPI running and responding.
 
-- [ ] **4.1** Create Python virtual environment in `backend/`, install FastAPI and Uvicorn
-- [ ] **4.2** Create `backend/main.py` with `GET /health` returning `{"status": "ok"}`
-- [ ] **4.3** Open `http://localhost:8000/health` in browser, see JSON response
-- [ ] **4.4** Open `http://localhost:8000/docs`, see auto-generated Swagger docs
+- [x] **4.1** Create Python virtual environment in `backend/`, install FastAPI and Uvicorn
+- [x] **4.2** Create `backend/main.py` with `GET /health` returning `{"status": "ok"}`
+- [x] **4.3** Open `http://localhost:8000/health` in browser, see JSON response
+- [x] **4.4** Open `http://localhost:8000/docs`, see auto-generated Swagger docs
 
 ---
 
