@@ -113,17 +113,17 @@ Show data from DB in the browser.
 
 All tables from DATA_DICTIONARY.md.
 
-- [ ] **8.1** Expand `securities` model to all ~30 static columns
-- [ ] **8.2** Create `floating_rate_params` model
-- [ ] **8.3** Create `prices` model
-- [ ] **8.4** Create `dividends` model
-- [ ] **8.5** Create `benchmark_rates` model
-- [ ] **8.6** Create `credit_ratings` model
-- [ ] **8.7** Create `etf_holdings` model
-- [ ] **8.8** Create `calculated_metrics` model
-- [ ] **8.9** Create `users`, `portfolios`, `portfolio_holdings` models
-- [ ] **8.10** Create `news_articles` and `saved_screeners` models
-- [ ] **8.11** Generate Alembic migration for all new tables, run it, verify
+- [x] **8.1** Expand `securities` model to all ~30 static columns
+- [x] **8.2** Create `floating_rate_params` model
+- [x] **8.3** Create `prices` model
+- [x] **8.4** Create `dividends` model
+- [x] **8.5** Create `benchmark_rates` model
+- [x] **8.6** Create `credit_ratings` model
+- [x] **8.7** Create `etf_holdings` model
+- [x] **8.8** Create `calculated_metrics` model
+- [x] **8.9** Create `users`, `portfolios`, `portfolio_holdings` models
+- [x] **8.10** Create `news_articles` and `saved_screeners` models
+- [x] **8.11** Generate Alembic migration for all new tables, run it, verify
 
 ---
 
@@ -598,7 +598,7 @@ Go live on the internet.
 | M5: Connect | 0/5 | Not Started |
 | M6: Database | 0/8 | Not Started |
 | M7: Display Data | 0/5 | Not Started |
-| M8: Full Schema | 0/11 | Not Started |
+| M8: Full Schema | 11/11 | Complete |
 | M9: CSV Import | 0/9 | Not Started |
 | M10: AG Grid + Screener | 0/10 | Not Started |
 | M11: CY Calc | 0/9 | Not Started |
@@ -629,4 +629,4 @@ Go live on the internet.
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
 | M38: Deploy | 0/10 | Not Started |
-| **TOTAL** | **7/~305** | **~2% complete** |
+| **TOTAL** | **56/~305** | **~18% complete** |
