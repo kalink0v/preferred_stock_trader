@@ -86,7 +86,7 @@ Frontend fetches data from FastAPI.
 
 PostgreSQL in Docker, first table, seed data.
 
-- [ ] **6.1** Create `docker-compose.yml` with PostgreSQL 16 service
+- [x] **6.1** Create `docker-compose.yml` with PostgreSQL 16 service
 - [ ] **6.2** Run `docker-compose up -d`, verify with `docker ps`
 - [ ] **6.3** Install SQLAlchemy 2.0 and asyncpg
 - [ ] **6.4** Create `backend/database.py` -- DB connection config
