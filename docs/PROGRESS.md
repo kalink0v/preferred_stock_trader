@@ -101,11 +101,11 @@ PostgreSQL in Docker, first table, seed data.
 
 Show data from DB in the browser.
 
-- [ ] **7.1** Create `GET /api/securities` endpoint
-- [ ] **7.2** On Screener page, fetch and display in basic HTML table
-- [ ] **7.3** Style table with Tailwind (dark rows, hover effects)
-- [ ] **7.4** Add client-side column sorting
-- [ ] **7.5** Add text search box (filter by symbol or company name)
+- [x] **7.1** Create `GET /api/securities` endpoint
+- [x] **7.2** On Screener page, fetch and display in basic HTML table
+- [x] **7.3** Style table with Tailwind (dark rows, hover effects)
+- [x] **7.4** Add client-side column sorting
+- [x] **7.5** Add text search box (filter by symbol or company name)
 
 ---
 
