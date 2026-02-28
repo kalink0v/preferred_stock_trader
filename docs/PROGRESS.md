@@ -49,13 +49,13 @@ Get a Next.js app running in the browser.
 
 Build the skeleton that every page lives inside.
 
-- [ ] **3.1** Create `<Header>` component with site name and horizontal nav bar
-- [ ] **3.2** Add nav links: Home, Screener, ETF Holdings, News, Calendar, Maps, Groups, Yield Calculator, Portfolio
-- [ ] **3.3** Create placeholder pages for each (centered heading with page name)
-- [ ] **3.4** Click each nav link, verify correct routing
-- [ ] **3.5** Add dark/light theme toggle button in the header
-- [ ] **3.6** Add footer with copyright text
-- [ ] **3.7** Highlight the currently active nav link
+- [x] **3.1** Create `<Header>` component with site name and horizontal nav bar
+- [x] **3.2** Add nav links: Home, Screener, ETF Holdings, News, Calendar, Maps, Groups, Yield Calculator, Portfolio
+- [x] **3.3** Create placeholder pages for each (centered heading with page name)
+- [x] **3.4** Click each nav link, verify correct routing
+- [x] **3.5** Add dark/light theme toggle button in the header
+- [x] **3.6** Add footer with copyright text
+- [x] **3.7** Highlight the currently active nav link
 
 ---
 
