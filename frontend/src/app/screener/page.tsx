@@ -1,7 +1,138 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AgGridReact } from "ag-grid-react";
+import { AllCommunityModule } from "ag-grid-community";
+import { AgGridProvider } from "ag-grid-react";
+import type { GridApi } from "ag-grid-community";
 import { apiGet } from "@/lib/apiClient";
+import "ag-grid-community/styles/ag-grid.css";
+import "ag-grid-community/styles/ag-theme-quartz.css";
+
+// Step 10.9: 5 preset column views (using available columns; more columns added in later milestones)
+const PRESETS = [
+  {
+    id: "overview",
+    label: "Overview",
+    columns: [
+      "symbol",
+      "company_name",
+      "last",
+      "change_pct",
+      "sector",
+      "security_type",
+      "exchange",
+      "par",
+      "call_date",
+      "maturity_date",
+    ],
+  },
+  {
+    id: "yield",
+    label: "Yield",
+    columns: [
+      "symbol",
+      "last",
+      "change_pct",
+      "coupon",
+      "par",
+      "annual_amount",
+      "frequency",
+    ],
+  },
+  {
+    id: "dividend",
+    label: "Dividend",
+    columns: [
+      "symbol",
+      "last",
+      "annual_amount",
+      "frequency",
+      "is_cumulative",
+      "call_date",
+      "maturity_date",
+    ],
+  },
+  {
+    id: "etf_exposure",
+    label: "ETF Exposure",
+    columns: ["symbol", "last", "change_pct", "sector"],
+  },
+  {
+    id: "fundamentals",
+    label: "Fundamentals",
+    columns: [
+      "symbol",
+      "last",
+      "par",
+      "coupon",
+      "annual_amount",
+      "seniority",
+      "security_type",
+      "exchange",
+      "frequency",
+      "is_cumulative",
+      "call_date",
+      "maturity_date",
+      "company_name",
+    ],
+  },
+] as const;
+
+// Step 10.10: localStorage key for saved screeners (no auth yet; API + user_id in later milestone)
+const SAVED_SCREENERS_KEY = "preferred_stock_saved_screeners";
+
+type SavedScreener = {
+  id: string;
+  name: string;
+  filterConfig: object;
+  columnState: object[];
+  savedAt: string;
+};
+
+function loadSavedScreeners(): SavedScreener[] {
+  try {
+    const raw = localStorage.getItem(SAVED_SCREENERS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveScreenerToList(config: SavedScreener): void {
+  const list = loadSavedScreeners();
+  const existing = list.findIndex((s) => s.id === config.id);
+  const next = existing >= 0
+    ? list.map((s, i) => (i === existing ? config : s))
+    : [...list, config];
+  localStorage.setItem(SAVED_SCREENERS_KEY, JSON.stringify(next));
+}
+
+function deleteScreenerFromList(id: string): void {
+  const list = loadSavedScreeners().filter((s) => s.id !== id);
+  localStorage.setItem(SAVED_SCREENERS_KEY, JSON.stringify(list));
+}
+
+// Flat list of columns for visibility panel (field = colId)
+const ALL_COLUMNS: { field: string; headerName: string }[] = [
+  { field: "symbol", headerName: "Symbol" },
+  { field: "company_name", headerName: "Company Name" },
+  { field: "last", headerName: "Last Price" },
+  { field: "change_pct", headerName: "Change%" },
+  { field: "coupon", headerName: "Coupon" },
+  { field: "par", headerName: "Par" },
+  { field: "annual_amount", headerName: "Annual Amount" },
+  { field: "sector", headerName: "Sector" },
+  { field: "security_type", headerName: "Security Type" },
+  { field: "exchange", headerName: "Exchange" },
+  { field: "frequency", headerName: "Frequency" },
+  { field: "is_cumulative", headerName: "Is Cumulative" },
+  { field: "call_date", headerName: "Call Date" },
+  { field: "maturity_date", headerName: "Maturity Date" },
+  { field: "seniority", headerName: "Seniority" },
+];
 
 type Security = {
   id: number;
@@ -15,6 +146,11 @@ type Security = {
   sector: string | null;
   is_cumulative: boolean;
   frequency: number | null;
+  call_date: string | null;
+  maturity_date: string | null;
+  seniority: string | null;
+  last: number | null;
+  change_pct: number | null;
 };
 
 type SortKey = keyof Security;
@@ -28,31 +164,156 @@ type PaginatedResponse = {
   data: Security[];
 };
 
-const COLUMNS: { key: SortKey; label: string }[] = [
-  { key: "symbol", label: "Symbol" },
-  { key: "company_name", label: "Company" },
-  { key: "par", label: "Par" },
-  { key: "coupon", label: "Coupon" },
-  { key: "annual_amount", label: "Annual Amount" },
-  { key: "security_type", label: "Type" },
-  { key: "exchange", label: "Exchange" },
-  { key: "sector", label: "Sector" },
-  { key: "is_cumulative", label: "Cumulative" },
-  { key: "frequency", label: "Frequency" },
+// Step 10.4: Column grouping headers (ID, Price, Fundamentals)
+const COLUMN_DEFS = [
+  {
+    headerName: "ID",
+    children: [
+      {
+        colId: "symbol",
+        field: "symbol" as const,
+        headerName: "Symbol",
+        flex: 1,
+        minWidth: 90,
+      },
+      {
+        colId: "company_name",
+        field: "company_name" as const,
+        headerName: "Company Name",
+        flex: 2,
+        minWidth: 180,
+      },
+    ],
+  },
+  {
+    headerName: "Price",
+    children: [
+      {
+        colId: "last",
+        field: "last" as const,
+        headerName: "Last Price",
+        flex: 1,
+        minWidth: 100,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(2) : "—",
+      },
+      {
+        colId: "change_pct",
+        field: "change_pct" as const,
+        headerName: "Change%",
+        flex: 1,
+        minWidth: 90,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+        cellClass: (p: { value: number | null }) =>
+          p.value != null
+            ? p.value >= 0
+              ? "text-green-400"
+              : "text-red-400"
+            : "",
+      },
+    ],
+  },
+  {
+    headerName: "Fundamentals",
+    children: [
+      {
+        colId: "coupon",
+        field: "coupon" as const,
+        headerName: "Coupon",
+        flex: 1,
+        minWidth: 90,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(2) : "—",
+      },
+      {
+        colId: "par",
+        field: "par" as const,
+        headerName: "Par",
+        flex: 1,
+        minWidth: 80,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(2) : "—",
+      },
+      {
+        colId: "annual_amount",
+        field: "annual_amount" as const,
+        headerName: "Annual Amount",
+        flex: 1,
+        minWidth: 110,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(2) : "—",
+      },
+      {
+        colId: "sector",
+        field: "sector" as const,
+        headerName: "Sector",
+        flex: 1,
+        minWidth: 120,
+      },
+      {
+        colId: "security_type",
+        field: "security_type" as const,
+        headerName: "Security Type",
+        flex: 1,
+        minWidth: 110,
+      },
+      {
+        colId: "exchange",
+        field: "exchange" as const,
+        headerName: "Exchange",
+        flex: 1,
+        minWidth: 90,
+      },
+      {
+        colId: "frequency",
+        field: "frequency" as const,
+        headerName: "Frequency",
+        flex: 1,
+        minWidth: 90,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? String(p.value) : "—",
+      },
+      {
+        colId: "is_cumulative",
+        field: "is_cumulative" as const,
+        headerName: "Is Cumulative",
+        flex: 1,
+        minWidth: 110,
+        valueFormatter: (p: { value: boolean }) => (p.value ? "Yes" : "No"),
+      },
+      {
+        colId: "call_date",
+        field: "call_date" as const,
+        headerName: "Call Date",
+        flex: 1,
+        minWidth: 100,
+      },
+      {
+        colId: "maturity_date",
+        field: "maturity_date" as const,
+        headerName: "Maturity Date",
+        flex: 1,
+        minWidth: 110,
+      },
+      {
+        colId: "seniority",
+        field: "seniority" as const,
+        headerName: "Seniority",
+        flex: 1,
+        minWidth: 100,
+      },
+    ],
+  },
 ];
-
-function getSortValue(s: Security, key: SortKey): string | number | boolean {
-  const v = s[key];
-  if (v === null || v === undefined) return "";
-  return v;
-}
 
 function buildSecuritiesUrl(
   page: number,
   limit: number,
   sort: string,
   order: string,
-  search: string | null
+  search: string | null,
+  filterModel: object | null
 ): string {
   const params = new URLSearchParams();
   params.set("page", String(page));
@@ -60,6 +321,9 @@ function buildSecuritiesUrl(
   params.set("sort", sort);
   params.set("order", order);
   if (search && search.trim()) params.set("search", search.trim());
+  if (filterModel && Object.keys(filterModel).length > 0) {
+    params.set("filter", JSON.stringify(filterModel));
+  }
   return `/api/securities?${params.toString()}`;
 }
 
@@ -67,12 +331,21 @@ export default function ScreenerPage() {
   const [securities, setSecurities] = useState<Security[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [sortColumn, setSortColumn] = useState<SortKey>("symbol");
+  const [sortColumn, setSortColumn] = useState<string>("symbol");
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
   const [searchQuery, setSearchQuery] = useState("");
   const [searchInput, setSearchInput] = useState("");
+  const [filterModel, setFilterModel] = useState<object | null>(null);
   const [page, setPage] = useState(1);
+  const [columnPanelOpen, setColumnPanelOpen] = useState(false);
+  const [presetId, setPresetId] = useState<string>("overview");
+  const [presetDropdownOpen, setPresetDropdownOpen] = useState(false);
+  const [loadDropdownOpen, setLoadDropdownOpen] = useState(false);
+  const [savedScreeners, setSavedScreeners] = useState<SavedScreener[]>([]);
+  const [columnVisibilityVersion, setColumnVisibilityVersion] = useState(0);
+  const gridApiRef = useRef<GridApi<Security> | null>(null);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const filterDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [total, setTotal] = useState(0);
   const [pages, setPages] = useState(1);
   const limit = 50;
@@ -84,7 +357,8 @@ export default function ScreenerPage() {
       limit,
       sortColumn,
       sortOrder,
-      searchQuery || null
+      searchQuery || null,
+      filterModel
     );
     apiGet<PaginatedResponse>(url)
       .then((res) => {
@@ -94,27 +368,148 @@ export default function ScreenerPage() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load"))
       .finally(() => setLoading(false));
-  }, [page, limit, sortColumn, sortOrder, searchQuery]);
+  }, [page, limit, sortColumn, sortOrder, searchQuery, filterModel]);
 
   useEffect(() => {
     fetchSecurities();
   }, [fetchSecurities]);
 
   useEffect(() => {
+    setSavedScreeners(loadSavedScreeners());
+  }, [loadDropdownOpen]);
+
+  useEffect(() => {
     return () => {
       if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+      if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current);
     };
   }, []);
 
-  const handleSort = (key: SortKey) => {
-    if (sortColumn === key) {
-      setSortOrder((o) => (o === "asc" ? "desc" : "asc"));
-    } else {
-      setSortColumn(key);
-      setSortOrder("asc");
-    }
-    setPage(1);
-  };
+  const handleFilterChanged = useCallback(
+    (e: { api: { getFilterModel: () => object } }) => {
+      if (filterDebounceRef.current) clearTimeout(filterDebounceRef.current);
+      filterDebounceRef.current = setTimeout(() => {
+        const model = e.api.getFilterModel();
+        setFilterModel(Object.keys(model).length > 0 ? model : null);
+        setPage(1);
+      }, 300);
+    },
+    []
+  );
+
+  const handleSortChanged = useCallback(
+    (e: { api: { getColumnState: () => { colId: string; sort?: string | null }[] } }) => {
+      const state = e.api.getColumnState();
+      const sorted = state.find((c) => c.sort);
+      if (sorted?.colId && sorted.sort) {
+        setSortColumn(sorted.colId);
+        setSortOrder((sorted.sort === "asc" ? "asc" : "desc") as SortOrder);
+        setPage(1);
+      }
+    },
+    []
+  );
+
+  const handleGridReady = useCallback((e: { api: GridApi<Security> }) => {
+    gridApiRef.current = e.api;
+    // Apply default preset (Overview) on first load
+    const preset = PRESETS[0];
+    const state = e.api.getColumnState();
+    const visibleSet = new Set<string>(preset.columns);
+    const newState = state.map((c) => ({
+      ...c,
+      hide: !visibleSet.has(String(c.colId)),
+    }));
+    e.api.applyColumnState({ state: newState });
+  }, []);
+
+  const applyPreset = useCallback(
+    (preset: (typeof PRESETS)[number]) => {
+      const api = gridApiRef.current;
+      if (!api) return;
+      const state = api.getColumnState();
+      const visibleSet = new Set<string>(preset.columns);
+      const newState = state.map((c) => ({
+        ...c,
+        hide: !visibleSet.has(String(c.colId)),
+      }));
+      api.applyColumnState({ state: newState });
+      setPresetId(preset.id);
+      setColumnVisibilityVersion((v) => v + 1);
+    },
+    []
+  );
+
+  const handleColumnVisibilityChange = useCallback(
+    (colId: string, visible: boolean) => {
+      const api = gridApiRef.current;
+      if (!api) return;
+      api.setColumnsVisible([colId], visible);
+      setPresetId("custom"); // User customized, no longer a preset
+      setColumnVisibilityVersion((v) => v + 1); // Force re-render to update checkboxes, keep panel open
+    },
+    []
+  );
+
+  const getColumnVisibility = useCallback((colId: string): boolean => {
+    const api = gridApiRef.current;
+    if (!api) return true;
+    const col = api.getColumn(colId);
+    return col ? col.isVisible() : true;
+  }, []);
+
+  const handleSaveScreener = useCallback(() => {
+    const api = gridApiRef.current;
+    if (!api) return;
+    const name = window.prompt("Name for this screener:", "My Screener");
+    if (!name?.trim()) return;
+    const filterConfig = api.getFilterModel();
+    const columnState = api.getColumnState();
+    const config: SavedScreener = {
+      id: crypto.randomUUID(),
+      name: name.trim(),
+      filterConfig: filterConfig || {},
+      columnState: columnState || [],
+      savedAt: new Date().toISOString(),
+    };
+    saveScreenerToList(config);
+    setSavedScreeners(loadSavedScreeners());
+  }, []);
+
+  const handleLoadScreener = useCallback(
+    (config: SavedScreener) => {
+      const api = gridApiRef.current;
+      if (!api) return;
+      const hasFilters = Object.keys(config.filterConfig).length > 0;
+      setFilterModel(hasFilters ? config.filterConfig : null);
+      if (config.columnState.length > 0) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        api.applyColumnState({ state: config.columnState as any });
+      }
+      api.setFilterModel(config.filterConfig as object);
+      const sorted = (config.columnState as { colId: string; sort?: string }[]).find(
+        (c) => c.sort
+      );
+      if (sorted?.colId && sorted.sort) {
+        setSortColumn(sorted.colId);
+        setSortOrder((sorted.sort === "asc" ? "asc" : "desc") as SortOrder);
+      }
+      setPage(1);
+      setPresetId("custom");
+      setColumnVisibilityVersion((v) => v + 1);
+      setLoadDropdownOpen(false);
+    },
+    []
+  );
+
+  const handleDeleteScreener = useCallback(
+    (e: React.MouseEvent, id: string) => {
+      e.stopPropagation();
+      deleteScreenerFromList(id);
+      setSavedScreeners(loadSavedScreeners());
+    },
+    []
+  );
 
   const handleSearchInput = (value: string) => {
     setSearchInput(value);
@@ -125,13 +520,15 @@ export default function ScreenerPage() {
     }, 400);
   };
 
-  if (loading) return <main className="p-6 text-slate-300">Loading...</main>;
-  if (error) return <main className="p-6 text-red-400">Error: {error}</main>;
+  if (loading && securities.length === 0)
+    return <main className="p-6 text-slate-300">Loading...</main>;
+  if (error)
+    return <main className="p-6 text-red-400">Error: {error}</main>;
 
   return (
     <main className="p-6">
       <h1 className="mb-6 text-2xl font-bold">Screener</h1>
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-center gap-4">
         <input
           type="search"
           placeholder="Search by symbol or company name..."
@@ -140,61 +537,191 @@ export default function ScreenerPage() {
           className="w-full max-w-md rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-slate-200 placeholder-slate-500 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
           aria-label="Search securities by symbol or company name"
         />
-      </div>
-      <div className="overflow-x-auto rounded-lg border border-slate-700">
-        <table className="w-full border-collapse">
-          <thead>
-            <tr className="border-b border-slate-700 bg-slate-800">
-              {COLUMNS.map(({ key, label }) => (
-                <th
-                  key={key}
-                  className="cursor-pointer select-none px-4 py-3 text-left text-sm font-semibold text-slate-200 transition-colors hover:bg-slate-700 hover:text-white"
-                  onClick={() => handleSort(key)}
-                >
-                  <span className="inline-flex items-center gap-1">
-                    {label}
-                    {sortColumn === key && (
-                      <span className="text-slate-400" aria-hidden>
-                        {sortOrder === "asc" ? "↑" : "↓"}
-                      </span>
-                    )}
-                  </span>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {securities.map((s, i) => (
-              <tr
-                key={s.id}
-                className={`border-b border-slate-700/50 transition-colors hover:bg-slate-700/50 ${
-                  i % 2 === 0 ? "bg-slate-900/50" : "bg-slate-800/50"
-                }`}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setPresetDropdownOpen((o) => !o)}
+            className="flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm text-slate-200 hover:bg-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-500"
+            aria-expanded={presetDropdownOpen}
+            aria-haspopup="listbox"
+          >
+            <span>Preset:</span>
+            <span>
+              {presetId === "custom"
+                ? "Custom"
+                : PRESETS.find((p) => p.id === presetId)?.label ?? "Overview"}
+            </span>
+            <span className="text-slate-400">▾</span>
+          </button>
+          {presetDropdownOpen && (
+            <>
+              <div
+                className="fixed inset-0 z-10"
+                aria-hidden="true"
+                onClick={() => setPresetDropdownOpen(false)}
+              />
+              <ul
+                className="absolute left-0 top-full z-20 mt-1 min-w-[10rem] rounded-lg border border-slate-600 bg-slate-800 py-1 shadow-lg"
+                role="listbox"
               >
-                {COLUMNS.map(({ key }) => {
-                  const v = s[key];
-                  const display =
-                    typeof v === "boolean" ? (v ? "Yes" : "No") : v === null || v === undefined ? "—" : String(v);
-                  return (
-                    <td key={key} className="px-4 py-3 text-sm text-slate-200">
-                      {display}
-                    </td>
-                  );
-                })}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                {PRESETS.map((preset) => (
+                  <li
+                    key={preset.id}
+                    role="option"
+                    aria-selected={presetId === preset.id}
+                    onClick={() => {
+                      applyPreset(preset);
+                      setPresetDropdownOpen(false);
+                    }}
+                    className={`cursor-pointer px-4 py-2 text-sm hover:bg-slate-700 ${
+                      presetId === preset.id
+                        ? "bg-slate-700 text-white"
+                        : "text-slate-200"
+                    }`}
+                  >
+                    {preset.label}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={handleSaveScreener}
+          className="rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm text-slate-200 hover:bg-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-500"
+          title="Save current filters, columns, and sort"
+        >
+          Save Screener
+        </button>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setLoadDropdownOpen((o) => !o)}
+            className="flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm text-slate-200 hover:bg-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-500"
+            aria-expanded={loadDropdownOpen}
+            aria-haspopup="listbox"
+          >
+            <span>Load Saved</span>
+            <span className="text-slate-400">▾</span>
+          </button>
+          {loadDropdownOpen && (
+            <>
+              <div
+                className="fixed inset-0 z-10"
+                aria-hidden="true"
+                onClick={() => setLoadDropdownOpen(false)}
+              />
+              <ul
+                className="absolute left-0 top-full z-20 mt-1 min-w-[12rem] max-h-60 overflow-y-auto rounded-lg border border-slate-600 bg-slate-800 py-1 shadow-lg"
+                role="listbox"
+              >
+                {savedScreeners.length === 0 ? (
+                  <li className="px-4 py-3 text-sm text-slate-200">
+                    No saved screeners
+                  </li>
+                ) : (
+                  savedScreeners.map((s) => (
+                    <li
+                      key={s.id}
+                      role="option"
+                      onClick={() => handleLoadScreener(s)}
+                      className="group flex cursor-pointer items-center justify-between px-4 py-2 text-sm text-slate-200 hover:bg-slate-700"
+                    >
+                      <span>{s.name}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => handleDeleteScreener(e, s.id)}
+                        className="rounded px-1 text-slate-400 opacity-0 hover:bg-slate-600 hover:text-red-400 group-hover:opacity-100"
+                        aria-label={`Delete ${s.name}`}
+                      >
+                        ×
+                      </button>
+                    </li>
+                  ))
+                )}
+              </ul>
+            </>
+          )}
+        </div>
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setColumnPanelOpen((o) => !o)}
+            className="rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm text-slate-200 hover:bg-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-500"
+            aria-expanded={columnPanelOpen}
+            aria-haspopup="true"
+          >
+            Columns
+          </button>
+          {columnPanelOpen && (
+            <>
+              <div
+                className="fixed inset-0 z-10"
+                aria-hidden="true"
+                onClick={() => setColumnPanelOpen(false)}
+              />
+              <div className="absolute right-0 top-full z-20 mt-1 max-h-80 w-56 overflow-y-auto rounded-lg border border-slate-600 bg-slate-800 p-3 shadow-lg">
+                <p className="mb-2 text-xs font-semibold uppercase text-slate-400">
+                  Show / Hide columns
+                </p>
+                <div className="flex flex-col gap-1">
+                  {ALL_COLUMNS.map((col) => (
+                    <label
+                      key={col.field}
+                      className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm text-slate-200 hover:bg-slate-700"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={getColumnVisibility(col.field)}
+                        onChange={(e) =>
+                          handleColumnVisibilityChange(
+                            col.field,
+                            e.target.checked
+                          )
+                        }
+                        className="h-4 w-4 rounded border-slate-600 bg-slate-700 text-slate-600 focus:ring-slate-500"
+                      />
+                      <span>{col.headerName}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
       </div>
+      <AgGridProvider modules={[AllCommunityModule]}>
+        <div
+          className="ag-theme-quartz"
+          style={{ height: 400, width: "100%" }}
+        >
+          <AgGridReact<Security>
+            theme="legacy"
+            columnDefs={COLUMN_DEFS}
+            rowData={securities}
+            onGridReady={handleGridReady}
+            onSortChanged={handleSortChanged}
+            onFilterChanged={handleFilterChanged}
+            defaultColDef={{
+              sortable: true,
+              filter: true,
+            }}
+            suppressCellFocus={true}
+            domLayout="normal"
+          />
+        </div>
+      </AgGridProvider>
       <div className="mt-4 flex items-center justify-between text-sm text-slate-400">
         <span>
-          Showing {(page - 1) * limit + 1}–{Math.min(page * limit, total)} of {total}
+          Showing {(page - 1) * limit + 1}–
+          {Math.min(page * limit, total)} of {total}
         </span>
         <div className="flex gap-2">
           <button
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={page <= 1 || loading}
-            className="rounded px-3 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="rounded px-3 py-1 text-slate-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Previous
           </button>
@@ -204,7 +731,7 @@ export default function ScreenerPage() {
           <button
             onClick={() => setPage((p) => Math.min(pages, p + 1))}
             disabled={page >= pages || loading}
-            className="rounded px-3 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="rounded px-3 py-1 text-slate-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Next
           </button>

@@ -147,16 +147,17 @@ Load ~700 securities from the Screener CSV.
 
 AG Grid replaces basic HTML table. Preset views and saved screeners.
 
-- [ ] **10.1** Install AG Grid Community in frontend
-- [ ] **10.2** Replace HTML table with AG Grid (5 columns: Symbol, Last, Change%, Coupon, Sector)
-- [ ] **10.3** Add 10 more columns (Par, Annual Amount, Security Type, Exchange, etc.)
-- [ ] **10.4** Add column grouping headers (Price, Fundamentals, ID)
-- [ ] **10.5** Enable AG Grid built-in filtering
-- [ ] **10.6** Enable AG Grid built-in sorting
-- [ ] **10.7** Add server-side filtering (filter params to API, filter in SQL)
-- [ ] **10.8** Add column visibility toggle panel
-- [ ] **10.9** Add 5 preset column views (Overview, Yield, Dividend, ETF Exposure, Fundamentals)
-- [ ] **10.10** Add saved screener functionality (save/load filters, columns, sort per user)
+- [x] **10.1** Install AG Grid Community in frontend
+- [x] **10.2** Replace HTML table with AG Grid (5 columns: Symbol, Last, Change%, Coupon, Sector)
+- [x] **10.3** Add 10 more columns (Par, Annual Amount, Security Type, Exchange, etc.)
+- [x] **10.4** Add column grouping headers (Price, Fundamentals, ID)
+- [x] **10.5** Enable AG Grid built-in filtering
+- [x] **10.6** Enable AG Grid built-in sorting
+- [x] **10.7** Add server-side filtering (filter params to API, filter in SQL)
+- [x] **10.8** Add column visibility toggle panel
+- [x] **10.9** Add 5 preset column views (Overview, Yield, Dividend, ETF Exposure, Fundamentals)
+- [x] **10.10** Add saved screener functionality (save/load filters, columns, sort per user)
+  - Uses localStorage (no auth yet). Migrate to `POST/GET /api/screeners` when auth added.
 
 ---
 
@@ -600,7 +601,7 @@ Go live on the internet.
 | M7: Display Data | 0/5 | Not Started |
 | M8: Full Schema | 11/11 | Complete |
 | M9: CSV Import | 9/9 | Complete |
-| M10: AG Grid + Screener | 0/10 | Not Started |
+| M10: AG Grid + Screener | 10/10 | Complete |
 | M11: CY Calc | 0/9 | Not Started |
 | M12: Accum/Stripped | 0/8 | Not Started |
 | M13: YTC/YTM | 0/12 | Not Started |

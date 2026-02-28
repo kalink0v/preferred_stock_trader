@@ -3,21 +3,135 @@ Securities API router.
 
 Step 7.1: GET /api/securities - returns securities from the database.
 Step 9.9: Pagination (page, limit, sort, order, search).
+Step 10.7: Server-side filtering via filter param (AG Grid filter model JSON).
 """
+
+import json
+from datetime import date
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
+from models.price import Price
 from models.security import Security
+
+# Columns that belong to Price table (rest are Security)
+PRICE_COLUMNS = {"last", "change_pct"}
 
 router = APIRouter(prefix="/api", tags=["securities"])
 
 
+def _parse_single_filter(col, fm: dict) -> list:
+    """Parse a single filter (or combined conditions) into SQL conditions. Returns list of conditions."""
+    conditions = []
+    filter_type = fm.get("filterType")
+    filter_val = fm.get("filter")
+    filter_to = fm.get("filterTo")
+    ftype = (fm.get("type") or "").lower()
+
+    # AG Grid combined model: { filterType, operator, conditions: [...] }
+    if "conditions" in fm:
+        sub_conditions = []
+        for cond in fm.get("conditions", []):
+            sub_conditions.extend(_parse_single_filter(col, cond))
+        if sub_conditions:
+            op = fm.get("operator", "AND")
+            if op == "OR":
+                conditions.append(or_(*sub_conditions))
+            else:
+                conditions.append(and_(*sub_conditions))
+        return conditions
+
+    if col is None:
+        return conditions
+
+    if filter_type == "text" and filter_val:
+        val = str(filter_val).strip()
+        if not val:
+            return conditions
+        if ftype == "contains":
+            conditions.append(col.ilike(f"%{val}%"))
+        elif ftype == "equals":
+            conditions.append(col == val)
+        elif ftype in ("startswith", "starts with"):
+            conditions.append(col.ilike(f"{val}%"))
+        elif ftype in ("endswith", "ends with"):
+            conditions.append(col.ilike(f"%{val}"))
+        elif ftype in ("notequal", "not equal"):
+            conditions.append(col != val)
+        else:
+            conditions.append(col.ilike(f"%{val}%"))
+
+    elif filter_type == "number" and filter_val is not None:
+        try:
+            num = float(filter_val)
+        except (TypeError, ValueError):
+            return conditions
+        if ftype == "equals":
+            conditions.append(col == num)
+        elif ftype in ("notequal", "not equal"):
+            conditions.append(col != num)
+        elif ftype in ("lessthan", "less than"):
+            conditions.append(col < num)
+        elif ftype in ("lessthanorequal", "less than or equal"):
+            conditions.append(col <= num)
+        elif ftype in ("greaterthan", "greater than"):
+            conditions.append(col > num)
+        elif ftype in ("greaterthanorequal", "greater than or equal"):
+            conditions.append(col >= num)
+        elif ftype == "inrange" and filter_to is not None:
+            try:
+                num_to = float(filter_to)
+                conditions.append(and_(col >= num, col <= num_to))
+            except (TypeError, ValueError):
+                conditions.append(col >= num)
+        else:
+            conditions.append(col == num)
+
+    elif filter_type == "date" and filter_val:
+        try:
+            d = date.fromisoformat(str(filter_val)[:10])
+            if ftype == "equals":
+                conditions.append(col == d)
+            elif ftype in ("lessthan", "less than"):
+                conditions.append(col < d)
+            elif ftype in ("greaterthan", "greater than"):
+                conditions.append(col > d)
+            else:
+                conditions.append(col == d)
+        except (TypeError, ValueError):
+            pass
+
+    return conditions
+
+
+def _apply_filter_model(stmt, count_stmt, filter_model: dict) -> tuple:
+    """Apply AG Grid filter model to query. Returns (stmt, count_stmt) with filters applied."""
+    all_conditions = []
+    for col_id, fm in filter_model.items():
+        if not fm or not isinstance(fm, dict):
+            continue
+
+        if col_id in PRICE_COLUMNS:
+            col = getattr(Price, col_id, None)
+        else:
+            col = getattr(Security, col_id, None)
+
+        conditions = _parse_single_filter(col, fm)
+        all_conditions.extend(conditions)
+
+    if all_conditions:
+        combined = and_(*all_conditions)
+        stmt = stmt.where(combined)
+        count_stmt = count_stmt.where(combined)
+    return stmt, count_stmt
+
+
 class SecurityResponse(BaseModel):
-    """Response schema for a single security (10 basic columns from Step 6.5)."""
+    """Response schema for a single security (Step 10.2 + 10.3 columns)."""
 
     id: int
     symbol: str
@@ -30,6 +144,11 @@ class SecurityResponse(BaseModel):
     sector: str | None
     is_cumulative: bool
     frequency: int | None
+    call_date: date | None = None
+    maturity_date: date | None = None
+    seniority: str | None = None
+    last: float | None = None
+    change_pct: float | None = None
 
     model_config = {"from_attributes": True}
 
@@ -52,15 +171,22 @@ async def get_securities(
     sort: str = Query("symbol", description="Column to sort by"),
     order: str = Query("asc", description="asc or desc"),
     search: str | None = Query(None, description="Filter by symbol or company name"),
+    filter_model_json: str | None = Query(
+        None, alias="filter", description="AG Grid filter model JSON"
+    ),
 ) -> PaginatedSecuritiesResponse:
     """
     Return paginated securities from the database.
 
     Step 9.9: Pagination to avoid sending all ~700 rows at once.
+    Step 10.2: Join prices for Last, Change% columns.
+    Step 10.7: Server-side filtering via filter param.
     """
-    # Build base query with optional search filter
-    stmt = select(Security)
-    count_stmt = select(func.count()).select_from(Security)
+    # Build base query with left join Price (needed for last/change_pct and price filters)
+    stmt = select(Security, Price).outerjoin(Price, Security.id == Price.security_id)
+    count_stmt = select(func.count()).select_from(Security).outerjoin(
+        Price, Security.id == Price.security_id
+    )
 
     if search and search.strip():
         q = f"%{search.strip()}%"
@@ -77,21 +203,47 @@ async def get_securities(
             )
         )
 
+    # Apply AG Grid filter model (Step 10.7)
+    if filter_model_json and filter_model_json.strip():
+        try:
+            filter_model = json.loads(filter_model_json)
+            if isinstance(filter_model, dict) and filter_model:
+                stmt, count_stmt = _apply_filter_model(stmt, count_stmt, filter_model)
+        except json.JSONDecodeError:
+            pass
+
     # Get total count
     total_result = await db.execute(count_stmt)
     total = total_result.scalar() or 0
 
-    # Sort - validate column exists on Security
-    sort_col = getattr(Security, sort, None)
-    if sort_col is None:
-        sort_col = Security.symbol
-    stmt = stmt.order_by(sort_col.desc() if order == "desc" else sort_col.asc())
+    # Sort - validate column exists on Security or Price
+    if sort in ("last", "change_pct"):
+        sort_col = getattr(Price, sort, None)
+        if sort_col is not None:
+            stmt = stmt.order_by(
+                sort_col.desc().nullslast() if order == "desc" else sort_col.asc().nullslast()
+            )
+        else:
+            stmt = stmt.order_by(Security.symbol.asc())
+    else:
+        sort_col = getattr(Security, sort, None)
+        if sort_col is None:
+            sort_col = Security.symbol
+        stmt = stmt.order_by(sort_col.desc() if order == "desc" else sort_col.asc())
 
     # Paginate
     offset = (page - 1) * limit
     stmt = stmt.offset(offset).limit(limit)
     result = await db.execute(stmt)
-    securities = result.scalars().all()
+    rows = result.all()
+
+    # Build response with price data
+    data = []
+    for sec, price in rows:
+        d = SecurityResponse.model_validate(sec)
+        d.last = price.last if price else None
+        d.change_pct = price.change_pct if price else None
+        data.append(d)
 
     pages = (total + limit - 1) // limit if total > 0 else 1
 
@@ -100,5 +252,5 @@ async def get_securities(
         page=page,
         limit=limit,
         pages=pages,
-        data=[SecurityResponse.model_validate(s) for s in securities],
+        data=data,
     )
