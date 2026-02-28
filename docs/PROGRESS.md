@@ -131,15 +131,15 @@ All tables from DATA_DICTIONARY.md.
 
 Load ~700 securities from the Screener CSV.
 
-- [ ] **9.1** Write CSV import script for `Screener_fullDB_filled_with_data_24.02.2026.csv`
-- [ ] **9.2** Parse and map CSV columns to `securities` table
-- [ ] **9.3** Parse and insert price data into `prices`
-- [ ] **9.4** Parse and insert dividend data into `dividends`
-- [ ] **9.5** Parse and insert floating rate params
-- [ ] **9.6** Parse and insert credit ratings
-- [ ] **9.7** Parse and insert ETF holdings (14 ETFs)
-- [ ] **9.8** Run full import, log row counts per table
-- [ ] **9.9** Update API to return paginated results
+- [x] **9.1** Write CSV import script for `Screener_fullDB_filled_with_data_24.02.2026.csv`
+- [x] **9.2** Parse and map CSV columns to `securities` table
+- [x] **9.3** Parse and insert price data into `prices`
+- [x] **9.4** Parse and insert dividend data into `dividends`
+- [x] **9.5** Parse and insert floating rate params
+- [x] **9.6** Parse and insert credit ratings
+- [x] **9.7** Parse and insert ETF holdings (14 ETFs)
+- [x] **9.8** Run full import, log row counts per table
+- [x] **9.9** Update API to return paginated results
 
 ---
 
@@ -599,7 +599,7 @@ Go live on the internet.
 | M6: Database | 0/8 | Not Started |
 | M7: Display Data | 0/5 | Not Started |
 | M8: Full Schema | 11/11 | Complete |
-| M9: CSV Import | 0/9 | Not Started |
+| M9: CSV Import | 9/9 | Complete |
 | M10: AG Grid + Screener | 0/10 | Not Started |
 | M11: CY Calc | 0/9 | Not Started |
 | M12: Accum/Stripped | 0/8 | Not Started |

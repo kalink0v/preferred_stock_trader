@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiGet } from "@/lib/apiClient";
 
 type Security = {
@@ -19,6 +19,14 @@ type Security = {
 
 type SortKey = keyof Security;
 type SortOrder = "asc" | "desc";
+
+type PaginatedResponse = {
+  total: number;
+  page: number;
+  limit: number;
+  pages: number;
+  data: Security[];
+};
 
 const COLUMNS: { key: SortKey; label: string }[] = [
   { key: "symbol", label: "Symbol" },
@@ -39,6 +47,22 @@ function getSortValue(s: Security, key: SortKey): string | number | boolean {
   return v;
 }
 
+function buildSecuritiesUrl(
+  page: number,
+  limit: number,
+  sort: string,
+  order: string,
+  search: string | null
+): string {
+  const params = new URLSearchParams();
+  params.set("page", String(page));
+  params.set("limit", String(limit));
+  params.set("sort", sort);
+  params.set("order", order);
+  if (search && search.trim()) params.set("search", search.trim());
+  return `/api/securities?${params.toString()}`;
+}
+
 export default function ScreenerPage() {
   const [securities, setSecurities] = useState<Security[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,32 +70,41 @@ export default function ScreenerPage() {
   const [sortColumn, setSortColumn] = useState<SortKey>("symbol");
   const [sortOrder, setSortOrder] = useState<SortOrder>("asc");
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchInput, setSearchInput] = useState("");
+  const [page, setPage] = useState(1);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [total, setTotal] = useState(0);
+  const [pages, setPages] = useState(1);
+  const limit = 50;
 
-  useEffect(() => {
-    apiGet<Security[]>("/api/securities")
-      .then(setSecurities)
+  const fetchSecurities = useCallback(() => {
+    setLoading(true);
+    const url = buildSecuritiesUrl(
+      page,
+      limit,
+      sortColumn,
+      sortOrder,
+      searchQuery || null
+    );
+    apiGet<PaginatedResponse>(url)
+      .then((res) => {
+        setSecurities(res.data);
+        setTotal(res.total);
+        setPages(res.pages);
+      })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load"))
       .finally(() => setLoading(false));
-  }, []);
+  }, [page, limit, sortColumn, sortOrder, searchQuery]);
 
-  const filteredAndSortedSecurities = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const filtered = q
-      ? securities.filter(
-          (s) =>
-            s.symbol.toLowerCase().includes(q) || s.company_name.toLowerCase().includes(q)
-        )
-      : securities;
-    return [...filtered].sort((a, b) => {
-      const va = getSortValue(a, sortColumn);
-      const vb = getSortValue(b, sortColumn);
-      const cmp =
-        typeof va === "number" && typeof vb === "number"
-          ? va - vb
-          : String(va).localeCompare(String(vb), undefined, { numeric: true });
-      return sortOrder === "asc" ? cmp : -cmp;
-    });
-  }, [securities, searchQuery, sortColumn, sortOrder]);
+  useEffect(() => {
+    fetchSecurities();
+  }, [fetchSecurities]);
+
+  useEffect(() => {
+    return () => {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    };
+  }, []);
 
   const handleSort = (key: SortKey) => {
     if (sortColumn === key) {
@@ -80,6 +113,16 @@ export default function ScreenerPage() {
       setSortColumn(key);
       setSortOrder("asc");
     }
+    setPage(1);
+  };
+
+  const handleSearchInput = (value: string) => {
+    setSearchInput(value);
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    searchDebounceRef.current = setTimeout(() => {
+      setSearchQuery(value);
+      setPage(1);
+    }, 400);
   };
 
   if (loading) return <main className="p-6 text-slate-300">Loading...</main>;
@@ -92,8 +135,8 @@ export default function ScreenerPage() {
         <input
           type="search"
           placeholder="Search by symbol or company name..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          value={searchInput}
+          onChange={(e) => handleSearchInput(e.target.value)}
           className="w-full max-w-md rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-slate-200 placeholder-slate-500 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
           aria-label="Search securities by symbol or company name"
         />
@@ -121,7 +164,7 @@ export default function ScreenerPage() {
             </tr>
           </thead>
           <tbody>
-            {filteredAndSortedSecurities.map((s, i) => (
+            {securities.map((s, i) => (
               <tr
                 key={s.id}
                 className={`border-b border-slate-700/50 transition-colors hover:bg-slate-700/50 ${
@@ -142,6 +185,30 @@ export default function ScreenerPage() {
             ))}
           </tbody>
         </table>
+      </div>
+      <div className="mt-4 flex items-center justify-between text-sm text-slate-400">
+        <span>
+          Showing {(page - 1) * limit + 1}–{Math.min(page * limit, total)} of {total}
+        </span>
+        <div className="flex gap-2">
+          <button
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+            disabled={page <= 1 || loading}
+            className="rounded px-3 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Previous
+          </button>
+          <span className="px-2 py-1">
+            Page {page} of {pages}
+          </span>
+          <button
+            onClick={() => setPage((p) => Math.min(pages, p + 1))}
+            disabled={page >= pages || loading}
+            className="rounded px-3 py-1 text-slate-300 hover:bg-slate-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Next
+          </button>
+        </div>
       </div>
     </main>
   );
