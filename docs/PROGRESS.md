@@ -74,11 +74,11 @@ Get Python FastAPI running and responding.
 
 Frontend fetches data from FastAPI.
 
-- [ ] **5.1** Add CORS middleware to FastAPI
-- [ ] **5.2** Create `GET /api/test` endpoint returning message + timestamp
-- [ ] **5.3** On Next.js homepage, fetch `/api/test` and display the message
-- [ ] **5.4** Add `NEXT_PUBLIC_API_URL=http://localhost:8000` env var
-- [ ] **5.5** Create reusable `apiClient` utility in the frontend
+- [x] **5.1** Add CORS middleware to FastAPI
+- [x] **5.2** Create `GET /api/test` endpoint returning message + timestamp
+- [x] **5.3** On Next.js homepage, fetch `/api/test` and display the message
+- [x] **5.4** Add `NEXT_PUBLIC_API_URL=http://localhost:8000` env var
+- [x] **5.5** Create reusable `apiClient` utility in the frontend
 
 ---
 
