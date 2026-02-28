@@ -87,13 +87,13 @@ Frontend fetches data from FastAPI.
 PostgreSQL in Docker, first table, seed data.
 
 - [x] **6.1** Create `docker-compose.yml` with PostgreSQL 16 service
-- [ ] **6.2** Run `docker-compose up -d`, verify with `docker ps`
-- [ ] **6.3** Install SQLAlchemy 2.0 and asyncpg
-- [ ] **6.4** Create `backend/database.py` -- DB connection config
-- [ ] **6.5** Create `backend/models/security.py` with 10 basic columns
-- [ ] **6.6** Install Alembic, init, create first migration
-- [ ] **6.7** Run migration, verify table exists
-- [ ] **6.8** Seed script: insert 5 test stocks (ABRpD, ABRpE, ABRpF, ACGLN, ACGLO)
+- [x] **6.2** Run `docker-compose up -d`, verify with `docker ps`
+- [x] **6.3** Install SQLAlchemy 2.0 and asyncpg
+- [x] **6.4** Create `backend/database.py` -- DB connection config
+- [x] **6.5** Create `backend/models/security.py` with 10 basic columns
+- [x] **6.6** Install Alembic, init, create first migration
+- [x] **6.7** Run migration, verify table exists
+- [x] **6.8** Seed script: insert 5 test stocks (ABRpD, ABRpE, ABRpF, ACGLN, ACGLO)
 
 ---
 

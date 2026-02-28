@@ -1,7 +1,11 @@
 from datetime import datetime, timezone
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from database import get_db
 
 app = FastAPI()
 
@@ -28,3 +32,11 @@ async def api_test() -> dict[str, str]:
         "message": "Backend API connection successful",
         "timestamp": datetime.now(timezone.utc).isoformat(),
     }
+
+
+@app.get("/api/db-check")
+async def db_check(db: AsyncSession = Depends(get_db)) -> dict[str, str]:
+    """Verify database connection. Requires PostgreSQL running (docker-compose up -d)."""
+    result = await db.execute(text("SELECT 1"))
+    result.scalar()
+    return {"status": "ok", "database": "connected"}
