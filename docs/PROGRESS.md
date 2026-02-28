@@ -165,15 +165,15 @@ AG Grid replaces basic HTML table. Preset views and saved screeners.
 
 Backend computes CY, frontend displays it.
 
-- [ ] **11.1** Create `backend/calculations/current_yield.py` with CY FIXED formula
-- [ ] **11.2** Unit test: ABRpD CY should be ~9.13%
-- [ ] **11.3** Batch calculation function, store in `calculated_metrics`
-- [ ] **11.4** Create `POST /api/calculations/run` endpoint
-- [ ] **11.5** Add CY column to screener grid
-- [ ] **11.6** Add CY DIV formula
-- [ ] **11.7** Add CY selection logic (fixed vs floating)
-- [ ] **11.8** Write tests for CY DIV and selection logic
-- [ ] **11.9** Verify CY values match CSV for 5-10 securities
+- [x] **11.1** Create `backend/calculations/current_yield.py` with CY FIXED formula
+- [x] **11.2** Unit test: ABRpD CY should be ~9.13%
+- [x] **11.3** Batch calculation function, store in `calculated_metrics`
+- [x] **11.4** Create `POST /api/calculations/run` endpoint
+- [x] **11.5** Add CY column to screener grid
+- [x] **11.6** Add CY DIV formula
+- [x] **11.7** Add CY selection logic (fixed vs floating)
+- [x] **11.8** Write tests for CY DIV and selection logic
+- [x] **11.9** Verify CY values match CSV for 5-10 securities
 
 ---
 

@@ -19,6 +19,7 @@ const PRESETS = [
       "company_name",
       "last",
       "change_pct",
+      "cy",
       "sector",
       "security_type",
       "exchange",
@@ -34,6 +35,7 @@ const PRESETS = [
       "symbol",
       "last",
       "change_pct",
+      "cy",
       "coupon",
       "par",
       "annual_amount",
@@ -121,6 +123,7 @@ const ALL_COLUMNS: { field: string; headerName: string }[] = [
   { field: "company_name", headerName: "Company Name" },
   { field: "last", headerName: "Last Price" },
   { field: "change_pct", headerName: "Change%" },
+  { field: "cy", headerName: "CY" },
   { field: "coupon", headerName: "Coupon" },
   { field: "par", headerName: "Par" },
   { field: "annual_amount", headerName: "Annual Amount" },
@@ -151,6 +154,7 @@ type Security = {
   seniority: string | null;
   last: number | null;
   change_pct: number | null;
+  cy: number | null;  // Step 11.5: Current Yield
 };
 
 type SortKey = keyof Security;
@@ -211,6 +215,15 @@ const COLUMN_DEFS = [
               ? "text-green-400"
               : "text-red-400"
             : "",
+      },
+      {
+        colId: "cy",
+        field: "cy" as const,
+        headerName: "CY",
+        flex: 1,
+        minWidth: 80,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
       },
     ],
   },

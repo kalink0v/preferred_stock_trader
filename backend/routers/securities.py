@@ -15,11 +15,14 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
+from models.calculated_metric import CalculatedMetric
 from models.price import Price
 from models.security import Security
 
 # Columns that belong to Price table (rest are Security)
 PRICE_COLUMNS = {"last", "change_pct"}
+# Columns from calculated_metrics
+CALC_COLUMNS = {"cy"}
 
 router = APIRouter(prefix="/api", tags=["securities"])
 
@@ -117,6 +120,8 @@ def _apply_filter_model(stmt, count_stmt, filter_model: dict) -> tuple:
 
         if col_id in PRICE_COLUMNS:
             col = getattr(Price, col_id, None)
+        elif col_id in CALC_COLUMNS:
+            col = getattr(CalculatedMetric, col_id, None)
         else:
             col = getattr(Security, col_id, None)
 
@@ -131,7 +136,7 @@ def _apply_filter_model(stmt, count_stmt, filter_model: dict) -> tuple:
 
 
 class SecurityResponse(BaseModel):
-    """Response schema for a single security (Step 10.2 + 10.3 columns)."""
+    """Response schema for a single security (Step 10.2 + 10.3 + 11.5 columns)."""
 
     id: int
     symbol: str
@@ -149,6 +154,7 @@ class SecurityResponse(BaseModel):
     seniority: str | None = None
     last: float | None = None
     change_pct: float | None = None
+    cy: float | None = None  # Step 11.5: Current Yield from calculated_metrics
 
     model_config = {"from_attributes": True}
 
@@ -182,10 +188,17 @@ async def get_securities(
     Step 10.2: Join prices for Last, Change% columns.
     Step 10.7: Server-side filtering via filter param.
     """
-    # Build base query with left join Price (needed for last/change_pct and price filters)
-    stmt = select(Security, Price).outerjoin(Price, Security.id == Price.security_id)
-    count_stmt = select(func.count()).select_from(Security).outerjoin(
-        Price, Security.id == Price.security_id
+    # Build base query with left join Price and CalculatedMetric (Step 11.5)
+    stmt = (
+        select(Security, Price, CalculatedMetric)
+        .outerjoin(Price, Security.id == Price.security_id)
+        .outerjoin(CalculatedMetric, Security.id == CalculatedMetric.security_id)
+    )
+    count_stmt = (
+        select(func.count())
+        .select_from(Security)
+        .outerjoin(Price, Security.id == Price.security_id)
+        .outerjoin(CalculatedMetric, Security.id == CalculatedMetric.security_id)
     )
 
     if search and search.strip():
@@ -216,9 +229,17 @@ async def get_securities(
     total_result = await db.execute(count_stmt)
     total = total_result.scalar() or 0
 
-    # Sort - validate column exists on Security or Price
+    # Sort - validate column exists on Security, Price, or CalculatedMetric
     if sort in ("last", "change_pct"):
         sort_col = getattr(Price, sort, None)
+        if sort_col is not None:
+            stmt = stmt.order_by(
+                sort_col.desc().nullslast() if order == "desc" else sort_col.asc().nullslast()
+            )
+        else:
+            stmt = stmt.order_by(Security.symbol.asc())
+    elif sort in CALC_COLUMNS:
+        sort_col = getattr(CalculatedMetric, sort, None)
         if sort_col is not None:
             stmt = stmt.order_by(
                 sort_col.desc().nullslast() if order == "desc" else sort_col.asc().nullslast()
@@ -237,12 +258,13 @@ async def get_securities(
     result = await db.execute(stmt)
     rows = result.all()
 
-    # Build response with price data
+    # Build response with price and calculated data
     data = []
-    for sec, price in rows:
+    for sec, price, calc in rows:
         d = SecurityResponse.model_validate(sec)
         d.last = price.last if price else None
         d.change_pct = price.change_pct if price else None
+        d.cy = calc.cy if calc else None
         data.append(d)
 
     pages = (total + limit - 1) // limit if total > 0 else 1

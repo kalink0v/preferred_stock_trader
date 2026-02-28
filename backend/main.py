@@ -6,7 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
-from routers import securities
+from routers import calculations, securities
 
 app = FastAPI()
 
@@ -22,6 +22,7 @@ app.add_middleware(
 )
 
 app.include_router(securities.router)
+app.include_router(calculations.router)
 
 
 @app.get("/health")
