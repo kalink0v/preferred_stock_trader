@@ -36,6 +36,10 @@ const PRESETS = [
       "last",
       "change_pct",
       "cy",
+      "accumulated_dividend",
+      "last_stripped",
+      "par_stripped_pct",
+      "cy_stripped",
       "coupon",
       "par",
       "annual_amount",
@@ -124,6 +128,10 @@ const ALL_COLUMNS: { field: string; headerName: string }[] = [
   { field: "last", headerName: "Last Price" },
   { field: "change_pct", headerName: "Change%" },
   { field: "cy", headerName: "CY" },
+  { field: "accumulated_dividend", headerName: "Accumulated Dividend" },
+  { field: "last_stripped", headerName: "Last Stripped" },
+  { field: "par_stripped_pct", headerName: "Par Stripped %" },
+  { field: "cy_stripped", headerName: "CY Stripped" },
   { field: "coupon", headerName: "Coupon" },
   { field: "par", headerName: "Par" },
   { field: "annual_amount", headerName: "Annual Amount" },
@@ -155,6 +163,10 @@ type Security = {
   last: number | null;
   change_pct: number | null;
   cy: number | null;  // Step 11.5: Current Yield
+  accumulated_dividend: number | null;  // Step 12.7
+  last_stripped: number | null;  // Step 12.7
+  par_stripped_pct: number | null;  // Step 12.7
+  cy_stripped: number | null;  // Step 12.7
 };
 
 type SortKey = keyof Security;
@@ -222,6 +234,42 @@ const COLUMN_DEFS = [
         headerName: "CY",
         flex: 1,
         minWidth: 80,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "accumulated_dividend",
+        field: "accumulated_dividend" as const,
+        headerName: "Accumulated Dividend",
+        flex: 1,
+        minWidth: 120,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(4) : "—",
+      },
+      {
+        colId: "last_stripped",
+        field: "last_stripped" as const,
+        headerName: "Last Stripped",
+        flex: 1,
+        minWidth: 100,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(2) : "—",
+      },
+      {
+        colId: "par_stripped_pct",
+        field: "par_stripped_pct" as const,
+        headerName: "Par Stripped %",
+        flex: 1,
+        minWidth: 110,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "cy_stripped",
+        field: "cy_stripped" as const,
+        headerName: "CY Stripped",
+        flex: 1,
+        minWidth: 100,
         valueFormatter: (p: { value: number | null }) =>
           p.value != null ? `${p.value.toFixed(2)}%` : "—",
       },

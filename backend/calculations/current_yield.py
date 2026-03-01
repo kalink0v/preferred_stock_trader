@@ -4,7 +4,8 @@ Current Yield (CY) calculations.
 Step 11.1: CY FIXED formula for fixed-rate securities.
 Step 11.6: CY DIV formula for floating-rate securities with declared dividend.
 Step 11.7: CY selection logic (fixed vs floating).
-Reference: docs/FORMULAS.md Section 4.
+Step 12.6: CY Stripped = (Annual Distribution - Accumulated Dividend) / Last Stripped.
+Reference: docs/FORMULAS.md Sections 4 and 5.
 """
 
 from datetime import date
@@ -113,3 +114,36 @@ def cy_fixed(annual_amount: Optional[float], last_price: Optional[float]) -> Opt
     if last_price <= 0:
         return None
     return round(float(Decimal(str(annual_amount)) / Decimal(str(last_price)) * 100), 4)
+
+
+def cy_stripped(
+    annual_distribution: Optional[float],
+    accumulated_dividend: Optional[float],
+    last_stripped: Optional[float],
+) -> Optional[float]:
+    """
+    Compute CY Stripped: current yield based on stripped (clean) price.
+
+    Formula: CY Stripped = (Annual Distribution - Accumulated Dividend) / Last Stripped
+
+    - For fixed-rate: Annual Distribution = Annual Amount
+    - For floating-rate: Annual Distribution = Dividend × Frequency (last declared annualized)
+
+    Output: percentage (e.g., 9.13 means 9.13%).
+
+    Args:
+        annual_distribution: Annual dividend (fixed: annual_amount; floating: dividend × frequency).
+        accumulated_dividend: Dollar amount accrued since last payment.
+        last_stripped: Stripped (clean) price.
+
+    Returns:
+        CY Stripped as percentage, or None if inputs invalid.
+    """
+    if last_stripped is None or last_stripped <= 0:
+        return None
+    ann = float(annual_distribution) if annual_distribution is not None else 0.0
+    acc = float(accumulated_dividend) if accumulated_dividend is not None else 0.0
+    numerator = ann - acc
+    if numerator < 0:
+        numerator = 0.0
+    return round(float(Decimal(str(numerator)) / Decimal(str(last_stripped)) * 100), 4)

@@ -4,12 +4,13 @@ Unit tests for current yield calculations.
 Step 11.2: ABRpD (annual_amount=1.5938, last_price=17.45), CY should be ~9.13%
 Step 11.6: CY DIV formula tests.
 Step 11.8: Comprehensive tests for CY DIV and selection logic.
+Step 12.6: CY Stripped formula tests.
 """
 
 import pytest
 from datetime import date, timedelta
 
-from calculations.current_yield import cy_div, cy_fixed, is_floating, select_cy
+from calculations.current_yield import cy_div, cy_fixed, cy_stripped, is_floating, select_cy
 
 
 def test_cy_fixed_abrpd():
@@ -158,3 +159,36 @@ def test_is_floating_no_benchmark_type():
 def test_is_floating_fixed_to_float_null_call_treated_as_fixed():
     """Fixed-to-Float with null call_date -> not floating (conservative)."""
     assert is_floating("Fixed-to-Float", "SOFR3M", None) is False
+
+
+# Step 12.6: CY Stripped
+def test_cy_stripped_fixed_rate():
+    """
+    ABRpD: annual_distribution=1.5938, accumulated=0.1107, last_stripped=17.3393.
+    CY Stripped = (1.5938 - 0.1107) / 17.3393 * 100 = 8.55%
+    """
+    result = cy_stripped(1.5938, 0.1107, 17.3393)
+    assert result is not None
+    expected = (1.5938 - 0.1107) / 17.3393 * 100
+    assert abs(result - expected) < 0.01
+
+
+def test_cy_stripped_zero_accumulated():
+    """No accrued -> CY Stripped = annual_distribution / last_stripped * 100"""
+    result = cy_stripped(1.5, 0.0, 20.0)
+    assert result is not None
+    assert abs(result - 7.5) < 0.01
+
+
+def test_cy_stripped_none_inputs():
+    assert cy_stripped(None, 0.1, 17.0) is not None  # ann=None -> 0
+    assert cy_stripped(1.5, None, 17.0) is not None  # acc=None -> 0
+    assert cy_stripped(1.5, 0.1, None) is None
+    assert cy_stripped(1.5, 0.1, 0) is None
+
+
+def test_cy_stripped_negative_numerator_clamped():
+    """If accumulated > annual_distribution, clamp numerator to 0 -> 0%"""
+    result = cy_stripped(0.5, 1.0, 17.0)
+    assert result is not None
+    assert result == 0.0

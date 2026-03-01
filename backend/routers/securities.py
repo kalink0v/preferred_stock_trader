@@ -22,7 +22,7 @@ from models.security import Security
 # Columns that belong to Price table (rest are Security)
 PRICE_COLUMNS = {"last", "change_pct"}
 # Columns from calculated_metrics
-CALC_COLUMNS = {"cy"}
+CALC_COLUMNS = {"cy", "accumulated_dividend", "last_stripped", "par_stripped_pct", "cy_stripped"}
 
 router = APIRouter(prefix="/api", tags=["securities"])
 
@@ -155,6 +155,10 @@ class SecurityResponse(BaseModel):
     last: float | None = None
     change_pct: float | None = None
     cy: float | None = None  # Step 11.5: Current Yield from calculated_metrics
+    accumulated_dividend: float | None = None  # Step 12.7
+    last_stripped: float | None = None  # Step 12.7
+    par_stripped_pct: float | None = None  # Step 12.7
+    cy_stripped: float | None = None  # Step 12.7
 
     model_config = {"from_attributes": True}
 
@@ -259,12 +263,20 @@ async def get_securities(
     rows = result.all()
 
     # Build response with price and calculated data
+    # Convert Decimal to float for JSON serialization (SQLAlchemy Numeric returns Decimal)
+    def _to_float(v):
+        return float(v) if v is not None else None
+
     data = []
     for sec, price, calc in rows:
         d = SecurityResponse.model_validate(sec)
-        d.last = price.last if price else None
-        d.change_pct = price.change_pct if price else None
-        d.cy = calc.cy if calc else None
+        d.last = _to_float(price.last) if price else None
+        d.change_pct = _to_float(price.change_pct) if price else None
+        d.cy = _to_float(calc.cy) if calc else None
+        d.accumulated_dividend = _to_float(calc.accumulated_dividend) if calc else None
+        d.last_stripped = _to_float(calc.last_stripped) if calc else None
+        d.par_stripped_pct = _to_float(calc.par_stripped_pct) if calc else None
+        d.cy_stripped = _to_float(calc.cy_stripped) if calc else None
         data.append(d)
 
     pages = (total + limit - 1) // limit if total > 0 else 1

@@ -181,14 +181,14 @@ Backend computes CY, frontend displays it.
 
 Two linked calculations that build on each other.
 
-- [ ] **12.1** Create `accumulated_dividend.py` -- days since payment, accrued amount
-- [ ] **12.2** Handle edge case: no accrual between ex-date and payment date
-- [ ] **12.3** Write unit tests with known CSV values
-- [ ] **12.4** Create `stripped_price.py` -- `Last - Accumulated Dividend`
-- [ ] **12.5** Create Par Stripped % -- `Last Stripped / Par`
-- [ ] **12.6** Add CY Stripped formula
-- [ ] **12.7** Add all three new columns to screener
-- [ ] **12.8** Verify values match CSV for 5-10 securities
+- [x] **12.1** Create `accumulated_dividend.py` -- days since payment, accrued amount
+- [x] **12.2** Handle edge case: no accrual between ex-date and payment date
+- [x] **12.3** Write unit tests with known CSV values
+- [x] **12.4** Create `stripped_price.py` -- `Last - Accumulated Dividend`
+- [x] **12.5** Create Par Stripped % -- `Last Stripped / Par`
+- [x] **12.6** Add CY Stripped formula
+- [x] **12.7** Add all three new columns to screener
+- [x] **12.8** Verify values match CSV for 5-10 securities
 
 ---
 
