@@ -5,6 +5,9 @@ uvicorn[standard]>=0.20.0
 # Testing (Step 11.2)
 pytest>=7.0.0
 
+# Numerical methods (Step 13.5)
+scipy>=1.17.0
+
 # Database (Step 6.3, 6.6)
 sqlalchemy>=2.0.0
 asyncpg>=0.29.0

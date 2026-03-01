@@ -604,7 +604,7 @@ detail view that aggregates data from multiple API endpoints into one comprehens
 │  │  YTM XIRR  —           │  │  CY Stripped  9.19%                  │     │
 │  │  Par       $25.00      │  │  YTC Simple   172.92%                │     │
 │  │  Coupon    6.375%      │  │  YTC XIRR     317.30%               │     │
-│  │  Call Date Jun 02, 2026│  │  YTC30        317.30%                │     │
+│  │  Call Date Jun 02, 2026│  │  YTC30        44.68%                 │     │
 │  │  Maturity  —           │  │  YTM Simple   —                      │     │
 │  │  Frequency Quarterly   │  │  YTM XIRR     —                      │     │
 │  │  Seniority Jr. Sub.    │  │  YT30         543.94%                │     │

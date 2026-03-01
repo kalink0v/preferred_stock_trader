@@ -164,7 +164,7 @@ when called, otherwise stays stable). One row per traded symbol.
 | `issue_size` | BIGINT | YES | Issue | Total number of shares/units outstanding for this preferred issue. |
 | `market_cap` | DECIMAL(18,2) | YES | Market Cap | Market capitalization = `last_price × issue_size`. Recalculated when price updates. |
 | `exchange` | VARCHAR(10) | YES | Exchange | Exchange MIC code where the security trades. Values: `"XNYS"` (NYSE), `"XNAS"` (NASDAQ). |
-| `call_date` | DATE | YES | Call Date | First date on which the issuer may redeem (call) the security at par. `NULL` if not callable. After this date, the security is "past call" — YTC calculations use YTC30 logic instead. |
+| `call_date` | DATE | YES | Call Date | First date on which the issuer may redeem (call) the security at par. `NULL` if not callable. Used by YTC Simple/XIRR. YTC30 uses a fixed 30-day assumed redemption horizon. |
 | `maturity_date` | DATE | YES | Maturity Date | Date when the security legally matures and must be redeemed at par. `NULL` for perpetual preferred stocks (no legal maturity). Always populated for baby bonds. |
 | `is_suspended` | BOOLEAN | NO | Suspended | `true` if the issuer has suspended dividend payments. Affects yield calculations (treat as zero income). Default `false`. |
 | `is_cumulative` | BOOLEAN | NO | Cumulative | `true` if missed dividends accumulate and must be paid before common stock dividends can resume. Traditional preferreds are often cumulative; baby bonds always are (as debt obligations). |
@@ -397,7 +397,7 @@ See `FORMULAS.md` for the exact formulas behind each of these fields.
 | `current_annual_amount` | DECIMAL(10,4) | YES | Current Annual Amount | Effective annual dividend based on current rate. For fixed: same as `annual_amount`. For floaters: `effective_rate × par`. |
 | `ytc_simple` | DECIMAL(8,4) | YES | YTC Simple | Simple (non-XIRR) Yield to Call: `((par - last + dividends_until_call) / years_until_call) / last × 100`. |
 | `ytc_xirr` | DECIMAL(8,4) | YES | YTC | Yield to Call using XIRR (internal rate of return on cash flows). More accurate than simple. |
-| `ytc30` | DECIMAL(8,4) | YES | YTC30 | YTC assuming the security is called 30 days from today. Used when call date has passed or when no call date exists. |
+| `ytc30` | DECIMAL(8,4) | YES | YTC30 | Non-annualized 30-day raw return (%): assumes redemption at par in 30 days and includes projected dividends/accrual to that date. |
 | `dividends_until_call` | DECIMAL(10,4) | YES | Dividend Until Call | Total projected dividends from today until the call date. |
 | `years_until_call` | DECIMAL(8,4) | YES | Years Until Call | Fractional years between today and `call_date`. |
 | `ytm_simple` | DECIMAL(8,4) | YES | YTM Simple | Simple Yield to Maturity (same formula as YTC Simple but using maturity date). `NULL` if no maturity date (perpetual). |

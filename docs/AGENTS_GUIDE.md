@@ -185,7 +185,7 @@ After each frontend step, open the browser and verify:
 
 - **NULL vs 0**: A `NULL` yield means the calculation cannot be performed (no call date, no maturity). A `0` yield means 0%. Never confuse them.
 - **Perpetual preferreds have no maturity**: `ytm_simple = NULL`, `ytm_xirr = NULL`. Do not default to 0.
-- **Call date in the past**: Use YTC30 logic (assume redemption 30 days from today).
+- **YTC30 semantics**: Treat YTC30 as a non-annualized 30-day raw return using an assumed redemption at par in 30 days.
 - **Floating rate CY**: Use `(benchmark + spread) * par / price`, not the stated coupon.
 - **Pro rata day count**: Some SOFR floaters use actual/360. Check `is_pro_rata` before calculating.
 - **Between ex-date and payment date**: Accumulated dividend = 0. Don't accrue during this window.

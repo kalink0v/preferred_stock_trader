@@ -196,18 +196,18 @@ Two linked calculations that build on each other.
 
 Most complex calculations.
 
-- [ ] **13.1** Create `dividends_until_date.py` -- future dividend dates and amounts
-- [ ] **13.2** Test dividend date generator with quarterly stock
-- [ ] **13.3** Create YTC Simple
-- [ ] **13.4** Test YTC Simple against CSV values
-- [ ] **13.5** Create XIRR solver using `scipy.optimize.brentq`
-- [ ] **13.6** Create YTC XIRR -- build cash flows, solve
-- [ ] **13.7** Test YTC XIRR against CSV values
-- [ ] **13.8** Create YTC30 (assumes redemption 30 days from today when call date passed)
-- [ ] **13.9** Create YTM Simple and YTM XIRR
-- [ ] **13.10** Add DividendsUntilCall, YearsUntilCall, DividendsUntilMaturity, YearsUntilMaturity
-- [ ] **13.11** Add all YTC/YTM columns to screener
-- [ ] **13.12** Verify against CSV for 5-10 securities (callable, non-callable, maturity, perpetual)
+- [x] **13.1** Create `dividends_until_date.py` -- future dividend dates and amounts
+- [x] **13.2** Test dividend date generator with quarterly stock
+- [x] **13.3** Create YTC Simple
+- [x] **13.4** Test YTC Simple against CSV values
+- [x] **13.5** Create XIRR solver using `scipy.optimize.brentq`
+- [x] **13.6** Create YTC XIRR -- build cash flows, solve
+- [x] **13.7** Test YTC XIRR against CSV values
+- [x] **13.8** Create YTC30 (30-day raw return with assumed redemption at par in 30 days)
+- [x] **13.9** Create YTM Simple and YTM XIRR
+- [x] **13.10** Add DividendsUntilCall, YearsUntilCall, DividendsUntilMaturity, YearsUntilMaturity
+- [x] **13.11** Add all YTC/YTM columns to screener
+- [x] **13.12** Verify against CSV for 5-10 securities (callable, non-callable, maturity, perpetual)
 
 ---
 
@@ -604,7 +604,7 @@ Go live on the internet.
 | M10: AG Grid + Screener | 10/10 | Complete |
 | M11: CY Calc | 0/9 | Not Started |
 | M12: Accum/Stripped | 0/8 | Not Started |
-| M13: YTC/YTM | 0/12 | Not Started |
+| M13: YTC/YTM | 12/12 | Complete |
 | M14: Float Logic | 0/8 | Not Started |
 | M15: YTW Suite | 0/8 | Not Started |
 | M16: FRED API | 0/6 | Not Started |

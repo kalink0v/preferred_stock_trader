@@ -36,6 +36,15 @@ const PRESETS = [
       "last",
       "change_pct",
       "cy",
+      "ytc_simple",
+      "ytc_xirr",
+      "ytc30",
+      "dividends_until_call",
+      "years_until_call",
+      "ytm_simple",
+      "ytm_xirr",
+      "dividends_until_maturity",
+      "years_until_maturity",
       "accumulated_dividend",
       "last_stripped",
       "par_stripped_pct",
@@ -128,6 +137,15 @@ const ALL_COLUMNS: { field: string; headerName: string }[] = [
   { field: "last", headerName: "Last Price" },
   { field: "change_pct", headerName: "Change%" },
   { field: "cy", headerName: "CY" },
+  { field: "ytc_simple", headerName: "YTC Simple" },
+  { field: "ytc_xirr", headerName: "YTC XIRR" },
+  { field: "ytc30", headerName: "YTC30" },
+  { field: "dividends_until_call", headerName: "Div Until Call" },
+  { field: "years_until_call", headerName: "Years Until Call" },
+  { field: "ytm_simple", headerName: "YTM Simple" },
+  { field: "ytm_xirr", headerName: "YTM XIRR" },
+  { field: "dividends_until_maturity", headerName: "Div Until Maturity" },
+  { field: "years_until_maturity", headerName: "Years Until Maturity" },
   { field: "accumulated_dividend", headerName: "Accumulated Dividend" },
   { field: "last_stripped", headerName: "Last Stripped" },
   { field: "par_stripped_pct", headerName: "Par Stripped %" },
@@ -163,6 +181,15 @@ type Security = {
   last: number | null;
   change_pct: number | null;
   cy: number | null;  // Step 11.5: Current Yield
+  ytc_simple: number | null; // Step 13.11
+  ytc_xirr: number | null; // Step 13.11
+  ytc30: number | null; // Step 13.11
+  dividends_until_call: number | null; // Step 13.10
+  years_until_call: number | null; // Step 13.10
+  ytm_simple: number | null; // Step 13.11
+  ytm_xirr: number | null; // Step 13.11
+  dividends_until_maturity: number | null; // Step 13.10
+  years_until_maturity: number | null; // Step 13.10
   accumulated_dividend: number | null;  // Step 12.7
   last_stripped: number | null;  // Step 12.7
   par_stripped_pct: number | null;  // Step 12.7
@@ -272,6 +299,110 @@ const COLUMN_DEFS = [
         minWidth: 100,
         valueFormatter: (p: { value: number | null }) =>
           p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+    ],
+  },
+  {
+    headerName: "YTC / YTM",
+    children: [
+      {
+        colId: "ytc_simple",
+        field: "ytc_simple" as const,
+        headerName: "YTC Simple",
+        headerTooltip:
+          "Simple Yield to Call: ((Par - Last + Dividends Until Call) / Years Until Call) / Last × 100.",
+        flex: 1,
+        minWidth: 105,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "ytc_xirr",
+        field: "ytc_xirr" as const,
+        headerName: "YTC XIRR",
+        headerTooltip:
+          "Yield to Call using XIRR from dated cash flows: purchase, projected dividends, and redemption at call.",
+        flex: 1,
+        minWidth: 100,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "ytc30",
+        field: "ytc30" as const,
+        headerName: "YTC30",
+        headerTooltip:
+          "30-day raw return (non-annualized): assumes redemption at par in 30 days and includes projected dividends/accrual to that date.",
+        flex: 1,
+        minWidth: 90,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "dividends_until_call",
+        field: "dividends_until_call" as const,
+        headerName: "Div Until Call",
+        headerTooltip:
+          "Total projected dividends from today to call date based on distribution schedule and per-period dividend.",
+        flex: 1,
+        minWidth: 110,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(4) : "—",
+      },
+      {
+        colId: "years_until_call",
+        field: "years_until_call" as const,
+        headerName: "Years Until Call",
+        headerTooltip:
+          "Fractional years between today and call date: (Call Date - Today) / 365.25.",
+        flex: 1,
+        minWidth: 120,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(4) : "—",
+      },
+      {
+        colId: "ytm_simple",
+        field: "ytm_simple" as const,
+        headerName: "YTM Simple",
+        headerTooltip:
+          "Simple Yield to Maturity: ((Par - Last + Dividends Until Maturity) / Years Until Maturity) / Last × 100.",
+        flex: 1,
+        minWidth: 105,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "ytm_xirr",
+        field: "ytm_xirr" as const,
+        headerName: "YTM XIRR",
+        headerTooltip:
+          "Yield to Maturity using XIRR from dated cash flows to maturity: purchase, projected dividends, and redemption at par.",
+        flex: 1,
+        minWidth: 100,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "dividends_until_maturity",
+        field: "dividends_until_maturity" as const,
+        headerName: "Div Until Maturity",
+        headerTooltip:
+          "Total projected dividends from today to maturity date based on distribution schedule and per-period dividend.",
+        flex: 1,
+        minWidth: 130,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(4) : "—",
+      },
+      {
+        colId: "years_until_maturity",
+        field: "years_until_maturity" as const,
+        headerName: "Years Until Maturity",
+        headerTooltip:
+          "Fractional years between today and maturity date: (Maturity Date - Today) / 365.25.",
+        flex: 1,
+        minWidth: 135,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(4) : "—",
       },
     ],
   },

@@ -16,7 +16,10 @@ from calculations.accumulated_dividend import (
     get_payment_dates_from_distribution,
 )
 from calculations.current_yield import cy_div, cy_fixed, cy_stripped, is_floating, select_cy
+from calculations.dividends_until_date import total_dividends_until_date
 from calculations.stripped_price import last_stripped, par_stripped_pct
+from calculations.yield_to_call import years_until_call, ytc30, ytc_simple, ytc_xirr
+from calculations.yield_to_maturity import years_until_maturity, ytm_simple, ytm_xirr
 from models.calculated_metric import CalculatedMetric
 from models.dividend import Dividend
 from models.floating_rate_param import FloatingRateParam
@@ -132,11 +135,86 @@ async def run_cy_batch(db: AsyncSession) -> dict[str, int]:
             if stripped and stripped > 0
             else None
         )
+        # Step 13.10: horizon metrics for call/maturity paths
+        dividends_until_call = (
+            total_dividends_until_date(
+                distribution_dates=sec.distribution_dates,
+                per_period_dividend=per_period,
+                target_date=sec.call_date,
+                start_date=today,
+            )
+            if sec.call_date and sec.call_date > today and per_period is not None
+            else None
+        )
+        years_to_call = years_until_call(sec.call_date, as_of_date=today)
+        dividends_until_maturity = (
+            total_dividends_until_date(
+                distribution_dates=sec.distribution_dates,
+                per_period_dividend=per_period,
+                target_date=sec.maturity_date,
+                start_date=today,
+            )
+            if sec.maturity_date and sec.maturity_date > today and per_period is not None
+            else None
+        )
+        years_to_maturity = years_until_maturity(sec.maturity_date, as_of_date=today)
+        ytc_simple_val = ytc_simple(
+            par=sec.par,
+            last_price=last_price,
+            dividends_until_call=dividends_until_call,
+            call_date=sec.call_date,
+            as_of_date=today,
+        )
+        ytc_xirr_val = ytc_xirr(
+            last_price=last_price,
+            par=sec.par,
+            per_period_dividend=per_period,
+            distribution_dates=sec.distribution_dates,
+            call_date=sec.call_date,
+            as_of_date=today,
+        )
+        ytc30_val = ytc30(
+            last_price=last_price,
+            par=sec.par,
+            per_period_dividend=per_period,
+            distribution_dates=sec.distribution_dates,
+            call_date=sec.call_date,
+            as_of_date=today,
+        )
+        ytm_simple_val = ytm_simple(
+            par=sec.par,
+            last_price=last_price,
+            dividends_until_maturity=dividends_until_maturity,
+            maturity_date=sec.maturity_date,
+            as_of_date=today,
+        )
+        ytm_xirr_val = ytm_xirr(
+            last_price=last_price,
+            par=sec.par,
+            per_period_dividend=per_period,
+            distribution_dates=sec.distribution_dates,
+            maturity_date=sec.maturity_date,
+            as_of_date=today,
+        )
 
         # Skip only if we have nothing to store (no yield, no stripped metrics)
         has_cy = cy_val is not None or cy_fixed_val is not None or cy_div_val is not None
         has_stripped = acc_div is not None or stripped is not None or par_stripped is not None or cy_stripped_val is not None
-        if not has_cy and not has_stripped:
+        has_horizons = any(
+            v is not None
+            for v in (
+                ytc_simple_val,
+                ytc_xirr_val,
+                ytc30_val,
+                ytm_simple_val,
+                ytm_xirr_val,
+                dividends_until_call,
+                years_to_call,
+                dividends_until_maturity,
+                years_to_maturity,
+            )
+        )
+        if not has_cy and not has_stripped and not has_horizons:
             skipped += 1
             continue
 
@@ -155,6 +233,15 @@ async def run_cy_batch(db: AsyncSession) -> dict[str, int]:
             cm.last_stripped = stripped
             cm.par_stripped_pct = par_stripped
             cm.cy_stripped = cy_stripped_val
+            cm.ytc_simple = ytc_simple_val
+            cm.ytc_xirr = ytc_xirr_val
+            cm.ytc30 = ytc30_val
+            cm.dividends_until_call = dividends_until_call
+            cm.years_until_call = years_to_call
+            cm.ytm_simple = ytm_simple_val
+            cm.ytm_xirr = ytm_xirr_val
+            cm.dividends_until_maturity = dividends_until_maturity
+            cm.years_until_maturity = years_to_maturity
             updated += 1
         else:
             db.add(
@@ -167,6 +254,15 @@ async def run_cy_batch(db: AsyncSession) -> dict[str, int]:
                     last_stripped=stripped,
                     par_stripped_pct=par_stripped,
                     cy_stripped=cy_stripped_val,
+                    ytc_simple=ytc_simple_val,
+                    ytc_xirr=ytc_xirr_val,
+                    ytc30=ytc30_val,
+                    dividends_until_call=dividends_until_call,
+                    years_until_call=years_to_call,
+                    ytm_simple=ytm_simple_val,
+                    ytm_xirr=ytm_xirr_val,
+                    dividends_until_maturity=dividends_until_maturity,
+                    years_until_maturity=years_to_maturity,
                 )
             )
             created += 1

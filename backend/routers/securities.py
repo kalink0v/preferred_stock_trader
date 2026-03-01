@@ -22,7 +22,22 @@ from models.security import Security
 # Columns that belong to Price table (rest are Security)
 PRICE_COLUMNS = {"last", "change_pct"}
 # Columns from calculated_metrics
-CALC_COLUMNS = {"cy", "accumulated_dividend", "last_stripped", "par_stripped_pct", "cy_stripped"}
+CALC_COLUMNS = {
+    "cy",
+    "accumulated_dividend",
+    "last_stripped",
+    "par_stripped_pct",
+    "cy_stripped",
+    "ytc_simple",
+    "ytc_xirr",
+    "ytc30",
+    "dividends_until_call",
+    "years_until_call",
+    "ytm_simple",
+    "ytm_xirr",
+    "dividends_until_maturity",
+    "years_until_maturity",
+}
 
 router = APIRouter(prefix="/api", tags=["securities"])
 
@@ -159,6 +174,15 @@ class SecurityResponse(BaseModel):
     last_stripped: float | None = None  # Step 12.7
     par_stripped_pct: float | None = None  # Step 12.7
     cy_stripped: float | None = None  # Step 12.7
+    dividends_until_call: float | None = None  # Step 13.10
+    years_until_call: float | None = None  # Step 13.10
+    ytc_simple: float | None = None  # Step 13.11
+    ytc_xirr: float | None = None  # Step 13.11
+    ytc30: float | None = None  # Step 13.11
+    ytm_simple: float | None = None  # Step 13.11
+    ytm_xirr: float | None = None  # Step 13.11
+    dividends_until_maturity: float | None = None  # Step 13.10
+    years_until_maturity: float | None = None  # Step 13.10
 
     model_config = {"from_attributes": True}
 
@@ -277,6 +301,15 @@ async def get_securities(
         d.last_stripped = _to_float(calc.last_stripped) if calc else None
         d.par_stripped_pct = _to_float(calc.par_stripped_pct) if calc else None
         d.cy_stripped = _to_float(calc.cy_stripped) if calc else None
+        d.dividends_until_call = _to_float(calc.dividends_until_call) if calc else None
+        d.years_until_call = _to_float(calc.years_until_call) if calc else None
+        d.ytc_simple = _to_float(calc.ytc_simple) if calc else None
+        d.ytc_xirr = _to_float(calc.ytc_xirr) if calc else None
+        d.ytc30 = _to_float(calc.ytc30) if calc else None
+        d.ytm_simple = _to_float(calc.ytm_simple) if calc else None
+        d.ytm_xirr = _to_float(calc.ytm_xirr) if calc else None
+        d.dividends_until_maturity = _to_float(calc.dividends_until_maturity) if calc else None
+        d.years_until_maturity = _to_float(calc.years_until_maturity) if calc else None
         data.append(d)
 
     pages = (total + limit - 1) // limit if total > 0 else 1

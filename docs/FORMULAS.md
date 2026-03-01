@@ -355,7 +355,7 @@ Implementation uses `scipy.optimize.brentq` (or Newton's method) to solve for `r
 ### Notes
 
 - YTC is only calculated if `call_date` exists and is in the future.
-- If `call_date` is in the past, YTC is null (use YTC30 instead -- see Section 11).
+- If `call_date` is in the past, YTC is null (use YTC30 30-day raw return for short-horizon context -- see Section 11).
 - Express as percentage (e.g., 30.0171 means 30.0171%).
 
 ---
@@ -389,22 +389,18 @@ Same XIRR methodology as YTC, but:
 
 ### YTC30
 
-If the call date has passed or the security has no call date, we assume redemption 30 days
-from today. This answers: "What would my return be if this gets called in 30 days?"
+YTC30 is a **non-annualized 30-day raw return**. It answers:
+"What is my percentage gain/loss if this is redeemed at par in 30 days?"
 
 ```
-If call_date is in the past OR call_date is null:
-    Assumed redemption date = Today + 30 days
-    Calculate YTC using this assumed date (same XIRR method)
-    YTC30 = this result
-
-If call_date is in the future:
-    YTC30 = YTC (same value, no adjustment needed)
+Assumed redemption date = Today + 30 days (always)
+Build cash flows to that date (purchase, interim dividends, redemption + final accrual)
+YTC30 = ((Total Inflows - Last Price) / Last Price) × 100
 ```
 
 ### YT30
 
-Pure net percentage return assuming redemption 30 days from today (simple, not XIRR):
+Annualized 30-day yield variant (used in later YTW calculations):
 
 ```
 YT30 = ((Par - Last Price + Dividend Until 30 Days) / (30 / 365.25)) / Last Price
