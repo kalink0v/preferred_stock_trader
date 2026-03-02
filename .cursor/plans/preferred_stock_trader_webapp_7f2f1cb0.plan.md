@@ -273,6 +273,7 @@ Handle securities that have variable coupon rates tied to benchmarks.
 - **Step 14.6**: Handle pro rata dividend calculation with actual/360 day count for SOFR-linked floaters
 - **Step 14.7**: Update future dividend projections (for YTC/YTM) to use current indicated annual dividend for floaters
 - **Step 14.8**: Verify CY FLOAT and updated YTC/YTM for floating-rate securities match CSV
+- **Step 14.x (refinement)**: Add optional `rate_reset_schedule` support for Special tiered-reset symbols (e.g., AQNB), with safe fallback to `floating_rate_params` when no schedule rows exist
 
 **QA**: Floating rate stocks now show correct CY, YTC, YTM. Check ABRpF and other known floaters.
 
@@ -362,8 +363,8 @@ Fetch and maintain dividend information automatically.
 
 Add all remaining columns to match the full CSV specification.
 
-- **Step 20.1**: Add Classification columns (Sector, SIC, GICS Industry)
-- **Step 20.2**: Add Fundamentals columns (Par, Coupon, Tax Deductible, Seniority, IPO, Years Since IPO, Security Type, FI Type, Issue, Market Cap, Exchange)
+- **Step 20.1**: Add Classification columns (Sector, SIC, GICS Industry, Rate Type from `Sentian/rate_type.csv`)
+- **Step 20.2**: Add Fundamentals columns (Par, Coupon, Tax Deductible, Seniority, IPO, Years Since IPO, Security Type, Rate Type, FI Type, Issue, Market Cap, Exchange)
 - **Step 20.3**: Add Float columns (Benchmark, Benchmark Rate, Fixed Rate, Min/Max Rate, ARRC, Pro Rata)
 - **Step 20.4**: Add Ratings columns (S&P, Moody's, Fitch with dates and outlook) -- initially empty, manual entry
 - **Step 20.5**: Add Earnings columns (EPS, Estimated, Surprise, Next Report Date)
