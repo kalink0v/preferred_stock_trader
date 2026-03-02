@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AgGridReact } from "ag-grid-react";
 import { AllCommunityModule } from "ag-grid-community";
 import { AgGridProvider } from "ag-grid-react";
-import type { GridApi } from "ag-grid-community";
+import type { CellClassParams, GridApi, RowClassParams } from "ag-grid-community";
 import { apiGet } from "@/lib/apiClient";
 import "ag-grid-community/styles/ag-grid.css";
 import "ag-grid-community/styles/ag-theme-quartz.css";
@@ -190,6 +190,7 @@ type Security = {
   seniority: string | null;
   last: number | null;
   change_pct: number | null;
+  price_stale: boolean;
   cy: number | null;  // Step 11.5: Current Yield
   ytc_simple: number | null; // Step 13.11
   ytc_xirr: number | null; // Step 13.11
@@ -231,6 +232,8 @@ const COLUMN_DEFS = [
         headerName: "Symbol",
         flex: 1,
         minWidth: 90,
+        cellClass: (p: CellClassParams<Security>) =>
+          p.data?.price_stale ? "text-red-400 font-semibold" : "",
       },
       {
         colId: "company_name",
@@ -592,6 +595,7 @@ export default function ScreenerPage() {
   const [total, setTotal] = useState(0);
   const [pages, setPages] = useState(1);
   const limit = 50;
+  const staleVisibleCount = securities.filter((row) => row.price_stale).length;
 
   const fetchSecurities = useCallback(() => {
     setLoading(true);
@@ -943,6 +947,10 @@ export default function ScreenerPage() {
             theme="legacy"
             columnDefs={COLUMN_DEFS}
             rowData={securities}
+            rowClassRules={{
+              "bg-red-950/20": (params: RowClassParams<Security>) =>
+                Boolean(params.data?.price_stale),
+            }}
             onGridReady={handleGridReady}
             onSortChanged={handleSortChanged}
             onFilterChanged={handleFilterChanged}
@@ -955,6 +963,11 @@ export default function ScreenerPage() {
           />
         </div>
       </AgGridProvider>
+      <p className="mt-3 text-sm text-slate-400">
+        <span className="font-semibold text-red-400">Red symbol/row</span> means the ticker was not
+        updated in the latest FMP fetch cycle and may show stale price data.
+        {staleVisibleCount > 0 ? ` (${staleVisibleCount} on this page)` : ""}
+      </p>
       <div className="mt-4 flex items-center justify-between text-sm text-slate-400">
         <span>
           Showing {(page - 1) * limit + 1}–

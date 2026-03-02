@@ -16,6 +16,11 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+try:
+    import redis  # type: ignore
+except Exception:  # pragma: no cover - optional dependency in some environments
+    redis = None
+
 
 class FMPServiceError(RuntimeError):
     """Raised when FMP API retrieval or parsing fails."""
@@ -46,6 +51,16 @@ class FMPPriceQuote:
 class FMPBatchPriceFetchResult:
     quotes: list[FMPPriceQuote]
     errors: list[str]
+    fetched_at: datetime
+
+
+@dataclass(frozen=True)
+class FMPMultiBatchPriceFetchResult:
+    quotes: list[FMPPriceQuote]
+    errors: list[str]
+    requested_symbols: int
+    batch_size: int
+    batch_count: int
     fetched_at: datetime
 
 
@@ -171,12 +186,15 @@ class FMPService:
     """Client for Financial Modeling Prep stable endpoints."""
 
     PREFERRED_SYMBOL_RE = re.compile(r"^([A-Za-z]+)p([A-Za-z0-9]+)$")
+    PRICE_CACHE_KEY_PREFIX = "fmp:quote"
 
     def __init__(
         self,
         api_key: str | None = None,
         timeout_seconds: float = 15.0,
         base_url: str = "https://financialmodelingprep.com",
+        price_cache_ttl_seconds: int = 60,
+        cache_client: Any | None = None,
     ) -> None:
         resolved_api_key = (api_key or os.getenv("FMP_API_KEY", "")).strip()
         if not resolved_api_key:
@@ -185,11 +203,23 @@ class FMPService:
         self.api_key = resolved_api_key
         self.timeout_seconds = timeout_seconds
         self.base_url = base_url.rstrip("/")
+        self.price_cache_ttl_seconds = max(0, int(price_cache_ttl_seconds))
+        self.cache_client = cache_client
+        if self.cache_client is None and self.price_cache_ttl_seconds > 0 and redis is not None:
+            redis_url = (os.getenv("REDIS_URL") or "redis://localhost:6379/0").strip()
+            try:
+                self.cache_client = redis.from_url(redis_url, decode_responses=True)
+            except Exception:
+                self.cache_client = None
 
     def fetch_latest_price(self, symbol: str) -> FMPPriceQuote:
         normalized_symbol = symbol.strip()
         if not normalized_symbol:
             raise FMPServiceError("Symbol is required.")
+
+        cached_quote = self._read_cached_quote(normalized_symbol)
+        if cached_quote is not None:
+            return cached_quote
 
         errors: list[str] = []
         for candidate in self._candidate_symbols(normalized_symbol):
@@ -205,6 +235,7 @@ class FMPService:
                 fallback_fmp_symbol=candidate,
             )
             if quote is not None:
+                self._write_cached_quote(normalized_symbol, quote)
                 return quote
             errors.append(f"{candidate}: missing numeric price")
 
@@ -264,6 +295,141 @@ class FMPService:
             quotes=quotes,
             errors=errors,
             fetched_at=datetime.now(tz=timezone.utc),
+        )
+
+    def fetch_latest_prices_batched(
+        self,
+        symbols: list[str],
+        *,
+        batch_size: int = 100,
+    ) -> FMPMultiBatchPriceFetchResult:
+        normalized_symbols = self._normalize_symbols(symbols)
+        if batch_size <= 0:
+            raise FMPServiceError("batch_size must be greater than zero.")
+
+        if not normalized_symbols:
+            return FMPMultiBatchPriceFetchResult(
+                quotes=[],
+                errors=[],
+                requested_symbols=0,
+                batch_size=batch_size,
+                batch_count=0,
+                fetched_at=datetime.now(tz=timezone.utc),
+            )
+
+        quotes: list[FMPPriceQuote] = []
+        errors: list[str] = []
+        batch_count = 0
+
+        for idx in range(0, len(normalized_symbols), batch_size):
+            chunk = normalized_symbols[idx : idx + batch_size]
+            batch_count += 1
+            try:
+                batch_result = self.fetch_latest_prices_batch(chunk)
+            except FMPServiceError as exc:
+                errors.append(
+                    f"Batch {batch_count} failed for {len(chunk)} symbols "
+                    f"({chunk[0]}..{chunk[-1]}): {exc}"
+                )
+                continue
+
+            quotes.extend(batch_result.quotes)
+            errors.extend(batch_result.errors)
+
+        return FMPMultiBatchPriceFetchResult(
+            quotes=quotes,
+            errors=errors,
+            requested_symbols=len(normalized_symbols),
+            batch_size=batch_size,
+            batch_count=batch_count,
+            fetched_at=datetime.now(tz=timezone.utc),
+        )
+
+    def _cache_key(self, symbol: str) -> str:
+        return f"{self.PRICE_CACHE_KEY_PREFIX}:{symbol.strip().upper()}"
+
+    def _read_cached_quote(self, symbol: str) -> FMPPriceQuote | None:
+        if self.cache_client is None or self.price_cache_ttl_seconds <= 0:
+            return None
+        for candidate in self._candidate_symbols(symbol):
+            try:
+                raw = self.cache_client.get(self._cache_key(candidate))
+            except Exception:
+                return None
+            if not raw:
+                continue
+            parsed = self._deserialize_price_quote(raw, symbol.strip())
+            if parsed is not None:
+                return parsed
+        return None
+
+    def _write_cached_quote(self, symbol: str, quote: FMPPriceQuote) -> None:
+        if self.cache_client is None or self.price_cache_ttl_seconds <= 0:
+            return
+        payload = self._serialize_price_quote(quote)
+        keys = {self._cache_key(self._primary_fmp_symbol(symbol)), self._cache_key(quote.fmp_symbol)}
+        for key in keys:
+            try:
+                self.cache_client.setex(key, self.price_cache_ttl_seconds, payload)
+            except Exception:
+                return
+
+    @staticmethod
+    def _serialize_price_quote(quote: FMPPriceQuote) -> str:
+        return json.dumps(
+            {
+                "symbol": quote.symbol,
+                "fmp_symbol": quote.fmp_symbol,
+                "price": quote.price,
+                "change": quote.change,
+                "change_pct": quote.change_pct,
+                "volume": quote.volume,
+                "day_high": quote.day_high,
+                "day_low": quote.day_low,
+                "year_high": quote.year_high,
+                "year_low": quote.year_low,
+                "market_cap": quote.market_cap,
+                "prev_close": quote.prev_close,
+                "open": quote.open,
+                "avg50": quote.avg50,
+                "avg200": quote.avg200,
+                "timestamp": quote.timestamp.isoformat(),
+                "source": quote.source,
+            }
+        )
+
+    @staticmethod
+    def _deserialize_price_quote(raw: str, requested_symbol: str) -> FMPPriceQuote | None:
+        try:
+            payload = json.loads(raw)
+        except (TypeError, ValueError):
+            return None
+        if not isinstance(payload, dict):
+            return None
+        timestamp = FMPService._to_datetime(payload.get("timestamp")) or datetime.now(tz=timezone.utc)
+        price = FMPService._to_float(payload.get("price"))
+        if price is None:
+            return None
+        symbol = (requested_symbol or str(payload.get("symbol") or "")).strip()
+        fmp_symbol = str(payload.get("fmp_symbol") or symbol).strip().upper()
+        return FMPPriceQuote(
+            symbol=symbol,
+            fmp_symbol=fmp_symbol,
+            price=price,
+            change=FMPService._to_float(payload.get("change")),
+            change_pct=FMPService._to_float(payload.get("change_pct")),
+            volume=FMPService._to_int(payload.get("volume")),
+            day_high=FMPService._to_float(payload.get("day_high")),
+            day_low=FMPService._to_float(payload.get("day_low")),
+            year_high=FMPService._to_float(payload.get("year_high")),
+            year_low=FMPService._to_float(payload.get("year_low")),
+            market_cap=FMPService._to_float(payload.get("market_cap")),
+            prev_close=FMPService._to_float(payload.get("prev_close")),
+            open=FMPService._to_float(payload.get("open")),
+            avg50=FMPService._to_float(payload.get("avg50")),
+            avg200=FMPService._to_float(payload.get("avg200")),
+            timestamp=timestamp,
+            source=str(payload.get("source") or "fmp"),
         )
 
     def fetch_historical_prices(

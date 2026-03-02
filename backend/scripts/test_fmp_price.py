@@ -1,5 +1,5 @@
 """
-Step 2.3 verification script.
+Step 17.3 verification script.
 
 Fetch and print ABRpD latest price from Financial Modeling Prep (FMP).
 

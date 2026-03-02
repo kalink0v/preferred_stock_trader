@@ -10,11 +10,23 @@ from services.fmp_service import (
     FMPCompanyProfile,
     FMPDividend,
     FMPETFHolding,
+    FMPMultiBatchPriceFetchResult,
     FMPNewsArticle,
     FMPPriceQuote,
     FMPService,
     FMPServiceError,
 )
+
+
+class _FakeCacheClient:
+    def __init__(self) -> None:
+        self.store: dict[str, str] = {}
+
+    def get(self, key: str) -> str | None:
+        return self.store.get(key)
+
+    def setex(self, key: str, _ttl: int, value: str) -> None:
+        self.store[key] = value
 
 
 def test_init_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -74,6 +86,23 @@ def test_fetch_latest_price_preferred_symbol_normalization() -> None:
     assert seen_params[0]["symbol"] == "ABR-PD"
 
 
+def test_fetch_latest_price_uses_cache_for_repeat_lookup() -> None:
+    service = FMPService(
+        api_key="test_key",
+        cache_client=_FakeCacheClient(),
+        price_cache_ttl_seconds=60,
+    )
+    payload = [{"symbol": "ABR-PD", "price": 17.5, "timestamp": 1700000000}]
+
+    with patch.object(service, "_request_json", return_value=payload) as mocked_request:
+        first = service.fetch_latest_price("ABRpD")
+        second = service.fetch_latest_price("ABRpD")
+
+    assert first.price == pytest.approx(17.5)
+    assert second.price == pytest.approx(17.5)
+    assert mocked_request.call_count == 1
+
+
 def test_fetch_latest_prices_batch() -> None:
     service = FMPService(api_key="test_key")
     payload = [
@@ -91,6 +120,139 @@ def test_fetch_latest_prices_batch() -> None:
     assert isinstance(result.fetched_at, datetime)
     assert result.fetched_at.tzinfo is not None
     assert {q.symbol for q in result.quotes} == {"ABRpD", "ACGLN", "AGNCL"}
+
+
+def test_fetch_latest_prices_batched_groups_symbols_and_returns_summary() -> None:
+    service = FMPService(api_key="test_key")
+    seen_chunks: list[list[str]] = []
+
+    def _fake_batch(chunk: list[str]) -> FMPBatchPriceFetchResult:
+        seen_chunks.append(chunk)
+        return FMPBatchPriceFetchResult(
+            quotes=[
+                FMPPriceQuote(
+                    symbol=symbol,
+                    fmp_symbol=symbol,
+                    price=10.0,
+                    change=None,
+                    change_pct=None,
+                    volume=None,
+                    day_high=None,
+                    day_low=None,
+                    year_high=None,
+                    year_low=None,
+                    market_cap=None,
+                    prev_close=None,
+                    open=None,
+                    avg50=None,
+                    avg200=None,
+                    timestamp=datetime.now(tz=timezone.utc),
+                )
+                for symbol in chunk
+            ],
+            errors=[],
+            fetched_at=datetime.now(tz=timezone.utc),
+        )
+
+    with patch.object(service, "fetch_latest_prices_batch", side_effect=_fake_batch):
+        result = service.fetch_latest_prices_batched(
+            ["ABRpD", "ACGLN", "AGNCL", "BACpB", "PFF"],
+            batch_size=2,
+        )
+
+    assert isinstance(result, FMPMultiBatchPriceFetchResult)
+    assert result.requested_symbols == 5
+    assert result.batch_size == 2
+    assert result.batch_count == 3
+    assert len(result.quotes) == 5
+    assert result.errors == []
+    assert seen_chunks == [["ABRpD", "ACGLN"], ["AGNCL", "BACpB"], ["PFF"]]
+
+
+def test_fetch_latest_prices_batched_collects_errors_and_continues() -> None:
+    service = FMPService(api_key="test_key")
+
+    def _fake_batch(chunk: list[str]) -> FMPBatchPriceFetchResult:
+        if chunk[0] == "AGNCL":
+            raise FMPServiceError("temporary API issue")
+        return FMPBatchPriceFetchResult(
+            quotes=[
+                FMPPriceQuote(
+                    symbol=symbol,
+                    fmp_symbol=symbol,
+                    price=12.0,
+                    change=None,
+                    change_pct=None,
+                    volume=None,
+                    day_high=None,
+                    day_low=None,
+                    year_high=None,
+                    year_low=None,
+                    market_cap=None,
+                    prev_close=None,
+                    open=None,
+                    avg50=None,
+                    avg200=None,
+                    timestamp=datetime.now(tz=timezone.utc),
+                )
+                for symbol in chunk
+            ],
+            errors=[],
+            fetched_at=datetime.now(tz=timezone.utc),
+        )
+
+    with patch.object(service, "fetch_latest_prices_batch", side_effect=_fake_batch):
+        result = service.fetch_latest_prices_batched(
+            ["ABRpD", "ACGLN", "AGNCL", "BACpB"],
+            batch_size=2,
+        )
+
+    assert len(result.quotes) == 2
+    assert {quote.symbol for quote in result.quotes} == {"ABRpD", "ACGLN"}
+    assert len(result.errors) == 1
+    assert "Batch 2 failed" in result.errors[0]
+    assert result.batch_count == 2
+
+
+def test_fetch_latest_prices_batched_rejects_zero_batch_size() -> None:
+    service = FMPService(api_key="test_key")
+    with pytest.raises(FMPServiceError, match="batch_size must be greater than zero"):
+        service.fetch_latest_prices_batched(["ABRpD"], batch_size=0)
+
+
+def test_fetch_latest_prices_batched_does_not_fallback_missing_symbols() -> None:
+    service = FMPService(api_key="test_key")
+    batch_payload = FMPBatchPriceFetchResult(
+        quotes=[
+            FMPPriceQuote(
+                symbol="ABRpD",
+                fmp_symbol="ABR-PD",
+                price=17.0,
+                change=None,
+                change_pct=None,
+                volume=None,
+                day_high=None,
+                day_low=None,
+                year_high=None,
+                year_low=None,
+                market_cap=None,
+                prev_close=None,
+                open=None,
+                avg50=None,
+                avg200=None,
+                timestamp=datetime.now(tz=timezone.utc),
+            )
+        ],
+        errors=["ACGLN: no batch quote returned for ACGLN"],
+        fetched_at=datetime.now(tz=timezone.utc),
+    )
+
+    with patch.object(service, "fetch_latest_prices_batch", return_value=batch_payload):
+        result = service.fetch_latest_prices_batched(["ABRpD", "ACGLN"], batch_size=2)
+
+    assert len(result.quotes) == 1
+    assert {quote.symbol for quote in result.quotes} == {"ABRpD"}
+    assert result.errors == ["ACGLN: no batch quote returned for ACGLN"]
 
 
 def test_fetch_dividends() -> None:

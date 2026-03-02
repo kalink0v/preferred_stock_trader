@@ -263,11 +263,11 @@ Near-real-time prices from Financial Modeling Prep (FMP).
 - [x] **17.1** Sign up for FMP, get API key
 - [x] **17.2** Create `backend/services/fmp_service.py` -- fetch price for one symbol
 - [x] **17.3** Test: fetch ABR-PD price, print it
-- [ ] **17.4** Fetch prices for all ~700 symbols in batches
-- [ ] **17.5** Store fetched prices in `prices` table
-- [ ] **17.6** After price update, trigger yield recalculations
-- [ ] **17.7** Add Redis caching (60-second TTL)
-- [ ] **17.8** Scheduled job: fetch prices every 5 min during market hours
+- [x] **17.4** Fetch prices for all ~700 symbols in batches
+- [x] **17.5** Store fetched prices in `prices` table
+- [x] **17.6** After price update, trigger yield recalculations
+- [x] **17.7** Add Redis caching (60-second TTL)
+- [x] **17.8** Scheduled job: fetch prices every 5 min during market hours
 
 ---
 
@@ -611,7 +611,7 @@ Go live on the internet.
 | M14: Float Logic | 7/8 | In Progress |
 | M15: YTW Suite | 0/8 | Not Started |
 | M16: FRED API | 0/6 | Not Started |
-| M17: FMP API | 3/8 | In Progress |
+| M17: FMP API | 8/8 | Complete |
 | M18: Technicals | 0/7 | Not Started |
 | M19: Dividends | 0/6 | Not Started |
 | M20: All Columns | 0/11 | Not Started |
@@ -633,4 +633,4 @@ Go live on the internet.
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
 | M38: Deploy | 0/10 | Not Started |
-| **TOTAL** | **63/~305** | **~21% complete** |
+| **TOTAL** | **68/~305** | **~22% complete** |

@@ -173,6 +173,7 @@ class SecurityResponse(BaseModel):
     seniority: str | None = None
     last: float | None = None
     change_pct: float | None = None
+    price_stale: bool = False
     cy: float | None = None  # Step 11.5: Current Yield from calculated_metrics
     accumulated_dividend: float | None = None  # Step 12.7
     last_stripped: float | None = None  # Step 12.7
@@ -264,6 +265,10 @@ async def get_securities(
     total_result = await db.execute(count_stmt)
     total = total_result.scalar() or 0
 
+    # Latest successful price update timestamp across all rows.
+    latest_price_result = await db.execute(select(func.max(Price.fetched_at)))
+    latest_price_fetched_at = latest_price_result.scalar_one_or_none()
+
     # Sort - validate column exists on Security, Price, or CalculatedMetric
     if sort in ("last", "change_pct"):
         sort_col = getattr(Price, sort, None)
@@ -303,6 +308,12 @@ async def get_securities(
         d = SecurityResponse.model_validate(sec)
         d.last = _to_float(price.last) if price else None
         d.change_pct = _to_float(price.change_pct) if price else None
+        d.price_stale = bool(
+            price is None
+            or latest_price_fetched_at is None
+            or price.fetched_at is None
+            or price.fetched_at < latest_price_fetched_at
+        )
         d.cy = _to_float(calc.cy) if calc else None
         d.accumulated_dividend = _to_float(calc.accumulated_dividend) if calc else None
         d.last_stripped = _to_float(calc.last_stripped) if calc else None
