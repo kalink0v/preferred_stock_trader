@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
+from jobs.fetch_dividends import fetch_and_store_dividends_daily
 from jobs.fetch_prices import fetch_and_store_prices_for_universe
 
 logger = logging.getLogger(__name__)
@@ -53,6 +54,33 @@ async def run_scheduled_price_fetch(*, force_run: bool = False) -> None:
     logger.debug("Scheduled price fetch full result: %s", asdict(result))
 
 
+async def run_scheduled_dividend_fetch(
+    *,
+    symbol_limit: int | None = None,
+    per_symbol_limit: int = 24,
+) -> None:
+    result = await fetch_and_store_dividends_daily(
+        symbol_limit=symbol_limit,
+        per_symbol_limit=per_symbol_limit,
+    )
+    logger.info(
+        "Scheduled dividend fetch completed: requested=%s processed=%s inserted=%s updated=%s failed=%s empty=%s recalculated=%s",
+        result.requested_symbols,
+        result.processed_symbols,
+        result.inserted_rows,
+        result.updated_rows,
+        result.failed_symbols,
+        result.empty_symbols,
+        result.recalculation_symbols,
+    )
+    if result.errors:
+        logger.warning(
+            "Scheduled dividend fetch had %s errors (sample=%s)",
+            len(result.errors),
+            result.errors[:5],
+        )
+
+
 def start_scheduler() -> None:
     global _scheduler
     if _scheduler is not None and _scheduler.running:
@@ -68,8 +96,20 @@ def start_scheduler() -> None:
         max_instances=1,
         misfire_grace_time=120,
     )
+    _scheduler.add_job(
+        run_scheduled_dividend_fetch,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=7, minute=30, timezone=EASTERN_TZ),
+        id="fetch_dividends_daily",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=600,
+    )
     _scheduler.start()
-    logger.info("APScheduler started: fetch_prices_market_hours every 5 minutes (market-hours guarded).")
+    logger.info(
+        "APScheduler started: fetch_prices_market_hours every 5 minutes (market-hours guarded), "
+        "fetch_dividends_daily at 7:30 AM ET weekdays."
+    )
 
 
 def stop_scheduler() -> None:

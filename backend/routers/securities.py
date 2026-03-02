@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
 from models.calculated_metric import CalculatedMetric
+from models.dividend import Dividend
 from models.price import Price
 from models.security import Security
 
@@ -41,6 +42,7 @@ CALC_COLUMNS = {
     "dividends_until_30",
     "ytw",
 }
+DIVIDEND_COLUMNS = {"ex_dividend", "days_to_ex_dividend", "dividend"}
 
 router = APIRouter(prefix="/api", tags=["securities"])
 
@@ -129,7 +131,7 @@ def _parse_single_filter(col, fm: dict) -> list:
     return conditions
 
 
-def _apply_filter_model(stmt, count_stmt, filter_model: dict) -> tuple:
+def _apply_filter_model(stmt, count_stmt, filter_model: dict, extra_columns: dict | None = None) -> tuple:
     """Apply AG Grid filter model to query. Returns (stmt, count_stmt) with filters applied."""
     all_conditions = []
     for col_id, fm in filter_model.items():
@@ -140,6 +142,8 @@ def _apply_filter_model(stmt, count_stmt, filter_model: dict) -> tuple:
             col = getattr(Price, col_id, None)
         elif col_id in CALC_COLUMNS:
             col = getattr(CalculatedMetric, col_id, None)
+        elif col_id in DIVIDEND_COLUMNS:
+            col = (extra_columns or {}).get(col_id)
         else:
             col = getattr(Security, col_id, None)
 
@@ -168,6 +172,7 @@ class SecurityResponse(BaseModel):
     sector: str | None
     is_cumulative: bool
     frequency: int | None
+    distribution_dates: str | None = None  # Step 19.5
     call_date: date | None = None
     maturity_date: date | None = None
     seniority: str | None = None
@@ -191,6 +196,9 @@ class SecurityResponse(BaseModel):
     yt30: float | None = None  # Step 15.7
     dividends_until_30: float | None = None  # Step 15.7
     ytw: float | None = None  # Step 15.7
+    ex_dividend: date | None = None  # Step 19.4
+    days_to_ex_dividend: int | None = None  # Step 19.4
+    dividend: float | None = None  # Step 19.4
 
     model_config = {"from_attributes": True}
 
@@ -225,16 +233,47 @@ async def get_securities(
     Step 10.7: Server-side filtering via filter param.
     """
     # Build base query with left join Price and CalculatedMetric (Step 11.5)
+    today = date.today()
+    ranked_next_dividend = (
+        select(
+            Dividend.security_id.label("security_id"),
+            Dividend.ex_date.label("ex_date"),
+            Dividend.amount.label("amount"),
+            func.row_number()
+            .over(partition_by=Dividend.security_id, order_by=Dividend.ex_date.asc())
+            .label("rn"),
+        )
+        .where(Dividend.ex_date >= today)
+        .subquery("ranked_next_dividend")
+    )
+    next_dividend = (
+        select(
+            ranked_next_dividend.c.security_id,
+            ranked_next_dividend.c.ex_date,
+            ranked_next_dividend.c.amount,
+        )
+        .where(ranked_next_dividend.c.rn == 1)
+        .subquery("next_dividend")
+    )
+
     stmt = (
-        select(Security, Price, CalculatedMetric)
+        select(
+            Security,
+            Price,
+            CalculatedMetric,
+            next_dividend.c.ex_date.label("ex_dividend"),
+            next_dividend.c.amount.label("dividend"),
+        )
         .outerjoin(Price, Security.id == Price.security_id)
         .outerjoin(CalculatedMetric, Security.id == CalculatedMetric.security_id)
+        .outerjoin(next_dividend, Security.id == next_dividend.c.security_id)
     )
     count_stmt = (
         select(func.count())
         .select_from(Security)
         .outerjoin(Price, Security.id == Price.security_id)
         .outerjoin(CalculatedMetric, Security.id == CalculatedMetric.security_id)
+        .outerjoin(next_dividend, Security.id == next_dividend.c.security_id)
     )
 
     if search and search.strip():
@@ -257,7 +296,16 @@ async def get_securities(
         try:
             filter_model = json.loads(filter_model_json)
             if isinstance(filter_model, dict) and filter_model:
-                stmt, count_stmt = _apply_filter_model(stmt, count_stmt, filter_model)
+                stmt, count_stmt = _apply_filter_model(
+                    stmt,
+                    count_stmt,
+                    filter_model,
+                    extra_columns={
+                        "ex_dividend": next_dividend.c.ex_date,
+                        "days_to_ex_dividend": next_dividend.c.ex_date,
+                        "dividend": next_dividend.c.amount,
+                    },
+                )
         except json.JSONDecodeError:
             pass
 
@@ -286,6 +334,13 @@ async def get_securities(
             )
         else:
             stmt = stmt.order_by(Security.symbol.asc())
+    elif sort in DIVIDEND_COLUMNS:
+        if sort == "dividend":
+            sort_col = next_dividend.c.amount
+        else:
+            # days_to_ex_dividend follows ex_dividend ordering for a fixed current date.
+            sort_col = next_dividend.c.ex_date
+        stmt = stmt.order_by(sort_col.desc().nullslast() if order == "desc" else sort_col.asc().nullslast())
     else:
         sort_col = getattr(Security, sort, None)
         if sort_col is None:
@@ -304,7 +359,7 @@ async def get_securities(
         return float(v) if v is not None else None
 
     data = []
-    for sec, price, calc in rows:
+    for sec, price, calc, ex_dividend, dividend_amount in rows:
         d = SecurityResponse.model_validate(sec)
         d.last = _to_float(price.last) if price else None
         d.change_pct = _to_float(price.change_pct) if price else None
@@ -331,6 +386,9 @@ async def get_securities(
         d.yt30 = _to_float(calc.yt30) if calc else None
         d.dividends_until_30 = _to_float(calc.dividends_until_30) if calc else None
         d.ytw = _to_float(calc.ytw) if calc else None
+        d.ex_dividend = ex_dividend
+        d.days_to_ex_dividend = (ex_dividend - today).days if ex_dividend is not None else None
+        d.dividend = _to_float(dividend_amount)
         data.append(d)
 
     pages = (total + limit - 1) // limit if total > 0 else 1

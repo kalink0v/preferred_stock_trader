@@ -10,6 +10,7 @@ from models.news_article import NewsArticle
 from models.portfolio import Portfolio
 from models.portfolio_holding import PortfolioHolding
 from models.price import Price
+from models.price_history import PriceHistory
 from models.rate_reset_schedule import RateResetSchedule
 from models.saved_screener import SavedScreener
 from models.security import Security
@@ -30,4 +31,5 @@ __all__ = [
     "PortfolioHolding",
     "NewsArticle",
     "SavedScreener",
+    "PriceHistory",
 ]

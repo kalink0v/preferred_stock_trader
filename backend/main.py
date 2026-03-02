@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+import logging
+from logging.config import dictConfig
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -11,9 +13,50 @@ from jobs.scheduler import start_scheduler, stop_scheduler
 from routers import calculations, securities
 
 
+def configure_app_logging() -> None:
+    """
+    Ensure application loggers are visible when running under Uvicorn.
+
+    Uvicorn configures its own loggers; this adds app logger visibility without
+    disabling existing Uvicorn logger behavior.
+    """
+    dictConfig(
+        {
+            "version": 1,
+            "disable_existing_loggers": False,
+            "formatters": {
+                "default": {
+                    "format": "%(levelname)s: %(name)s - %(message)s",
+                }
+            },
+            "handlers": {
+                "default": {
+                    "class": "logging.StreamHandler",
+                    "formatter": "default",
+                }
+            },
+            "root": {
+                "level": "INFO",
+                "handlers": ["default"],
+            },
+            "loggers": {
+                "uvicorn": {"level": "INFO"},
+                "uvicorn.error": {"level": "INFO"},
+                "uvicorn.access": {"level": "INFO"},
+                "jobs.scheduler": {"level": "INFO", "propagate": True},
+            },
+        }
+    )
+
+
+configure_app_logging()
+logger = logging.getLogger(__name__)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     start_scheduler()
+    logger.info("Application startup: scheduler initialization requested.")
     try:
         yield
     finally:

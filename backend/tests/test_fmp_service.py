@@ -10,6 +10,7 @@ from services.fmp_service import (
     FMPCompanyProfile,
     FMPDividend,
     FMPETFHolding,
+    FMPHistoricalPrice,
     FMPMultiBatchPriceFetchResult,
     FMPNewsArticle,
     FMPPriceQuote,
@@ -278,6 +279,93 @@ def test_fetch_dividends() -> None:
     assert dividends[0].symbol == "ABR-PD"
     assert dividends[0].amount == pytest.approx(0.3984375)
     assert dividends[0].frequency == "Quarterly"
+    assert dividends[0].frequency_per_year == 4
+
+
+def test_fetch_dividends_uses_preferred_symbol_normalization() -> None:
+    service = FMPService(api_key="test_key")
+    seen_params: list[dict[str, str]] = []
+
+    def _fake_request(path: str, params: dict[str, str]) -> list[dict[str, object]]:
+        seen_params.append(params)
+        return [{"symbol": "ABR-PD", "dividend": 0.3984, "date": "2025-11-15"}]
+
+    with patch.object(service, "_request_json", side_effect=_fake_request):
+        rows = service.fetch_dividends("ABRpD")
+
+    assert len(rows) == 1
+    assert seen_params
+    assert seen_params[0]["symbol"] == "ABR-PD"
+
+
+def test_fetch_dividends_tries_fallback_candidates_when_primary_empty() -> None:
+    service = FMPService(api_key="test_key")
+    seen_symbols: list[str] = []
+
+    def _fake_request(_path: str, params: dict[str, str]) -> object:
+        seen_symbols.append(params["symbol"])
+        if params["symbol"] == "ABR-PD":
+            return []
+        if params["symbol"] == "ABRPPD":
+            return [{"symbol": "ABRPPD", "dividend": 0.3984, "date": "2025-11-15"}]
+        return []
+
+    with patch.object(service, "_request_json", side_effect=_fake_request):
+        rows = service.fetch_dividends("ABR-PD")
+
+    assert len(rows) == 1
+    assert seen_symbols[:2] == ["ABR-PD", "ABRPPD"]
+
+
+def test_fetch_dividends_sorts_desc_and_applies_limit() -> None:
+    service = FMPService(api_key="test_key")
+    payload = {
+        "historical": [
+            {"symbol": "ABR-PD", "dividend": 0.39, "date": "2025-08-15", "frequency": "Quarterly"},
+            {"symbol": "ABR-PD", "dividend": 0.40, "date": "2025-11-15", "frequency": "Quarterly"},
+            {"symbol": "ABR-PD", "dividend": 0.38, "date": "2025-05-15", "frequency": "Quarterly"},
+        ]
+    }
+
+    with patch.object(service, "_request_json", return_value=payload):
+        rows = service.fetch_dividends("ABRpD", limit=2)
+
+    assert [row.ex_date.isoformat() for row in rows if row.ex_date is not None] == [
+        "2025-11-15",
+        "2025-08-15",
+    ]
+
+
+def test_fetch_dividends_rejects_non_positive_limit() -> None:
+    service = FMPService(api_key="test_key")
+    with pytest.raises(FMPServiceError, match="limit must be greater than zero"):
+        service.fetch_dividends("ABRpD", limit=0)
+
+
+def test_fetch_historical_prices_parses_rows() -> None:
+    service = FMPService(api_key="test_key")
+    payload = {
+        "historical": [
+            {
+                "date": "2026-02-28",
+                "open": 17.12,
+                "high": 17.40,
+                "low": 16.98,
+                "close": 17.25,
+                "volume": 12034,
+                "vwap": 17.19,
+            },
+            {"date": "invalid-date", "close": 17.0},
+        ]
+    }
+
+    with patch.object(service, "_request_json", return_value=payload):
+        rows = service.fetch_historical_prices("ABRpD", "2025-03-01", "2026-03-01")
+
+    assert len(rows) == 1
+    assert isinstance(rows[0], FMPHistoricalPrice)
+    assert rows[0].close == pytest.approx(17.25)
+    assert rows[0].volume == 12034
 
 
 def test_fetch_etf_holdings() -> None:

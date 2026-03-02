@@ -275,7 +275,7 @@ Near-real-time prices from Financial Modeling Prep (FMP).
 
 RSI, VWAP, 52W range from price history.
 
-- [ ] **18.1** Fetch 52-week price history from FMP API (one-time backfill)
+- [x] **18.1** Fetch 52-week price history from FMP API (one-time backfill)
 - [ ] **18.2** Create RSI-14 calculation
 - [ ] **18.3** Create VWAP-30 calculation
 - [ ] **18.4** Create 52W HL%: `(Last - Low) / (High - Low)`
@@ -290,12 +290,12 @@ RSI, VWAP, 52W range from price history.
 
 Automated dividend information.
 
-- [ ] **19.1** Fetch dividend history from FMP API
-- [ ] **19.2** Store in `dividends` table
-- [ ] **19.3** Scheduled job: check for new declarations daily
-- [ ] **19.4** Update screener: Ex-Dividend, Days to Ex-Dividend, Dividend columns
-- [ ] **19.5** Add Distribution Dates and Frequency columns
-- [ ] **19.6** Recalculate accumulated dividends from live data
+- [x] **19.1** Fetch dividend history from FMP API
+- [x] **19.2** Store in `dividends` table
+- [x] **19.3** Scheduled job: check for new declarations daily
+- [x] **19.4** Update screener: Ex-Dividend, Days to Ex-Dividend, Dividend columns
+- [x] **19.5** Add Distribution Dates and Frequency columns
+- [x] **19.6** Recalculate accumulated dividends from live data
 
 ---
 
@@ -612,8 +612,8 @@ Go live on the internet.
 | M15: YTW Suite | 0/8 | Not Started |
 | M16: FRED API | 0/6 | Not Started |
 | M17: FMP API | 8/8 | Complete |
-| M18: Technicals | 0/7 | Not Started |
-| M19: Dividends | 0/6 | Not Started |
+| M18: Technicals | 1/7 | In Progress |
+| M19: Dividends | 6/6 | Complete |
 | M20: All Columns | 0/11 | Not Started |
 | M21: ETF Holdings API | 0/8 | Not Started |
 | M22: ETF Page | 0/6 | Not Started |
@@ -633,4 +633,4 @@ Go live on the internet.
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
 | M38: Deploy | 0/10 | Not Started |
-| **TOTAL** | **68/~305** | **~22% complete** |
+| **TOTAL** | **75/~305** | **~25% complete** |

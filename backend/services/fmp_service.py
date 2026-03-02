@@ -85,6 +85,7 @@ class FMPDividend:
     declaration_date: date | None
     record_date: date | None
     frequency: str | None
+    frequency_per_year: int | None
 
 
 @dataclass(frozen=True)
@@ -463,10 +464,24 @@ class FMPService:
             )
         return historical
 
-    def fetch_dividends(self, symbol: str) -> list[FMPDividend]:
-        fmp_symbol = self._primary_fmp_symbol(symbol)
-        payload = self._request_json("/stable/dividends", {"symbol": fmp_symbol})
-        return self._parse_dividend_rows(payload, fallback_symbol=fmp_symbol)
+    def fetch_dividends(self, symbol: str, limit: int | None = None) -> list[FMPDividend]:
+        normalized_symbol = symbol.strip()
+        if not normalized_symbol:
+            raise FMPServiceError("symbol is required.")
+        if limit is not None and limit <= 0:
+            raise FMPServiceError("limit must be greater than zero when provided.")
+
+        for candidate in self._candidate_symbols(normalized_symbol):
+            params = {"symbol": candidate}
+            if limit is not None:
+                params["limit"] = str(limit)
+            payload = self._request_json("/stable/dividends", params)
+            parsed = self._parse_dividend_rows(payload, fallback_symbol=candidate)
+            history = [row for row in parsed if row.ex_date is not None]
+            if history:
+                history.sort(key=lambda row: row.ex_date or date.min, reverse=True)
+                return history[:limit] if limit is not None else history
+        return []
 
     def fetch_dividends_calendar(self, from_date: str, to_date: str) -> list[FMPDividend]:
         payload = self._request_json(
@@ -846,6 +861,7 @@ class FMPService:
                     declaration_date=self._to_date(row.get("declarationDate")),
                     record_date=self._to_date(row.get("recordDate")),
                     frequency=self._to_str_or_none(row.get("frequency")),
+                    frequency_per_year=self._frequency_to_per_year(row.get("frequency")),
                 )
             )
         return dividends
@@ -875,6 +891,25 @@ class FMPService:
             return None
         parsed = str(value).strip()
         return parsed or None
+
+    @staticmethod
+    def _frequency_to_per_year(value: object) -> int | None:
+        normalized = FMPService._to_str_or_none(value)
+        if not normalized:
+            return None
+        text = normalized.lower()
+        if text in {"12", "monthly", "month", "m"}:
+            return 12
+        if text in {"4", "quarterly", "quarter", "q"}:
+            return 4
+        if text in {"2", "semi-annual", "semi annual", "semiannual", "biannual"}:
+            return 2
+        if text in {"1", "annual", "annually", "yearly", "y"}:
+            return 1
+        if text.isdigit():
+            parsed = int(text)
+            return parsed if parsed > 0 else None
+        return None
 
     @staticmethod
     def _to_float(value: object) -> float | None:

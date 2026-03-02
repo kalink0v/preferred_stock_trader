@@ -65,7 +65,11 @@ const PRESETS = [
     columns: [
       "symbol",
       "last",
+      "ex_dividend",
+      "days_to_ex_dividend",
+      "dividend",
       "annual_amount",
+      "distribution_dates",
       "frequency",
       "is_cumulative",
       "call_date",
@@ -154,6 +158,9 @@ const ALL_COLUMNS: { field: string; headerName: string }[] = [
   { field: "yt30", headerName: "YT30" },
   { field: "dividends_until_30", headerName: "Div Until 30 Days" },
   { field: "ytw", headerName: "YTW" },
+  { field: "ex_dividend", headerName: "Ex-Dividend" },
+  { field: "days_to_ex_dividend", headerName: "Days to Ex-Dividend" },
+  { field: "dividend", headerName: "Dividend" },
   { field: "accumulated_dividend", headerName: "Accumulated Dividend" },
   { field: "last_stripped", headerName: "Last Stripped" },
   { field: "par_stripped_pct", headerName: "Par Stripped %" },
@@ -165,6 +172,7 @@ const ALL_COLUMNS: { field: string; headerName: string }[] = [
   { field: "security_type", headerName: "Security Type" },
   { field: "rate_type", headerName: "Rate Type" },
   { field: "exchange", headerName: "Exchange" },
+  { field: "distribution_dates", headerName: "Distribution Dates" },
   { field: "frequency", headerName: "Frequency" },
   { field: "is_cumulative", headerName: "Is Cumulative" },
   { field: "call_date", headerName: "Call Date" },
@@ -184,6 +192,7 @@ type Security = {
   exchange: string | null;
   sector: string | null;
   is_cumulative: boolean;
+  distribution_dates: string | null;
   frequency: number | null;
   call_date: string | null;
   maturity_date: string | null;
@@ -204,6 +213,9 @@ type Security = {
   yt30: number | null; // Step 15.7
   dividends_until_30: number | null; // Step 15.7
   ytw: number | null; // Step 15.7
+  ex_dividend: string | null; // Step 19.4
+  days_to_ex_dividend: number | null; // Step 19.4
+  dividend: number | null; // Step 19.4
   accumulated_dividend: number | null;  // Step 12.7
   last_stripped: number | null;  // Step 12.7
   par_stripped_pct: number | null;  // Step 12.7
@@ -454,6 +466,37 @@ const COLUMN_DEFS = [
     ],
   },
   {
+    headerName: "Dividend",
+    children: [
+      {
+        colId: "ex_dividend",
+        field: "ex_dividend" as const,
+        headerName: "Ex-Dividend",
+        flex: 1,
+        minWidth: 115,
+        valueFormatter: (p: { value: string | null }) => p.value ?? "—",
+      },
+      {
+        colId: "days_to_ex_dividend",
+        field: "days_to_ex_dividend" as const,
+        headerName: "Days to Ex-Dividend",
+        flex: 1,
+        minWidth: 145,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? String(p.value) : "—",
+      },
+      {
+        colId: "dividend",
+        field: "dividend" as const,
+        headerName: "Dividend",
+        flex: 1,
+        minWidth: 95,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(4) : "—",
+      },
+    ],
+  },
+  {
     headerName: "Fundamentals",
     children: [
       {
@@ -510,6 +553,13 @@ const COLUMN_DEFS = [
         headerName: "Exchange",
         flex: 1,
         minWidth: 90,
+      },
+      {
+        colId: "distribution_dates",
+        field: "distribution_dates" as const,
+        headerName: "Distribution Dates",
+        flex: 1,
+        minWidth: 150,
       },
       {
         colId: "frequency",
