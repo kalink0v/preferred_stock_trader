@@ -15,6 +15,7 @@
 3. [prices](#3-prices)
 4. [dividends](#4-dividends)
 5. [benchmark_rates](#5-benchmark_rates)
+5a. [rate_reset_schedule](#5a-rate_reset_schedule)
 6. [credit_ratings](#6-credit_ratings)
 7. [etf_holdings](#7-etf_holdings)
 8. [calculated_metrics](#8-calculated_metrics)
@@ -55,6 +56,7 @@ importer (`backend/scripts/import_csv.py`).
 | Years Since IPO | calculated_metrics | years_since_ipo |
 | Security Type | securities | security_type |
 | FI Type | securities | fi_type |
+| Rate Type | securities | rate_type |
 | Issue | securities | issue_size |
 | Market Cap | securities | market_cap |
 | Exchange | securities | exchange |
@@ -160,7 +162,8 @@ when called, otherwise stays stable). One row per traded symbol.
 | `ipo_date` | DATE | YES | IPO | Date the security first traded on the exchange. Stored as a date (strip time component from CSV). |
 | ~~`years_since_ipo`~~ | — | — | — | **Moved to `calculated_metrics` table.** Computed daily as `(today - ipo_date) / 365.25`. See `calculated_metrics.years_since_ipo`. |
 | `security_type` | VARCHAR(50) | YES | Security Type | Broad security classification. Values: `"Traditional Preferred Stock, PFD"`, `"Exchange-Traded Debt, ETD"`, `"Baby Bond"`. |
-| `fi_type` | VARCHAR(50) | YES | FI Type | Fixed income sub-type. Values: `"Fixed"`, `"Fixed-to-Float"`, `"Floating"`. Used to select the correct yield calculation path. |
+| `fi_type` | VARCHAR(50) | YES | FI Type | Legacy fixed-income sub-type. Values: `"Fixed"`, `"Fixed-to-Float"`, `"Floating"`. Kept for compatibility; phase-aware calculations now prefer `rate_type` when present. |
+| `rate_type` | VARCHAR(20) | YES | — | Canonical rate classification imported from `Sentian/rate_type.csv`. Allowed values: `"Fix"`, `"Float"`, `"Fix-Float"`, `"Fix-Reset"`, `"Special"`. Preferred for downstream filtering/classification because CSV source data may not normalize `fi_type`. |
 | `issue_size` | BIGINT | YES | Issue | Total number of shares/units outstanding for this preferred issue. |
 | `market_cap` | DECIMAL(18,2) | YES | Market Cap | Market capitalization = `last_price × issue_size`. Recalculated when price updates. |
 | `exchange` | VARCHAR(10) | YES | Exchange | Exchange MIC code where the security trades. Values: `"XNYS"` (NYSE), `"XNAS"` (NASDAQ). |
@@ -185,8 +188,8 @@ when called, otherwise stays stable). One row per traded symbol.
 
 ## 2. floating_rate_params
 
-Parameters that define the variable coupon for fixed-to-floating and pure floating-rate securities.
-Only populated when `securities.fi_type IN ('Fixed-to-Float', 'Floating')`.
+Parameters that define variable or reset coupon behavior.
+Most often populated for symbols where `securities.rate_type IN ('Float', 'Fix-Float', 'Fix-Reset')`.
 
 **Primary key**: `id`
 **Foreign key**: `security_id → securities.id` (one-to-one)
@@ -197,7 +200,7 @@ Only populated when `securities.fi_type IN ('Fixed-to-Float', 'Floating')`.
 | `security_id` | INTEGER | NO | — | Foreign key to `securities.id` |
 | `benchmark_type` | VARCHAR(20) | YES | Benchmark | The floating rate benchmark. Values: `"SOFR3M"` (3-month SOFR), `"SOFR"` (overnight SOFR), `"LIBOR3M"` (legacy, being phased out), `"T5Y"` (5-year Treasury), `"T10Y"` (10-year Treasury), `"PRIME"`. |
 | `benchmark_rate` | DECIMAL(8,4) | YES | Benchmark Rate | Most recently fetched value of the benchmark rate (%). Populated from `benchmark_rates` table. Shown in screener for reference. |
-| `fixed_rate` | DECIMAL(8,4) | YES | Fixed Rate | The effective fixed-period coupon during the fixed-rate phase (before conversion to floating). For ABRpF: `5.442`. Equals `coupon` for pure floaters. Only meaningful for Fixed-to-Float securities — represents the rate paid during the initial fixed period. |
+| `fixed_rate` | DECIMAL(8,4) | YES | Fixed Rate | The fixed coupon component. For `Fix-Float`, this is the pre-conversion fixed coupon. For `Fix-Reset`, this is the reset spread/add-on used after `call_date` with `T5Y` (post-call reset rate = `T5Y + fixed_rate`). |
 | `fixed_spread` | DECIMAL(8,4) | YES | Fixed Spread | The spread (%) added to the benchmark rate after the security converts to floating. For ABRpF: `3.6668`. This is the key input for floating-rate yield calculations: `Effective Rate = Benchmark + Fixed Spread + ARRC`. For pure floaters, this equals the stated coupon. Distinct from `fixed_rate` which is the pre-conversion coupon. |
 | `arrc_value` | DECIMAL(8,4) | YES | ARRC | ARRC adjustment spread (%). Added to SOFR benchmarks as part of the LIBOR transition. Typically small (e.g., `0.26161` for 3-month SOFR). `0` if not applicable. |
 | `min_rate` | DECIMAL(8,4) | YES | Min Rate | Floor coupon rate (%). The effective rate will never fall below this. `NULL` if no floor. |
@@ -290,6 +293,32 @@ SELECT rate_value FROM benchmark_rates
 WHERE benchmark_type = 'SOFR3M'
 ORDER BY rate_date DESC LIMIT 1;
 ```
+
+---
+
+## 5a. rate_reset_schedule
+
+Date-tiered benchmark/spread schedule for securities whose post-call rate changes over
+multiple eras (e.g., AQNB-like special terms).
+
+**Primary key**: `id`  
+**Foreign key**: `security_id -> securities.id` (one-to-many)  
+**Index**: `security_id, effective_from`
+
+| Column | Type | Nullable | Description |
+|--------|------|----------|-------------|
+| `id` | INTEGER | NO | Auto-increment primary key |
+| `security_id` | INTEGER | NO | Foreign key to `securities.id` |
+| `effective_from` | DATE | NO | Start date (inclusive) when this benchmark/spread tier becomes active |
+| `effective_to` | DATE | YES | End date (inclusive). `NULL` means open-ended |
+| `benchmark_type` | VARCHAR(20) | YES | Benchmark used by this tier (e.g., `SOFR3M`) |
+| `spread_pct` | DECIMAL(8,4) | NO | Spread (%) applied for this tier |
+
+**Usage notes**:
+- Used only when schedule rows exist for a symbol; otherwise calculations fall back to
+  `floating_rate_params`.
+- Enables special symbols where spread changes at multiple future reset dates.
+- AQNB seed example is provided by `backend/scripts/seed_rate_reset_schedule.py`.
 
 ---
 
@@ -389,12 +418,12 @@ See `FORMULAS.md` for the exact formulas behind each of these fields.
 | `accumulated_dividend` | DECIMAL(10,6) | YES | Accumulated Dividend | Dollar amount of dividend accrued since the last payment date. Zero between ex-date and payment date. |
 | `last_stripped` | DECIMAL(10,4) | YES | Last Stripped | `last_price - accumulated_dividend`. Approximates the "pure" price of the security without accrued income. |
 | `par_stripped_pct` | DECIMAL(8,4) | YES | Par Stripped % | `last_stripped / par × 100`. Shows premium/discount to par on a stripped basis. |
-| `cy` | DECIMAL(8,4) | YES | CY | Current Yield. Selected from CY FIXED, CY DIV, or CY FLOAT based on `fi_type` and whether a dividend has been declared. Expressed as a percentage. |
+| `cy` | DECIMAL(8,4) | YES | CY | Current Yield. Selected from CY FIXED, CY DIV, or CY FLOAT based on active phase regime (`rate_type` + `call_date`, with `fi_type` fallback) and whether a dividend has been declared. |
 | `cy_fixed` | DECIMAL(8,4) | YES | — | CY computed from stated annual amount: `annual_amount / last × 100`. |
 | `cy_div` | DECIMAL(8,4) | YES | CY DIV | CY computed from most recently declared dividend: `(dividend × frequency) / last × 100`. Used for floaters with a known declared amount. |
-| `cy_float` | DECIMAL(8,4) | YES | — | CY computed from floating rate formula: `(benchmark_rate + fixed_spread) × par / last × 100`. Does NOT include ARRC (per FORMULAS.md). Used for floating-rate securities before a dividend is declared. |
+| `cy_float` | DECIMAL(8,4) | YES | — | CY computed from variable-rate formula path: `(benchmark + spread) × par / last × 100`. For floating issues uses `benchmark_type + fixed_spread`; for post-call Fix-Reset uses `T5Y + fixed_rate`. Does NOT include ARRC in CY_FLOAT path (per FORMULAS.md). |
 | `cy_stripped` | DECIMAL(8,4) | YES | CY Stripped | `(annual_distribution - accumulated_dividend) / last_stripped × 100`. For fixed-rate: `annual_distribution = annual_amount`. For floating-rate: `annual_distribution = dividend × frequency` (last declared dividend annualized). |
-| `current_annual_amount` | DECIMAL(10,4) | YES | Current Annual Amount | Effective annual dividend based on current rate. For fixed: same as `annual_amount`. For floaters: `effective_rate × par`. |
+| `current_annual_amount` | DECIMAL(10,4) | YES | Current Annual Amount | Effective annual dividend based on active phase. Fixed phase uses `annual_amount`; floating phase uses `effective_floating_rate × par`; reset phase uses `(T5Y + fixed_rate) × par` (with floor/cap when provided). |
 | `ytc_simple` | DECIMAL(8,4) | YES | YTC Simple | Simple (non-XIRR) Yield to Call: `((par - last + dividends_until_call) / years_until_call) / last × 100`. |
 | `ytc_xirr` | DECIMAL(8,4) | YES | YTC | Yield to Call using XIRR (internal rate of return on cash flows). More accurate than simple. |
 | `ytc30` | DECIMAL(8,4) | YES | YTC30 | Non-annualized 30-day raw return (%): assumes redemption at par in 30 days and includes projected dividends/accrual to that date. |
@@ -402,7 +431,7 @@ See `FORMULAS.md` for the exact formulas behind each of these fields.
 | `years_until_call` | DECIMAL(8,4) | YES | Years Until Call | Fractional years between today and `call_date`. |
 | `ytm_simple` | DECIMAL(8,4) | YES | YTM Simple | Simple Yield to Maturity (same formula as YTC Simple but using maturity date). `NULL` if no maturity date (perpetual). |
 | `ytm_xirr` | DECIMAL(8,4) | YES | YTM | Yield to Maturity using XIRR. `NULL` if no maturity date. |
-| `dividends_until_maturity` | DECIMAL(10,4) | YES | Dividend Until Maturity | Total projected dividends from today until maturity date. `NULL` if perpetual. |
+| `dividends_until_maturity` | DECIMAL(10,4) | YES | Dividend Until Maturity | Total projected dividends from today until maturity date. For Fix-Float/Fix-Reset, projections are phase-split when the horizon crosses `call_date` (fixed before call, variable/reset after call). `NULL` if perpetual. |
 | `years_until_maturity` | DECIMAL(8,4) | YES | Years Until Maturity | Fractional years to maturity date. `NULL` if perpetual. |
 | `yt30` | DECIMAL(8,4) | YES | YT30 | Yield assuming redemption at par exactly 30 days from today. |
 | `dividends_until_30` | DECIMAL(10,4) | YES | Dividend Until 30 Days | Projected dividends over the next 30 days. |

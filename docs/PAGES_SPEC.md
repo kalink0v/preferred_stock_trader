@@ -420,7 +420,7 @@ A **"More News"** link at the bottom navigates to `/news`.
 │                                                                              │
 │  ┌─── Toolbar ────────────────────────────────────────────────────────┐     │
 │  │ [Search: 🔍 ___________]  [Preset: Overview ▾]  [Columns ⚙]      │     │
-│  │ [Filters: Sector ▾  FI Type ▾  Exchange ▾  CY Range ▾  More ▾]   │     │
+│  │ [Filters: Sector ▾  Rate Type ▾  FI Type ▾  Exchange ▾  CY Range ▾  More ▾] │ │
 │  │ [Save Screener 💾]  [Load Saved ▾]                                │     │
 │  └────────────────────────────────────────────────────────────────────┘     │
 │                                                                              │
@@ -464,7 +464,7 @@ The toolbar sits above the AG Grid and contains:
    | **Yield** | Symbol, Last, CY, CY DIV, CY Stripped, YTC Simple, YTC XIRR, YTC30, YTM Simple, YTM XIRR, YT30, YTW, Years Until Call, Years Until Maturity |
    | **Dividend** | Symbol, Last, Ex-Dividend, Days to Ex-Div, Dividend, Accumulated Div, Current Annual Amount, Suspended, Cumulative, Distribution Dates, Frequency |
    | **ETF Exposure** | Symbol, Last, PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD, ETF % Volume |
-   | **Fundamentals** | Symbol, Last, Par, Coupon, Annual Amount, Seniority, IPO Date, Years Since IPO, FI Type, Issue Size, Market Cap, S&P, Moody's, Fitch |
+   | **Fundamentals** | Symbol, Last, Par, Coupon, Annual Amount, Seniority, IPO Date, Years Since IPO, Rate Type, FI Type, Issue Size, Market Cap, S&P, Moody's, Fitch |
 
    Switching presets changes which columns are visible. The user can further customize from
    any preset using the column toggle panel.
@@ -476,7 +476,8 @@ The toolbar sits above the AG Grid and contains:
 
 4. **Filter controls**: Dropdown selectors for commonly-filtered fields:
    - Sector (multi-select)
-   - FI Type (Fixed / Fixed-to-Float / Floating)
+  - Rate Type (Fix / Float / Fix-Float / Fix-Reset / Special)
+  - FI Type (Fixed / Fixed-to-Float / Floating)
    - Exchange (XNYS / XNAS)
    - CY Range (min/max number inputs)
    - YTW Range (min/max number inputs)
@@ -519,7 +520,7 @@ Columns are organized under collapsible group headers:
 | **Dividend** | Ex-Dividend, Days to Ex-Div, Dividend, Declared Date, Furthest Declared, Accumulated Dividend, Suspended, Cumulative, Distribution Dates, Frequency |
 | **ID** | Company Name, CIK, Common Stock, CUSIP, SEDOL, FIGI |
 | **Classification** | Sector, SIC Classification, GICS Industry |
-| **Fundamentals** | Annual Amount, Current Annual Amount, Par, Coupon, Is Tax Deductible, Seniority, IPO, Years Since IPO, Security Type, FI Type, Issue, Market Cap, Exchange |
+| **Fundamentals** | Annual Amount, Current Annual Amount, Par, Coupon, Is Tax Deductible, Seniority, IPO, Years Since IPO, Security Type, Rate Type, FI Type, Issue, Market Cap, Exchange |
 | **Float** | Benchmark, Benchmark Rate, Fixed Rate, Min Rate, Max Rate, ARRC, Pro Rata |
 | **Technical** | RSI, 52W HL%, VWAP 30, Spread |
 | **Ratings** | S&P, Moody's, Fitch, S&P Dated, S&P Outlook, Moody's Dated, Moody's Outlook, Fitch Dated, Fitch Outlook |
@@ -1330,6 +1331,7 @@ Dropdown with the following grouping dimensions:
 | GICS Industry | `gics_industry` | REIT - Mortgage, Banks - Regional, Electric Utilities, Insurance - Life |
 | Security Type | `security_type` | Traditional Preferred Stock (PFD), Exchange-Traded Debt (ETD), Baby Bond |
 | FI Type | `fi_type` | Fixed, Fixed-to-Float, Floating |
+| Rate Type | `rate_type` | Fix, Float, Fix-Float, Fix-Reset, Special |
 | Seniority | `seniority` | Senior, Senior Subordinated, Subordinated, Junior Subordinated |
 | Exchange | `exchange` | XNYS (NYSE), XNAS (NASDAQ) |
 | S&P Rating Bucket | Derived from `sp_rating` | Investment Grade, Speculative Grade, Not Rated |

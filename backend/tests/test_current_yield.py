@@ -10,7 +10,19 @@ Step 12.6: CY Stripped formula tests.
 import pytest
 from datetime import date, timedelta
 
-from calculations.current_yield import cy_div, cy_fixed, cy_stripped, is_floating, select_cy
+from calculations.current_yield import (
+    RATE_REGIME_FIXED,
+    RATE_REGIME_FLOATING,
+    RATE_REGIME_RESET_5Y,
+    classify_rate_regime,
+    cy_div,
+    cy_fixed,
+    cy_float,
+    cy_stripped,
+    is_variable_rate_regime,
+    is_floating,
+    select_cy,
+)
 
 
 def test_cy_fixed_abrpd():
@@ -75,6 +87,29 @@ def test_cy_div_invalid_inputs():
     assert cy_div(0.40, 4, 0) is None
     assert cy_div(0.40, 4, -1) is None
     assert cy_div(0.40, 0, 17.50) is None
+
+
+# Step 14.5: CY FLOAT formula
+def test_cy_float_formula_reference():
+    """CY_FLOAT = (benchmark + spread) * par / last."""
+    result = cy_float(
+        benchmark_rate=4.31,
+        fixed_spread=3.6668,
+        par=25.0,
+        last_price=22.18,
+    )
+    assert result is not None
+    expected = ((4.31 + 3.6668) / 100 * 25.0) / 22.18 * 100
+    assert abs(result - expected) < 0.01
+
+
+def test_cy_float_none_or_invalid_inputs():
+    assert cy_float(None, 3.0, 25.0, 20.0) is None
+    assert cy_float(4.0, None, 25.0, 20.0) is None
+    assert cy_float(4.0, 3.0, None, 20.0) is None
+    assert cy_float(4.0, 3.0, 25.0, None) is None
+    assert cy_float(4.0, 3.0, 0.0, 20.0) is None
+    assert cy_float(4.0, 3.0, 25.0, 0.0) is None
 
 
 # Step 11.7: CY selection logic
@@ -159,6 +194,54 @@ def test_is_floating_no_benchmark_type():
 def test_is_floating_fixed_to_float_null_call_treated_as_fixed():
     """Fixed-to-Float with null call_date -> not floating (conservative)."""
     assert is_floating("Fixed-to-Float", "SOFR3M", None) is False
+
+
+def test_classify_rate_regime_fix_float_pre_call():
+    future_call = date.today() + timedelta(days=30)
+    assert (
+        classify_rate_regime(
+            rate_type="Fix-Float",
+            fi_type="Fixed-to-Float",
+            benchmark_type="SOFR3M",
+            call_date=future_call,
+            as_of_date=date.today(),
+        )
+        == RATE_REGIME_FIXED
+    )
+
+
+def test_classify_rate_regime_fix_float_post_call():
+    past_call = date.today() - timedelta(days=1)
+    assert (
+        classify_rate_regime(
+            rate_type="Fix-Float",
+            fi_type="Fixed-to-Float",
+            benchmark_type="SOFR3M",
+            call_date=past_call,
+            as_of_date=date.today(),
+        )
+        == RATE_REGIME_FLOATING
+    )
+
+
+def test_classify_rate_regime_fix_reset_post_call():
+    past_call = date.today() - timedelta(days=1)
+    assert (
+        classify_rate_regime(
+            rate_type="Fix-Reset",
+            fi_type="Fixed",
+            benchmark_type="T5Y",
+            call_date=past_call,
+            as_of_date=date.today(),
+        )
+        == RATE_REGIME_RESET_5Y
+    )
+
+
+def test_is_variable_rate_regime_true_for_floating_and_reset():
+    assert is_variable_rate_regime(RATE_REGIME_FLOATING) is True
+    assert is_variable_rate_regime(RATE_REGIME_RESET_5Y) is True
+    assert is_variable_rate_regime(RATE_REGIME_FIXED) is False
 
 
 # Step 12.6: CY Stripped

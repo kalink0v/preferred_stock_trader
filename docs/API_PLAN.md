@@ -216,6 +216,7 @@ Paginated list of all securities with price and yield data. Powers the Screener 
 | `search` | string | Filter by symbol or company name. |
 | `sector` | string | Filter by exact sector value (e.g., `"MORTGAGE"`). |
 | `security_type` | string | Filter by security type (e.g., `"Traditional Preferred Stock, PFD"`). |
+| `rate_type` | string | Filter by canonical rate category (`"Fix"`, `"Float"`, `"Fix-Float"`, `"Fix-Reset"`, `"Special"`). |
 | `fi_type` | string | Filter by `"Fixed"`, `"Fixed-to-Float"`, or `"Floating"`. |
 | `exchange` | string | Filter by `"XNYS"` or `"XNAS"`. |
 | `min_cy` | float | Minimum current yield (%). |
@@ -241,6 +242,7 @@ Paginated list of all securities with price and yield data. Powers the Screener 
       "company_name": "Arbor Realty Trust, Inc. 6.375% Series D...",
       "sector": "MORTGAGE",
       "security_type": "Traditional Preferred Stock, PFD",
+      "rate_type": "Fix",
       "fi_type": "Fixed",
       "exchange": "XNYS",
       "par": 25.0,

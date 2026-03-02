@@ -12,6 +12,57 @@ from datetime import date
 from decimal import Decimal
 from typing import Optional
 
+RATE_REGIME_FIXED = "FIXED"
+RATE_REGIME_FLOATING = "FLOATING"
+RATE_REGIME_RESET_5Y = "RESET_5Y"
+
+
+def classify_rate_regime(
+    rate_type: Optional[str],
+    fi_type: Optional[str],
+    benchmark_type: Optional[str],
+    call_date: Optional[date],
+    as_of_date: Optional[date] = None,
+) -> str:
+    """
+    Classify the active rate regime for a security at a given date.
+
+    Priority:
+    1) `rate_type` (canonical mapping) when present.
+    2) Fallback to historical `fi_type` behavior.
+    """
+    if as_of_date is None:
+        as_of_date = date.today()
+
+    has_benchmark = bool(benchmark_type)
+    post_call = call_date is not None and as_of_date >= call_date
+    rt = (rate_type or "").strip().upper()
+
+    if rt == "FIX":
+        return RATE_REGIME_FIXED
+    if rt == "FLOAT":
+        return RATE_REGIME_FLOATING if has_benchmark else RATE_REGIME_FIXED
+    if rt == "FIX-FLOAT":
+        return RATE_REGIME_FLOATING if (post_call and has_benchmark) else RATE_REGIME_FIXED
+    if rt == "FIX-RESET":
+        return RATE_REGIME_RESET_5Y if post_call else RATE_REGIME_FIXED
+    if rt == "SPECIAL":
+        # Use legacy fallback for special cases until symbol-specific rules are added.
+        rt = ""
+
+    if fi_type == "Fixed":
+        return RATE_REGIME_FIXED
+    if fi_type == "Floating":
+        return RATE_REGIME_FLOATING if has_benchmark else RATE_REGIME_FIXED
+    if fi_type == "Fixed-to-Float":
+        return RATE_REGIME_FLOATING if (post_call and has_benchmark) else RATE_REGIME_FIXED
+    return RATE_REGIME_FLOATING if has_benchmark else RATE_REGIME_FIXED
+
+
+def is_variable_rate_regime(regime: str) -> bool:
+    """True when regime is not fixed-rate."""
+    return regime in {RATE_REGIME_FLOATING, RATE_REGIME_RESET_5Y}
+
 
 def is_floating(
     fi_type: Optional[str],
@@ -24,15 +75,13 @@ def is_floating(
     - Floating: always floating.
     - Fixed-to-Float: floating only after conversion date (we use call_date).
     """
-    if not benchmark_type:
-        return False
-    if fi_type == "Fixed":
-        return False
-    if fi_type == "Floating":
-        return True
-    if fi_type == "Fixed-to-Float":
-        return call_date is not None and date.today() >= call_date
-    return bool(benchmark_type)
+    regime = classify_rate_regime(
+        rate_type=None,
+        fi_type=fi_type,
+        benchmark_type=benchmark_type,
+        call_date=call_date,
+    )
+    return regime == RATE_REGIME_FLOATING
 
 
 def select_cy(
@@ -93,6 +142,39 @@ def cy_div(
         return None
     annualized = float(Decimal(str(dividend_amount)) * Decimal(str(frequency)))
     return round(annualized / float(Decimal(str(last_price))) * 100, 4)
+
+
+def cy_float(
+    benchmark_rate: Optional[float],
+    fixed_spread: Optional[float],
+    par: Optional[float],
+    last_price: Optional[float],
+) -> Optional[float]:
+    """
+    Compute Current Yield (FLOAT) for floating-rate securities.
+
+    Formula (FORMULAS.md Section 4):
+        CY_FLOAT = (Current Benchmark Rate + Fixed Spread) * Par / Last Price
+
+    Notes:
+    - This intentionally uses raw benchmark + spread (no clamp, no ARRC).
+    - Output is percentage (e.g., 9.13 means 9.13%).
+    """
+    if (
+        benchmark_rate is None
+        or fixed_spread is None
+        or par is None
+        or last_price is None
+    ):
+        return None
+    if par <= 0 or last_price <= 0:
+        return None
+
+    rate_decimal = (
+        Decimal(str(benchmark_rate)) + Decimal(str(fixed_spread))
+    ) / Decimal("100")
+    annual_cash = rate_decimal * Decimal(str(par))
+    return round(float(annual_cash / Decimal(str(last_price)) * 100), 4)
 
 
 def cy_fixed(annual_amount: Optional[float], last_price: Optional[float]) -> Optional[float]:

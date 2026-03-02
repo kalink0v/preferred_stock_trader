@@ -105,16 +105,20 @@ The annualized yield based on the current price. The formula varies based on the
 ### Selection Logic
 
 ```python
-if security is fixed rate:
+if regime is FIXED:
     CY = CY_FIXED
-elif security is floating AND has a declared future dividend:
+elif regime is FLOATING or RESET_5Y and has a declared future dividend:
     CY = CY_DIV
-elif security is floating AND no declared future dividend:
+elif regime is FLOATING or RESET_5Y and no declared future dividend:
     CY = CY_FLOAT
 ```
 
-A security is "floating" if it has a non-null `benchmark_type` in `floating_rate_params` AND
-the current date is past the fixed-to-floating conversion date (if applicable).
+Rate regime is phase-aware and date-aware:
+- `Fix` -> always `FIXED`
+- `Float` -> `FLOATING` (when benchmark exists)
+- `Fix-Float` -> `FIXED` before `call_date`, then `FLOATING`
+- `Fix-Reset` -> `FIXED` before `call_date`, then `RESET_5Y`
+- fallback to `fi_type` when `rate_type` is missing
 
 ### CY FIXED
 
@@ -248,6 +252,31 @@ Current Annual Amount = Effective Rate × Par
 
 Where `Effective Rate` is computed per Section 6.
 
+### For Fix-Reset Securities (post-call)
+
+After `call_date`, reset-rate issues use:
+
+```
+Reset Rate = T5Y + fixed_rate
+Current Annual Amount = Reset Rate × Par
+```
+
+Reset anchor is `call_date`; schedule convention is every 5 years thereafter.
+
+### For Special Tiered Reset Securities
+
+Some symbols use multiple post-call spread eras (for example: `SOFR3M + 4.01%` until one
+date, then `SOFR3M + 4.26%`, then `SOFR3M + 5.01%`).
+
+In those cases, use `rate_reset_schedule` rows and select the active tier by valuation date:
+
+```
+Active Tier = row where effective_from <= as_of_date <= effective_to (or effective_to is NULL)
+Effective Rate = Benchmark(as_of_date) + Active Tier Spread (+ ARRC / floor / cap when applicable)
+```
+
+If no schedule row exists for the symbol/date, fall back to `floating_rate_params`.
+
 ### Pro Rata Dividends (actual/360 day count)
 
 Some SOFR-linked floaters calculate dividends on a per-day basis using actual/360:
@@ -292,6 +321,30 @@ Per_Period_Amount = Indicated Annual Dividend / Frequency
 This "constant current rate" assumption is the **standard market convention** for yield
 calculations on floaters. Do NOT use the last declared or historically paid dividend, because
 it may be based on an outdated benchmark rate.
+
+### For Fixed-to-Float Securities (before first float reset date)
+
+Treat as fixed-rate until the floating leg starts. In practice, this is tracked using
+`securities.rate_type = "Fix-Float"` and the security's call/reset timing:
+
+```
+Before float start: Per_Period_Amount = fixed annual amount / Frequency
+After float start:  Per_Period_Amount = (Effective Rate × Par) / Frequency
+```
+
+### For Fix-Reset Securities
+
+```
+Before call_date: Per_Period_Amount = fixed annual amount / Frequency
+After call_date:  Per_Period_Amount = ((T5Y + fixed_rate) × Par) / Frequency
+```
+
+For horizons that cross `call_date` (e.g., maturity beyond call), projection is split:
+- fixed-period amounts before/on call boundary
+- reset-period amounts after the boundary
+
+For tiered special schedules, projection can have more than two segments:
+- each payment date uses the per-period amount derived from the tier active on that date.
 
 ### Generating Payment Dates
 

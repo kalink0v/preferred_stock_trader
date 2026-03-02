@@ -10,6 +10,7 @@ from models.news_article import NewsArticle
 from models.portfolio import Portfolio
 from models.portfolio_holding import PortfolioHolding
 from models.price import Price
+from models.rate_reset_schedule import RateResetSchedule
 from models.saved_screener import SavedScreener
 from models.security import Security
 from models.user import User
@@ -18,6 +19,7 @@ __all__ = [
     "Security",
     "FloatingRateParam",
     "Price",
+    "RateResetSchedule",
     "Dividend",
     "BenchmarkRate",
     "CreditRating",

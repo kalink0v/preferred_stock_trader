@@ -39,6 +39,7 @@ Key concepts you must understand:
 - **Yield to Worst (YTW)**: The minimum of all available yields — the most conservative estimate.
 - **XIRR**: Internal rate of return using exact dates (more accurate than simple yield formulas).
 - **Floating rate**: Some securities have coupons tied to a benchmark (SOFR, Treasury) plus a spread.
+- **Rate type (`rate_type`)**: Canonical classification imported from `Sentian/rate_type.csv` with values `Fix`, `Float`, `Fix-Float`, `Fix-Reset`, `Special`. Use this for classification/filtering when `fi_type` is inconsistent.
 
 If these are unfamiliar, read `docs/FORMULAS.md` thoroughly — it has worked examples with real data.
 

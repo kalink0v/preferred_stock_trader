@@ -37,6 +37,9 @@ CALC_COLUMNS = {
     "ytm_xirr",
     "dividends_until_maturity",
     "years_until_maturity",
+    "yt30",
+    "dividends_until_30",
+    "ytw",
 }
 
 router = APIRouter(prefix="/api", tags=["securities"])
@@ -160,6 +163,7 @@ class SecurityResponse(BaseModel):
     coupon: float | None
     annual_amount: float | None
     security_type: str | None
+    rate_type: str | None = None
     exchange: str | None
     sector: str | None
     is_cumulative: bool
@@ -183,6 +187,9 @@ class SecurityResponse(BaseModel):
     ytm_xirr: float | None = None  # Step 13.11
     dividends_until_maturity: float | None = None  # Step 13.10
     years_until_maturity: float | None = None  # Step 13.10
+    yt30: float | None = None  # Step 15.7
+    dividends_until_30: float | None = None  # Step 15.7
+    ytw: float | None = None  # Step 15.7
 
     model_config = {"from_attributes": True}
 
@@ -310,6 +317,9 @@ async def get_securities(
         d.ytm_xirr = _to_float(calc.ytm_xirr) if calc else None
         d.dividends_until_maturity = _to_float(calc.dividends_until_maturity) if calc else None
         d.years_until_maturity = _to_float(calc.years_until_maturity) if calc else None
+        d.yt30 = _to_float(calc.yt30) if calc else None
+        d.dividends_until_30 = _to_float(calc.dividends_until_30) if calc else None
+        d.ytw = _to_float(calc.ytw) if calc else None
         data.append(d)
 
     pages = (total + limit - 1) // limit if total > 0 else 1

@@ -415,3 +415,5 @@ STRIPE_WEBHOOK_SECRET=whsec_...
 - **API**: RESTful conventions. All endpoints prefixed with `/api/`. JSON responses. HTTP status codes for errors.
 - **Testing**: Unit tests for every calculation module. Test files live in `backend/tests/`.
 - **Git**: Commit after each completed step. Descriptive commit messages.
+- **Classification fields**: Prefer `securities.rate_type` (`Fix`, `Float`, `Fix-Float`, `Fix-Reset`, `Special`) for rate-behavior grouping; this field is imported from `Sentian/rate_type.csv`.
+- **Special reset schedules**: For tiered post-call spread symbols, use `rate_reset_schedule`; when no schedule rows exist, calculation falls back to `floating_rate_params`.

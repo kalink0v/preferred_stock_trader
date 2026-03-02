@@ -215,13 +215,15 @@ Most complex calculations.
 
 Variable coupon rates tied to benchmarks.
 
-- [ ] **14.1** Create `floating_rate.py` -- `clamp(benchmark + spread + ARRC, min, max)`
-- [ ] **14.2** Seed `benchmark_rates` with current SOFR rate
-- [ ] **14.3** Test effective rate for ABRpF (SOFR3M benchmark)
-- [ ] **14.4** Create Current Annual Amount for floaters: `Effective Rate * Par`
-- [ ] **14.5** Update CY to use CY FLOAT when applicable
-- [ ] **14.6** Handle pro rata dividend (actual/360 day count)
-- [ ] **14.7** Update future dividend projections for floaters
+Phase refinement in progress: `Fix-Float` and `Fix-Reset` are now routed by `rate_type` + `call_date` phase (fixed pre-call, variable/reset post-call), including mixed-horizon projection splits for maturity paths. Added support for optional `rate_reset_schedule` tiers (AQNB-style multi-era spreads) with fallback to `floating_rate_params`.
+
+- [x] **14.1** Create `floating_rate.py` -- `clamp(benchmark + spread + ARRC, min, max)`
+- [x] **14.2** Seed `benchmark_rates` with current SOFR rate
+- [x] **14.3** Test effective rate for ABRpF (SOFR3M benchmark)
+- [x] **14.4** Create Current Annual Amount for floaters: `Effective Rate * Par`
+- [x] **14.5** Update CY to use CY FLOAT when applicable
+- [x] **14.6** Handle pro rata dividend (actual/360 day count)
+- [x] **14.7** Update future dividend projections for floaters
 - [ ] **14.8** Verify CY FLOAT and YTC/YTM for floaters match CSV
 
 ---
@@ -230,14 +232,14 @@ Variable coupon rates tied to benchmarks.
 
 Complete the yield calculation engine.
 
-- [ ] **15.1** Create YT30 calculation
-- [ ] **15.2** Create Dividend Until 30 Days
-- [ ] **15.3** Create YTW: `min(YTC, YTM, YT30, CY)` ignoring nulls
-- [ ] **15.4** Run full batch calculation for all ~700 securities
-- [ ] **15.5** Compare values vs CSV for 20+ securities across all types
-- [ ] **15.6** Fix any discrepancies found
-- [ ] **15.7** Add YT30, DivUntil30, YTW columns to screener
-- [ ] **15.8** Create summary report: yield type coverage, nulls
+- [x] **15.1** Create YT30 calculation
+- [x] **15.2** Create Dividend Until 30 Days
+- [x] **15.3** Create YTW: `min(YTC, YTM, YT30, CY)` ignoring nulls
+- [x] **15.4** Run full batch calculation for all ~700 securities
+- [x] **15.5** Compare values vs CSV for 20+ securities across all types
+- [x] **15.6** Fix any discrepancies found
+- [x] **15.7** Add YT30, DivUntil30, YTW columns to screener
+- [x] **15.8** Create summary report: yield type coverage, nulls
 
 ---
 
@@ -301,7 +303,7 @@ Automated dividend information.
 All ~150 columns matching the CSV spec.
 
 - [ ] **20.1** Add Classification columns (Sector, SIC, GICS Industry)
-- [ ] **20.2** Add Fundamentals columns (Par, Coupon, Tax Deductible, Seniority, IPO, etc.)
+- [ ] **20.2** Add Fundamentals columns (Par, Coupon, Tax Deductible, Seniority, IPO, Rate Type, etc.)
 - [ ] **20.3** Add Float columns (Benchmark, Rate, Spread, Min/Max, ARRC, Pro Rata)
 - [ ] **20.4** Add Ratings columns (S&P, Moody's, Fitch with dates and outlook)
 - [ ] **20.5** Add Earnings columns (EPS, Estimated, Surprise, Next Report Date)
@@ -605,7 +607,7 @@ Go live on the internet.
 | M11: CY Calc | 0/9 | Not Started |
 | M12: Accum/Stripped | 0/8 | Not Started |
 | M13: YTC/YTM | 12/12 | Complete |
-| M14: Float Logic | 0/8 | Not Started |
+| M14: Float Logic | 7/8 | In Progress |
 | M15: YTW Suite | 0/8 | Not Started |
 | M16: FRED API | 0/6 | Not Started |
 | M17: Massive API | 0/8 | Not Started |
@@ -630,4 +632,4 @@ Go live on the internet.
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
 | M38: Deploy | 0/10 | Not Started |
-| **TOTAL** | **56/~305** | **~18% complete** |
+| **TOTAL** | **63/~305** | **~21% complete** |

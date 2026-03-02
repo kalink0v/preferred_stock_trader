@@ -36,6 +36,7 @@ class Security(Base):
     ipo_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     security_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
     fi_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    rate_type: Mapped[str | None] = mapped_column(String(20), nullable=True, index=True)
     issue_size: Mapped[int | None] = mapped_column(BIGINT, nullable=True)
     market_cap: Mapped[float | None] = mapped_column(Numeric(18, 2), nullable=True)
     exchange: Mapped[str | None] = mapped_column(String(10), nullable=True)

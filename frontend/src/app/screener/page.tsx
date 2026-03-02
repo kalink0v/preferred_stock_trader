@@ -20,6 +20,7 @@ const PRESETS = [
       "last",
       "change_pct",
       "cy",
+      "ytw",
       "sector",
       "security_type",
       "exchange",
@@ -45,6 +46,9 @@ const PRESETS = [
       "ytm_xirr",
       "dividends_until_maturity",
       "years_until_maturity",
+      "yt30",
+      "dividends_until_30",
+      "ytw",
       "accumulated_dividend",
       "last_stripped",
       "par_stripped_pct",
@@ -84,6 +88,7 @@ const PRESETS = [
       "annual_amount",
       "seniority",
       "security_type",
+      "rate_type",
       "exchange",
       "frequency",
       "is_cumulative",
@@ -146,6 +151,9 @@ const ALL_COLUMNS: { field: string; headerName: string }[] = [
   { field: "ytm_xirr", headerName: "YTM XIRR" },
   { field: "dividends_until_maturity", headerName: "Div Until Maturity" },
   { field: "years_until_maturity", headerName: "Years Until Maturity" },
+  { field: "yt30", headerName: "YT30" },
+  { field: "dividends_until_30", headerName: "Div Until 30 Days" },
+  { field: "ytw", headerName: "YTW" },
   { field: "accumulated_dividend", headerName: "Accumulated Dividend" },
   { field: "last_stripped", headerName: "Last Stripped" },
   { field: "par_stripped_pct", headerName: "Par Stripped %" },
@@ -155,6 +163,7 @@ const ALL_COLUMNS: { field: string; headerName: string }[] = [
   { field: "annual_amount", headerName: "Annual Amount" },
   { field: "sector", headerName: "Sector" },
   { field: "security_type", headerName: "Security Type" },
+  { field: "rate_type", headerName: "Rate Type" },
   { field: "exchange", headerName: "Exchange" },
   { field: "frequency", headerName: "Frequency" },
   { field: "is_cumulative", headerName: "Is Cumulative" },
@@ -171,6 +180,7 @@ type Security = {
   coupon: number | null;
   annual_amount: number | null;
   security_type: string | null;
+  rate_type: string | null;
   exchange: string | null;
   sector: string | null;
   is_cumulative: boolean;
@@ -190,6 +200,9 @@ type Security = {
   ytm_xirr: number | null; // Step 13.11
   dividends_until_maturity: number | null; // Step 13.10
   years_until_maturity: number | null; // Step 13.10
+  yt30: number | null; // Step 15.7
+  dividends_until_30: number | null; // Step 15.7
+  ytw: number | null; // Step 15.7
   accumulated_dividend: number | null;  // Step 12.7
   last_stripped: number | null;  // Step 12.7
   par_stripped_pct: number | null;  // Step 12.7
@@ -259,6 +272,15 @@ const COLUMN_DEFS = [
         colId: "cy",
         field: "cy" as const,
         headerName: "CY",
+        flex: 1,
+        minWidth: 80,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "ytw",
+        field: "ytw" as const,
+        headerName: "YTW",
         flex: 1,
         minWidth: 80,
         valueFormatter: (p: { value: number | null }) =>
@@ -404,6 +426,28 @@ const COLUMN_DEFS = [
         valueFormatter: (p: { value: number | null }) =>
           p.value != null ? p.value.toFixed(4) : "—",
       },
+      {
+        colId: "yt30",
+        field: "yt30" as const,
+        headerName: "YT30",
+        headerTooltip:
+          "Annualized 30-day yield: ((Par - Last + Dividends Until 30 Days) / (30 / 365.25)) / Last × 100.",
+        flex: 1,
+        minWidth: 90,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "dividends_until_30",
+        field: "dividends_until_30" as const,
+        headerName: "Div Until 30 Days",
+        headerTooltip:
+          "Total projected dividends over the next 30 days, including final full/pro-rated redemption-date dividend.",
+        flex: 1,
+        minWidth: 130,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(4) : "—",
+      },
     ],
   },
   {
@@ -449,6 +493,13 @@ const COLUMN_DEFS = [
         headerName: "Security Type",
         flex: 1,
         minWidth: 110,
+      },
+      {
+        colId: "rate_type",
+        field: "rate_type" as const,
+        headerName: "Rate Type",
+        flex: 1,
+        minWidth: 100,
       },
       {
         colId: "exchange",
