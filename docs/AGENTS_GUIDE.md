@@ -67,7 +67,7 @@ If these are unfamiliar, read `docs/FORMULAS.md` thoroughly — it has worked ex
 - **Calculations**: Pure functions in `backend/calculations/`. Each file handles one calculation type. No database access inside calculation functions — pass data in as arguments.
 - **Services**: External API integrations in `backend/services/`. One file per API provider.
 - **Jobs**: Background scheduled tasks in `backend/jobs/`. One file per job.
-- **File naming**: `snake_case` for everything (`current_yield.py`, `massive_service.py`).
+- **File naming**: `snake_case` for everything (`current_yield.py`, `fmp_service.py`).
 
 ### Database
 

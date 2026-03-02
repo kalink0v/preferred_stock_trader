@@ -311,12 +311,12 @@ Replace manual benchmark data with live data from the Federal Reserve.
 
 ---
 
-## Milestone 17: Massive API -- Live Price Data
+## Milestone 17: FMP API -- Live Price Data
 
-Replace static CSV prices with near-real-time data from Massive (formerly Polygon.io, api.massive.com).
+Replace static CSV prices with near-real-time data from Financial Modeling Prep (FMP, financialmodelingprep.com).
 
-- **Step 17.1**: Sign up for Massive, get API key (~$29-79/mo plan)
-- **Step 17.2**: Create `backend/services/massive_service.py` -- fetch last price for one symbol
+- **Step 17.1**: Sign up for FMP, get API key (~$149/mo Ultimate plan)
+- **Step 17.2**: Create `backend/services/fmp_service.py` -- fetch last price for one symbol
 - **Step 17.3**: Test: fetch price for ABRpD, print it
 - **Step 17.4**: Fetch prices for all ~700 symbols in batches (respect rate limits)
 - **Step 17.5**: Store fetched prices in the `prices` table
@@ -332,7 +332,7 @@ Replace static CSV prices with near-real-time data from Massive (formerly Polygo
 
 Calculate RSI, VWAP, 52W range from price history.
 
-- **Step 18.1**: Fetch 52-week price history from Massive API for all symbols (one-time backfill)
+- **Step 18.1**: Fetch 52-week price history from FMP API for all symbols (one-time backfill)
 - **Step 18.2**: Create RSI-14 calculation from price history
 - **Step 18.3**: Create VWAP-30 calculation
 - **Step 18.4**: Create 52W HL% calculation: `(Last - 52W Low) / (52W High - 52W Low)`
@@ -348,7 +348,7 @@ Calculate RSI, VWAP, 52W range from price history.
 
 Fetch and maintain dividend information automatically.
 
-- **Step 19.1**: Fetch dividend history from Massive API for all symbols
+- **Step 19.1**: Fetch dividend history from FMP API for all symbols
 - **Step 19.2**: Store in `dividends` table (ex_date, declared_date, payment_date, amount)
 - **Step 19.3**: Create scheduled job to check for new dividend declarations daily
 - **Step 19.4**: Update the screener: Ex-Dividend, Days to Ex-Dividend, Dividend columns from live data
@@ -379,12 +379,12 @@ Add all remaining columns to match the full CSV specification.
 
 ---
 
-## Milestone 21: ETF Holdings via Massive API
+## Milestone 21: ETF Holdings via FMP API
 
-Fetch daily ETF holdings/constituents from Massive's ETF Global add-on. NO website scraping.
+Fetch daily ETF holdings/constituents from FMP ETF Holdings endpoints. NO website scraping.
 
-- **Step 21.1**: Research Massive ETF Global API endpoints (constituents, holdings, historical snapshots)
-- **Step 21.2**: Add ETF holdings fetch methods to `backend/services/massive_service.py`
+- **Step 21.1**: Research FMP ETF Holdings API endpoints (constituents, holdings, historical snapshots)
+- **Step 21.2**: Add ETF holdings fetch methods to `backend/services/fmp_service.py`
 - **Step 21.3**: Test: fetch PFF holdings from the API, print symbol count and sample data
 - **Step 21.4**: Store daily PFF holdings in `etf_holdings` table (symbol, shares, weight, market value, date)
 - **Step 21.5**: Compute deltas vs previous day (shares change, weight change)
@@ -415,7 +415,7 @@ The dedicated page for exploring ETF composition.
 
 Build the Finviz-inspired landing page with benchmark charts, breadth indicators, top movers, upcoming events, economic calendar, and news.
 
-- **Step 23.1**: Create Row 1: PFF, SPY, TLT benchmark chart cards with sparklines (30-day price history from Massive API via `GET /api/stocks/{symbol}`)
+- **Step 23.1**: Create Row 1: PFF, SPY, TLT benchmark chart cards with sparklines (30-day price history from FMP API via `GET /api/stocks/{symbol}`)
 - **Step 23.2**: Create Row 2: Market breadth indicators -- 4 horizontal stacked bars (Advance/Decline, New Highs/Lows, Above/Below SMA20, Above/Below SMA200) via `GET /api/securities/breadth`
 - **Step 23.3**: Create Row 3: "Top Gainers" widget (top 10 by daily change%)
 - **Step 23.4**: Create Row 3: "Top Losers" widget (top 10)
@@ -433,8 +433,8 @@ Build the Finviz-inspired landing page with benchmark charts, breadth indicators
 
 ## Milestone 24: News Page
 
-- **Step 24.1**: Sign up for Finnhub free tier, get API key
-- **Step 24.2**: Create `backend/services/finnhub_service.py` -- fetch general financial news
+- **Step 24.1**: Use FMP news endpoints (already available with FMP plan)
+- **Step 24.2**: Create FMP news fetch methods in `backend/services/fmp_service.py` -- fetch general financial news
 - **Step 24.3**: Filter news for preferred stock and bond relevant articles (keyword matching)
 - **Step 24.4**: Store in `news_articles` table
 - **Step 24.5**: Create News page with list of articles (headline, source, date, link)
@@ -454,7 +454,7 @@ Build the Finviz-inspired landing page with benchmark charts, breadth indicators
 - **Step 25.4**: Add color signals: today/tomorrow = highlighted, past events = muted, upcoming = normal
 - **Step 25.5**: Click a date to see all ex-dividend events. Yellow highlight for events within 5 days.
 - **Step 25.6**: Create Earnings Calendar tab -- timeline of parent company earnings dates with EPS estimates
-- **Step 25.7**: Fetch earnings dates from Massive API
+- **Step 25.7**: Fetch earnings dates from FMP API
 
 **QA**: Dividend Calendar shows upcoming ex-dates in a weekly timeline. Earnings tab shows parent company dates. Navigate months. Color coding works.
 
@@ -465,7 +465,7 @@ Build the Finviz-inspired landing page with benchmark charts, breadth indicators
 D3.js treemap of parent companies (common stocks) grouped by GICS Industry.
 
 - **Step 26.1**: Install D3.js in the frontend
-- **Step 26.2**: Create `GET /api/maps/common-stocks` backend endpoint (aggregate preferred data per parent company, fetch common stock price/market cap from Massive API)
+- **Step 26.2**: Create `GET /api/maps/common-stocks` backend endpoint (aggregate preferred data per parent company, fetch common stock price/market cap from FMP API)
 - **Step 26.3**: Create treemap with test data (5 rectangles with labels)
 - **Step 26.4**: Feed real data: one tile per unique common stock, grouped by GICS Industry
 - **Step 26.5**: Color tiles by common stock daily change% (deep red -3% → gray 0% → deep green +3%)
@@ -534,7 +534,7 @@ Parent company page and user comments feature.
 - **Step 30.1**: Create `/stock/{symbol}` page with hero section (common stock symbol, name, price, change)
 - **Step 30.2**: Add Lightweight Charts price chart (same as security detail)
 - **Step 30.3**: Add Fundamentals grid (market cap, P/E, EPS, dividend yield, revenue, net income, shares outstanding, 52W range)
-- **Step 30.4**: Create `GET /api/stocks/{symbol}` backend endpoint (proxy Massive API for common stock data)
+- **Step 30.4**: Create `GET /api/stocks/{symbol}` backend endpoint (proxy FMP API for common stock data)
 - **Step 30.5**: Add Preferred Issues table (list all preferreds sharing this common stock)
 - **Step 30.6**: Add `common_stock` query param to `GET /api/securities` for filtering by parent company
 - **Step 30.7**: Create `comments` and `comment_votes` database tables
@@ -686,11 +686,11 @@ Parent company page and user comments feature.
 | M14: Float Logic      | 8              | Floating rate support                |
 | M15: YTW Suite        | 8              | Complete yield engine                |
 | M16: FRED API         | 6              | Live benchmark rates                 |
-| M17: Massive API      | 8              | Live stock prices                    |
+| M17: FMP API          | 8              | Live stock prices                    |
 | M18: Technicals       | 7              | RSI, VWAP, etc.                      |
 | M19: Dividends        | 6              | Live dividend data                   |
 | M20: All Columns      | 11             | Full 150+ column screener            |
-| M21: ETF Holdings API | 8              | Automated ETF data via Massive       |
+| M21: ETF Holdings API | 8              | Automated ETF data via FMP           |
 | M22: ETF Page         | 6              | ETF Holdings page                    |
 | M23: Homepage         | 11             | Dashboard with widgets               |
 | M24: News             | 8              | News page + ticker                   |

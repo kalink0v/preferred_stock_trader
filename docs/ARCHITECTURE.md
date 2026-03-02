@@ -89,10 +89,10 @@ proper indexing, JSONB for flexible fields (ETF delta arrays), full-text search 
 
 | API | Cost | Data Provided |
 |-----|------|---------------|
-| **Massive (formerly Polygon.io)** | ~$29-79/mo | **Primary unified data provider.** Base URL: `api.massive.com`. Stock prices (live/delayed/real-time), quotes, aggregates, dividends, stock details, earnings, historical data. **Common stock prices and fundamentals** for the Common Stock page and homepage benchmark charts (PFF, SPY, TLT). **ETF holdings/constituents via ETF Global add-on** (covers PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD -- includes shares held, weight %, market value, effective date, historical snapshots). |
+| **Financial Modeling Prep (FMP)** | ~$149/mo (Ultimate) | **Primary unified data provider.** Base URL: `financialmodelingprep.com`. Real-time stock quotes (batch), historical prices (EOD + intraday), dividends (history + calendar), earnings (reports + calendar), ETF holdings/constituents, company profiles and fundamentals (P/E, EPS, revenue), technical indicators (RSI, SMA, EMA), SEC filings, financial news, economic calendar, treasury rates. |
 | **FRED API** | Free | Benchmark rates: SOFR, Treasury yields (5Y, 10Y, 30Y). Authoritative source for interest rates. |
 | **SEC EDGAR** | Free (10 req/sec) | Company filings, prospectus data |
-| **Finnhub** | Free tier | Financial news |
+| ~~Finnhub~~ | ~~Free tier~~ | ~~Financial news~~ -- **Replaced by FMP news endpoints** |
 | **Stripe** | Transaction fees | Subscription payments |
 
 ### Infrastructure
@@ -191,7 +191,7 @@ Preferred_Stock_Trader_WEBAPP/
 │   │   ├── auth.py               # POST /api/auth/login, /api/auth/register
 │   │   ├── admin.py              # Admin-only routes
 │   │   ├── comments.py           # GET/POST /api/securities/{symbol}/comments, votes
-│   │   ├── stocks.py             # GET /api/stocks/{symbol} (common stock data via Massive)
+│   │   ├── stocks.py             # GET /api/stocks/{symbol} (common stock data via FMP)
 │   │   ├── maps.py               # GET /api/maps/common-stocks
 │   │   └── screeners.py          # CRUD /api/screeners (saved screener configs)
 │   │
@@ -208,17 +208,16 @@ Preferred_Stock_Trader_WEBAPP/
 │   │   └── technical_indicators.py # RSI, VWAP, 52W HL%, Spread
 │   │
 │   ├── services/                 # External API integrations
-│   │   ├── massive_service.py    # Massive (formerly Polygon.io): prices, dividends, details, ETF holdings
+│   │   ├── fmp_service.py        # FMP: prices, dividends, earnings, ETF holdings, fundamentals, news, SEC filings
 │   │   ├── fred_service.py       # FRED: SOFR, Treasury rates
-│   │   ├── edgar_service.py      # SEC EDGAR: filings
-│   │   └── finnhub_service.py    # Finnhub: news
+│   │   └── edgar_service.py      # SEC EDGAR: filings (fallback if FMP coverage insufficient)
 │   │
 │   ├── jobs/                     # Scheduled background jobs
 │   │   ├── scheduler.py          # APScheduler configuration
 │   │   ├── fetch_prices.py       # Every 1-5 min during market hours
 │   │   ├── fetch_benchmarks.py   # Daily at 7 AM ET
 │   │   ├── fetch_dividends.py    # Daily at 7:30 AM ET
-│   │   ├── fetch_etf_holdings.py # Daily at 6 AM ET (via Massive ETF Global API)
+│   │   ├── fetch_etf_holdings.py # Daily at 6 AM ET (via FMP ETF Holdings API)
 │   │   ├── fetch_news.py         # Every 6 hours
 │   │   └── recalculate_yields.py # Triggered after price/rate updates
 │   │
@@ -284,10 +283,9 @@ graph TB
   end
 
   subgraph externalAPIs [External APIs]
-    Massive["Massive API<br/>(prices, dividends,<br/>ETF holdings)"]
+    FMP["FMP API<br/>(prices, dividends,<br/>earnings, ETF holdings,<br/>fundamentals, news)"]
     FRED["FRED API"]
     EDGAR["SEC EDGAR"]
-    Finnhub["Finnhub"]
   end
 
   NextJS -->|"HTTP REST calls<br/>GET /api/securities<br/>POST /api/auth/login"| FastAPI
@@ -296,10 +294,9 @@ graph TB
   FastAPI --> CalcEngine
   CalcEngine -->|"Read prices, dividends<br/>Write calculated_metrics"| Postgres
 
-  Scheduler -->|"Every 5 min: prices<br/>Daily: dividends, ETF holdings"| Massive
+  Scheduler -->|"Every 5 min: prices<br/>Daily: dividends, ETF holdings<br/>Every 6 hours: news"| FMP
   Scheduler -->|"Daily"| FRED
   Scheduler -->|"Weekly"| EDGAR
-  Scheduler -->|"Every 6 hours"| Finnhub
   Scheduler -->|"Store fetched data"| Postgres
   Scheduler -->|"Trigger after data update"| CalcEngine
 ```
@@ -319,7 +316,7 @@ graph TB
 ### Calculation Flow (Example: Prices update)
 
 1. APScheduler triggers `fetch_prices` job every 5 minutes during market hours
-2. Job calls Massive API, gets latest prices for all ~700 symbols
+2. Job calls FMP API, gets latest prices for all ~700 symbols
 3. Job writes updated prices to `prices` table in PostgreSQL
 4. Job triggers `recalculate_yields` for any symbols whose price changed
 5. Calculation engine reads security data + new prices + dividend data + benchmark rates
@@ -386,9 +383,8 @@ STRIPE_PUBLISHABLE_KEY=pk_test_...
 ```
 DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/pst_db
 REDIS_URL=redis://localhost:6379/0
-MASSIVE_API_KEY=<your-key>
+FMP_API_KEY=<your-key>
 FRED_API_KEY=<your-key>
-FINNHUB_API_KEY=<your-key>
 JWT_SECRET=<same-as-NEXTAUTH_SECRET>
 STRIPE_SECRET_KEY=sk_test_...
 STRIPE_WEBHOOK_SECRET=whsec_...

@@ -256,13 +256,13 @@ Live rates from the Federal Reserve.
 
 ---
 
-## Milestone 17: Massive API -- Live Price Data (8 steps)
+## Milestone 17: FMP API -- Live Price Data (8 steps)
 
-Near-real-time prices from Massive (formerly Polygon.io).
+Near-real-time prices from Financial Modeling Prep (FMP).
 
-- [ ] **17.1** Sign up for Massive, get API key
-- [ ] **17.2** Create `backend/services/massive_service.py` -- fetch price for one symbol
-- [ ] **17.3** Test: fetch ABRpD price, print it
+- [x] **17.1** Sign up for FMP, get API key
+- [x] **17.2** Create `backend/services/fmp_service.py` -- fetch price for one symbol
+- [x] **17.3** Test: fetch ABR-PD price, print it
 - [ ] **17.4** Fetch prices for all ~700 symbols in batches
 - [ ] **17.5** Store fetched prices in `prices` table
 - [ ] **17.6** After price update, trigger yield recalculations
@@ -275,11 +275,12 @@ Near-real-time prices from Massive (formerly Polygon.io).
 
 RSI, VWAP, 52W range from price history.
 
-- [ ] **18.1** Fetch 52-week price history from Massive API (one-time backfill)
+- [ ] **18.1** Fetch 52-week price history from FMP API (one-time backfill)
 - [ ] **18.2** Create RSI-14 calculation
 - [ ] **18.3** Create VWAP-30 calculation
 - [ ] **18.4** Create 52W HL%: `(Last - Low) / (High - Low)`
 - [ ] **18.5** Spread = Ask - Bid
+  - Note: FMP provides RSI natively via `/stable/technical-indicators/rsi`; this step can use FMP RSI directly or compute RSI from historical prices.
 - [ ] **18.6** Add all four columns to screener
 - [ ] **18.7** Verify against CSV values
 
@@ -289,7 +290,7 @@ RSI, VWAP, 52W range from price history.
 
 Automated dividend information.
 
-- [ ] **19.1** Fetch dividend history from Massive API
+- [ ] **19.1** Fetch dividend history from FMP API
 - [ ] **19.2** Store in `dividends` table
 - [ ] **19.3** Scheduled job: check for new declarations daily
 - [ ] **19.4** Update screener: Ex-Dividend, Days to Ex-Dividend, Dividend columns
@@ -316,12 +317,12 @@ All ~150 columns matching the CSV spec.
 
 ---
 
-## Milestone 21: ETF Holdings via Massive API (8 steps)
+## Milestone 21: ETF Holdings via FMP API (8 steps)
 
-Daily ETF holdings from Massive ETF Global add-on.
+ETF holdings from FMP ETF & Fund Holdings endpoints.
 
-- [ ] **21.1** Research Massive ETF Global API endpoints
-- [ ] **21.2** Add ETF holdings fetch methods to `massive_service.py`
+- [ ] **21.1** Research FMP ETF Holdings API endpoints
+- [ ] **21.2** Add ETF holdings fetch methods to `fmp_service.py`
 - [ ] **21.3** Test: fetch PFF holdings, print symbol count
 - [ ] **21.4** Store daily PFF holdings in `etf_holdings`
 - [ ] **21.5** Compute deltas vs previous day
@@ -366,8 +367,8 @@ Dashboard with benchmark charts, breadth indicators, top movers, upcoming events
 
 Aggregated financial news.
 
-- [ ] **24.1** Sign up for Finnhub free tier, get API key
-- [ ] **24.2** Create `backend/services/finnhub_service.py`
+- [ ] **24.1** ~~Sign up for Finnhub free tier~~ Use FMP news endpoints (already available)
+- [ ] **24.2** Create news fetch methods in `fmp_service.py` (no separate finnhub_service.py needed)
 - [ ] **24.3** Filter news for preferred stock relevance
 - [ ] **24.4** Store in `news_articles` table
 - [ ] **24.5** Create News page (headline, source, date, link)
@@ -387,7 +388,7 @@ Dividend + earnings calendar as weekly timeline.
 - [ ] **25.4** Add color signals: today/tomorrow highlighted, past muted, upcoming normal
 - [ ] **25.5** Yellow highlight for events within 5 days
 - [ ] **25.6** Earnings Calendar tab -- timeline of parent company earnings with EPS estimates
-- [ ] **25.7** Fetch earnings dates from Massive API
+- [ ] **25.7** Fetch earnings dates from FMP API
 
 ---
 
@@ -461,7 +462,7 @@ Parent company page and user comments feature.
 - [ ] **30.1** Create `/stock/{symbol}` page with hero section (common stock symbol, name, price, change)
 - [ ] **30.2** Add Lightweight Charts price chart (same as security detail)
 - [ ] **30.3** Add Fundamentals grid (market cap, P/E, EPS, dividend yield, revenue, net income, shares outstanding, 52W range)
-- [ ] **30.4** Create `GET /api/stocks/{symbol}` backend endpoint (proxy Massive API for common stock data)
+- [ ] **30.4** Create `GET /api/stocks/{symbol}` backend endpoint (proxy FMP API for common stock data)
 - [ ] **30.5** Add Preferred Issues table (list all preferreds sharing this common stock)
 - [ ] **30.6** Add `common_stock` query param to `GET /api/securities` for filtering by parent company
 - [ ] **30.7** Create `comments` and `comment_votes` database tables
@@ -610,7 +611,7 @@ Go live on the internet.
 | M14: Float Logic | 7/8 | In Progress |
 | M15: YTW Suite | 0/8 | Not Started |
 | M16: FRED API | 0/6 | Not Started |
-| M17: Massive API | 0/8 | Not Started |
+| M17: FMP API | 3/8 | In Progress |
 | M18: Technicals | 0/7 | Not Started |
 | M19: Dividends | 0/6 | Not Started |
 | M20: All Columns | 0/11 | Not Started |

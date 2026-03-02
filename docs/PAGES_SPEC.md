@@ -215,9 +215,9 @@ separate document when Milestone 34 (Stripe Subscriptions) is reached.
 
 | Section | API Endpoint |
 |---------|-------------|
-| PFF Chart | Massive API: `GET /api/stocks/PFF` (price + sparkline data) |
-| SPY Chart | Massive API: `GET /api/stocks/SPY` (price + sparkline data) |
-| TLT Chart | Massive API: `GET /api/stocks/TLT` (price + sparkline data) |
+| PFF Chart | FMP API: `GET /api/stocks/PFF` (price + sparkline data) |
+| SPY Chart | FMP API: `GET /api/stocks/SPY` (price + sparkline data) |
+| TLT Chart | FMP API: `GET /api/stocks/TLT` (price + sparkline data) |
 | Market Breadth | `GET /api/securities/breadth` (new endpoint) |
 | Top Gainers | `GET /api/securities/top?category=gainers&limit=10` |
 | Top Losers | `GET /api/securities/top?category=losers&limit=10` |
@@ -248,7 +248,7 @@ Each card displays:
 The sparkline is not interactive (no tooltips, no click behavior). It provides an at-a-glance
 trend visualization.
 
-Data for these cards comes from Massive API via `GET /api/stocks/{symbol}`, which returns
+Data for these cards comes from FMP API via `GET /api/stocks/{symbol}`, which returns
 current price, change, and recent price history for any stock/ETF ticker.
 
 ### Row 2: Market Breadth Indicators
@@ -363,7 +363,7 @@ Events happening today are highlighted with a subtle accent background.
 
 **New backend requirements**:
 - New endpoint `GET /api/economic-calendar` that fetches upcoming macro events. Data can be
-  sourced from Finnhub's economic calendar endpoint, a free calendar API, or stored manually.
+  sourced from FMP's economic calendar endpoint, a free calendar API, or stored manually.
   Returns an array of event objects sorted by date.
 
 #### Benchmark Rates (Right Card, narrower)
@@ -688,7 +688,7 @@ detail view that aggregates data from multiple API endpoints into one comprehens
 |---------|-------------|
 | Hero + Key Stats + Yield + Float + Ratings + Earnings + ETF | `GET /api/securities/{symbol}` |
 | Dividend history | `GET /api/dividends/{symbol}?limit=12` |
-| Price chart | Massive API historical price data (proxied through backend) |
+| Price chart | FMP API historical price data (proxied through backend) |
 | Related securities | `GET /api/securities?search={common_stock_symbol}` (filter by common stock) |
 | Comments | `GET /api/securities/{symbol}/comments` (new endpoint) |
 
@@ -715,7 +715,7 @@ TradingView Lightweight Charts component.
 | Theme | Matches app dark/light theme |
 | Height | ~350px |
 
-Switching time range fetches new data from the backend (which proxies to Massive API).
+Switching time range fetches new data from the backend (which proxies to FMP API).
 
 ### Key Stats Grid
 
@@ -877,7 +877,7 @@ Threaded comment system at the bottom of the page.
 
 | Section | API Endpoint |
 |---------|-------------|
-| Hero + Chart + Fundamentals | `GET /api/stocks/{symbol}` (new endpoint, proxies Massive API) |
+| Hero + Chart + Fundamentals | `GET /api/stocks/{symbol}` (new endpoint, proxies FMP API) |
 | Preferred Issues table | `GET /api/securities?common_stock={symbol}` (new query param) |
 
 ### Hero Section
@@ -896,14 +896,14 @@ Key financial metrics displayed in a clean grid layout:
 
 | Metric | Source |
 |--------|--------|
-| Market Cap | Massive API |
-| P/E Ratio | Massive API |
-| EPS (TTM) | Massive API |
-| Dividend Yield | Massive API |
-| Revenue (TTM) | Massive API |
-| Net Income | Massive API |
-| Shares Outstanding | Massive API |
-| 52-Week Range | Massive API |
+| Market Cap | FMP API |
+| P/E Ratio | FMP API |
+| EPS (TTM) | FMP API |
+| Dividend Yield | FMP API |
+| Revenue (TTM) | FMP API |
+| Net Income | FMP API |
+| Shares Outstanding | FMP API |
+| 52-Week Range | FMP API |
 
 If any metric is unavailable, display `—` instead.
 
@@ -914,7 +914,7 @@ Lists all preferred stocks and baby bonds from the `securities` table that share
 Clicking a symbol navigates to `/security/{symbol}`.
 
 **New backend requirements**:
-- New endpoint `GET /api/stocks/{symbol}` that fetches common stock data from Massive API
+- New endpoint `GET /api/stocks/{symbol}` that fetches common stock data from FMP API
   (price, fundamentals) and returns it in a normalized JSON response.
 - New query parameter on `GET /api/securities`: `common_stock={symbol}` to filter by parent
   company common stock ticker.
@@ -1208,8 +1208,8 @@ stock data per parent company. For each common stock, the API returns:
 - `common_stock_symbol` (e.g., "ABR")
 - `company_name` (e.g., "Arbor Realty Trust, Inc.")
 - `gics_industry` (e.g., "REIT - Mortgage")
-- `common_stock_price` and `common_stock_change_pct` (from Massive API)
-- `market_cap` (common stock market cap from Massive API)
+- `common_stock_price` and `common_stock_change_pct` (from FMP API)
+- `market_cap` (common stock market cap from FMP API)
 - `preferred_count` (number of preferred issues for this company)
 - `avg_preferred_cy` (average CY across all its preferred issues)
 - `avg_preferred_ytw` (average YTW across all its preferred issues)
@@ -1240,7 +1240,7 @@ Companies with null values for the selected color metric are rendered in neutral
 
 | Mode | Tile Area Proportional To |
 |------|--------------------------|
-| **Market Cap** (default) | Common stock `market_cap` (from Massive API) |
+| **Market Cap** (default) | Common stock `market_cap` (from FMP API) |
 | **Preferred Issue Count** | Number of preferred stock / baby bond issues for this company |
 
 Companies with null/zero size values get a minimum tile size so they remain visible.
@@ -1278,7 +1278,7 @@ A floating tooltip appears near the cursor showing:
 - New endpoint `GET /api/maps/common-stocks` that:
   1. Groups all securities by `common_stock_symbol`
   2. For each unique common stock, aggregates preferred data (count, avg CY, avg YTW)
-  3. Fetches common stock price and market cap from Massive API (can be cached)
+  3. Fetches common stock price and market cap from FMP API (can be cached)
   4. Returns the array sorted by GICS industry for treemap grouping
 
 ---
@@ -1774,7 +1774,7 @@ should be incorporated into the relevant milestones when they are reached.
 | `POST /api/securities/{symbol}/comments` | POST | Create a comment or reply | New |
 | `POST /api/comments/{comment_id}/vote` | POST | Upvote or downvote a comment | New |
 | `DELETE /api/comments/{comment_id}` | DELETE | Delete own comment or admin delete | New |
-| `GET /api/stocks/{symbol}` | GET | Common stock data from Massive API (price, fundamentals, sparkline) | New |
+| `GET /api/stocks/{symbol}` | GET | Common stock data from FMP API (price, fundamentals, sparkline) | New |
 | `GET /api/securities/breadth` | GET | Market breadth indicators (advance/decline, highs/lows, SMA20/200) | New (Home page) |
 | `GET /api/economic-calendar` | GET | Upcoming macroeconomic events (FOMC, CPI, etc.) | New (Home page) |
 | `GET /api/maps/common-stocks` | GET | Aggregated common stock data for the treemap (per parent company) | New (Maps page) |

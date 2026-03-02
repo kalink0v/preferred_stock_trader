@@ -109,7 +109,7 @@ backend/routers/
   edgar.py          # Step 33.x
   admin.py          # Step 34.x
   comments.py       # GET/POST /api/securities/{symbol}/comments, votes, delete
-  stocks.py         # GET /api/stocks/{symbol} (common stock data via Massive)
+  stocks.py         # GET /api/stocks/{symbol} (common stock data via FMP)
   maps.py           # GET /api/maps/common-stocks
 ```
 
@@ -1404,7 +1404,7 @@ Delete a comment. Only the comment owner or an admin can delete.
 
 ### `GET /api/stocks/{symbol}`
 
-Fetch common stock data (price, fundamentals, sparkline) from Massive API. Used by the Common Stock page and the homepage benchmark charts (PFF, SPY, TLT).
+Fetch common stock data (price, fundamentals, sparkline) from FMP API. Used by the Common Stock page and the homepage benchmark charts (PFF, SPY, TLT).
 
 - **Auth**: Public
 - **Cache**: Redis, 300s TTL
@@ -1541,11 +1541,11 @@ Documented here for completeness so agents know which code file handles each dat
 
 | Job | File | Schedule | What it Does |
 |-----|------|----------|--------------|
-| Fetch Prices | `backend/jobs/fetch_prices.py` | Every 1–5 min (market hours) | Calls Massive API, updates `prices` table, triggers yield recalc for changed symbols |
+| Fetch Prices | `backend/jobs/fetch_prices.py` | Every 1–5 min (market hours) | Calls FMP API, updates `prices` table, triggers yield recalc for changed symbols |
 | Fetch Benchmarks | `backend/jobs/fetch_benchmarks.py` | Daily at 7:00 AM ET | Calls FRED API, updates `benchmark_rates` table, triggers yield recalc for all floaters |
-| Fetch Dividends | `backend/jobs/fetch_dividends.py` | Daily at 7:30 AM ET | Calls Massive API, updates `dividends` table, recalculates accumulated dividends |
-| Fetch ETF Holdings | `backend/jobs/fetch_etf_holdings.py` | Daily at 6:00 AM ET | Calls Massive ETF Global API for all 14 ETFs, inserts new snapshot rows into `etf_holdings` |
-| Fetch News | `backend/jobs/fetch_news.py` | Every 6 hours | Calls Finnhub, filters relevant articles, stores in `news_articles` |
+| Fetch Dividends | `backend/jobs/fetch_dividends.py` | Daily at 7:30 AM ET | Calls FMP API, updates `dividends` table, recalculates accumulated dividends |
+| Fetch ETF Holdings | `backend/jobs/fetch_etf_holdings.py` | Daily at 6:00 AM ET | Calls FMP ETF Holdings API for all 14 ETFs, inserts new snapshot rows into `etf_holdings` |
+| Fetch News | `backend/jobs/fetch_news.py` | Every 6 hours | Calls FMP News API, filters relevant articles, stores in `news_articles` |
 | Recalculate Yields | `backend/jobs/recalculate_yields.py` | Triggered (not scheduled) | Reads updated prices/rates, computes all yield fields, writes to `calculated_metrics` |
 
 ---

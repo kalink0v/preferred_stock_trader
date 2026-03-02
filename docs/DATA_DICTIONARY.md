@@ -212,7 +212,7 @@ Most often populated for symbols where `securities.rate_type IN ('Float', 'Fix-F
 
 ## 3. prices
 
-Latest market data for each security. Updated by the Massive API price-fetch job. One row per
+Latest market data for each security. Updated by the FMP API price-fetch job. One row per
 security (most recent snapshot). Historical prices are not retained in this table.
 
 **Primary key**: `id`
@@ -233,7 +233,7 @@ security (most recent snapshot). Historical prices are not retained in this tabl
 | `ask` | DECIMAL(10,4) | YES | — | Current best ask price. |
 | `high_52w` | DECIMAL(10,4) | YES | — | Highest traded price in the past 52 weeks. |
 | `low_52w` | DECIMAL(10,4) | YES | — | Lowest traded price in the past 52 weeks. |
-| `fetched_at` | TIMESTAMPTZ | NO | — | Timestamp when this price data was retrieved from Massive API. |
+| `fetched_at` | TIMESTAMPTZ | NO | — | Timestamp when this price data was retrieved from FMP API. |
 
 ---
 
@@ -256,7 +256,7 @@ Multiple rows per security (historical + future declared events).
 | `amount` | DECIMAL(10,6) | YES | Dividend | Per-share dividend amount in dollars for this period. For quarterly: `annual_amount / 4`. |
 | `frequency` | INTEGER | YES | Frequency | Dividend frequency at the time of declaration (usually matches `securities.frequency` but can differ during rate changes). |
 | `is_suspended` | BOOLEAN | NO | — | `true` if this event records a dividend suspension (amount = 0). |
-| `source` | VARCHAR(20) | YES | — | Data source: `"massive"`, `"manual"`, or `"csv_import"`. |
+| `source` | VARCHAR(20) | YES | — | Data source: `"fmp"`, `"manual"`, or `"csv_import"`. |
 | `created_at` | TIMESTAMPTZ | NO | — | Row creation timestamp. |
 
 **Helper columns derived in queries (not stored)**:
@@ -375,7 +375,7 @@ Used for ETF Holdings page, ETF columns in screener, and 10-day delta calculatio
 | `weight_pct` | DECIMAL(8,4) | YES | PFF %, PGX %, … | This security's weight as a percentage of the ETF's total AUM. |
 | `market_value` | DECIMAL(18,2) | YES | PFF MV, PGX MV, … | Market value (USD) of this position: `shares × last_price`. |
 | `delta_10d` | DECIMAL(14,2) | YES | PFF Delta, PGX Delta, … | Change in `shares` vs. 10 trading days ago. Positive = ETF bought shares, Negative = ETF sold shares. The CSV stores this as objects `[object Object]` — this data must be re-derived from two snapshots. |
-| `source` | VARCHAR(20) | YES | — | Data source: `"massive"` or `"csv_import"`. |
+| `source` | VARCHAR(20) | YES | — | Data source: `"fmp"` or `"csv_import"`. |
 
 **ETF Reference List**:
 
@@ -537,7 +537,7 @@ Individual positions within a portfolio.
 
 ## 12. news_articles
 
-Financial news articles fetched from Finnhub. Filtered for relevance to preferred stocks.
+Financial news articles fetched from FMP. Filtered for relevance to preferred stocks.
 
 **Primary key**: `id`
 **Unique constraint**: `source_url` (deduplicate identical articles)
@@ -553,7 +553,7 @@ Financial news articles fetched from Finnhub. Filtered for relevance to preferre
 | `published_at` | TIMESTAMPTZ | NO | Article publication timestamp |
 | `tagged_symbols` | VARCHAR[] | YES | Array of security symbols mentioned in the article (e.g., `{ABRpD, ABRpE}`). Populated by keyword scanning. |
 | `category` | VARCHAR(50) | YES | Article category (e.g., `"dividend"`, `"earnings"`, `"credit rating"`, `"general"`) |
-| `fetched_at` | TIMESTAMPTZ | NO | When the article was retrieved from Finnhub |
+| `fetched_at` | TIMESTAMPTZ | NO | When the article was retrieved from FMP |
 
 ---
 

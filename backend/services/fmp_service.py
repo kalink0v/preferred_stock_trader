@@ -1,0 +1,774 @@
+"""
+Financial Modeling Prep (FMP) API service client.
+
+Phase 2.1: Implement an FMP-first market data service.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from typing import Any
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+
+class FMPServiceError(RuntimeError):
+    """Raised when FMP API retrieval or parsing fails."""
+
+
+@dataclass(frozen=True)
+class FMPPriceQuote:
+    symbol: str
+    fmp_symbol: str
+    price: float
+    change: float | None
+    change_pct: float | None
+    volume: int | None
+    day_high: float | None
+    day_low: float | None
+    year_high: float | None
+    year_low: float | None
+    market_cap: float | None
+    prev_close: float | None
+    open: float | None
+    avg50: float | None
+    avg200: float | None
+    timestamp: datetime
+    source: str = "fmp"
+
+
+@dataclass(frozen=True)
+class FMPBatchPriceFetchResult:
+    quotes: list[FMPPriceQuote]
+    errors: list[str]
+    fetched_at: datetime
+
+
+@dataclass(frozen=True)
+class FMPHistoricalPrice:
+    date: date
+    open: float | None
+    high: float | None
+    low: float | None
+    close: float | None
+    volume: int | None
+    vwap: float | None
+
+
+@dataclass(frozen=True)
+class FMPDividend:
+    symbol: str
+    amount: float | None
+    adj_dividend: float | None
+    ex_date: date | None
+    payment_date: date | None
+    declaration_date: date | None
+    record_date: date | None
+    frequency: str | None
+
+
+@dataclass(frozen=True)
+class FMPEarning:
+    symbol: str
+    date: date | None
+    eps: float | None
+    eps_estimated: float | None
+    revenue: float | None
+    revenue_estimated: float | None
+
+
+@dataclass(frozen=True)
+class FMPETFHolding:
+    symbol: str
+    name: str | None
+    shares: float | None
+    weight_pct: float | None
+    market_value: float | None
+
+
+@dataclass(frozen=True)
+class FMPCompanyProfile:
+    symbol: str
+    name: str | None
+    market_cap: float | None
+    pe: float | None
+    eps: float | None
+    dividend_yield: float | None
+    shares_outstanding: float | None
+    sector: str | None
+    industry: str | None
+    description: str | None
+    beta: float | None
+    range_52w: str | None
+
+
+@dataclass(frozen=True)
+class FMPIncomeStatement:
+    revenue: float | None
+    net_income: float | None
+    period: str | None
+    date: date | None
+
+
+@dataclass(frozen=True)
+class FMPNewsArticle:
+    title: str
+    text: str | None
+    url: str | None
+    source: str | None
+    published_at: datetime | None
+    symbols: list[str]
+
+
+@dataclass(frozen=True)
+class FMPSECFiling:
+    symbol: str
+    cik: str | None
+    form_type: str | None
+    filing_date: date | None
+    accepted_date: datetime | None
+    url: str | None
+
+
+@dataclass(frozen=True)
+class FMPAftermarketQuote:
+    symbol: str
+    bid: float | None
+    ask: float | None
+    bid_size: int | None
+    ask_size: int | None
+    volume: int | None
+    timestamp: datetime | None
+
+
+@dataclass(frozen=True)
+class FMPEconomicEvent:
+    event: str
+    date: datetime | None
+    country: str | None
+    actual: float | None
+    previous: float | None
+    estimate: float | None
+
+
+@dataclass(frozen=True)
+class FMPTreasuryRates:
+    date: date | None
+    month_1: float | None
+    month_3: float | None
+    year_1: float | None
+    year_5: float | None
+    year_10: float | None
+    year_30: float | None
+
+
+class FMPService:
+    """Client for Financial Modeling Prep stable endpoints."""
+
+    PREFERRED_SYMBOL_RE = re.compile(r"^([A-Za-z]+)p([A-Za-z0-9]+)$")
+
+    def __init__(
+        self,
+        api_key: str | None = None,
+        timeout_seconds: float = 15.0,
+        base_url: str = "https://financialmodelingprep.com",
+    ) -> None:
+        resolved_api_key = (api_key or os.getenv("FMP_API_KEY", "")).strip()
+        if not resolved_api_key:
+            raise FMPServiceError("FMP API key is missing. Set FMP_API_KEY in your environment.")
+
+        self.api_key = resolved_api_key
+        self.timeout_seconds = timeout_seconds
+        self.base_url = base_url.rstrip("/")
+
+    def fetch_latest_price(self, symbol: str) -> FMPPriceQuote:
+        normalized_symbol = symbol.strip()
+        if not normalized_symbol:
+            raise FMPServiceError("Symbol is required.")
+
+        errors: list[str] = []
+        for candidate in self._candidate_symbols(normalized_symbol):
+            payload = self._request_json("/stable/quote", {"symbol": candidate})
+            rows = self._as_list(payload)
+            if not rows:
+                errors.append(f"{candidate}: empty response")
+                continue
+
+            quote = self._parse_price_quote_row(
+                row=rows[0],
+                original_symbol=normalized_symbol,
+                fallback_fmp_symbol=candidate,
+            )
+            if quote is not None:
+                return quote
+            errors.append(f"{candidate}: missing numeric price")
+
+        raise FMPServiceError(
+            f"Could not fetch a numeric quote for {normalized_symbol}. "
+            f"Tried candidates: {', '.join(self._candidate_symbols(normalized_symbol))}. "
+            f"Errors: {'; '.join(errors)}"
+        )
+
+    def fetch_latest_prices_batch(self, symbols: list[str]) -> FMPBatchPriceFetchResult:
+        normalized_symbols = self._normalize_symbols(symbols)
+        if not normalized_symbols:
+            return FMPBatchPriceFetchResult(
+                quotes=[],
+                errors=[],
+                fetched_at=datetime.now(tz=timezone.utc),
+            )
+
+        primary_map = {s: self._primary_fmp_symbol(s) for s in normalized_symbols}
+        reverse_map = {fmp_symbol.upper(): internal for internal, fmp_symbol in primary_map.items()}
+
+        payload = self._request_json(
+            "/stable/batch-quote",
+            {"symbols": ",".join(primary_map.values())},
+        )
+        rows = self._as_list(payload)
+
+        quotes: list[FMPPriceQuote] = []
+        found_internal: set[str] = set()
+        errors: list[str] = []
+
+        for row in rows:
+            row_symbol = str(row.get("symbol") or "").strip()
+            matched_internal = reverse_map.get(row_symbol.upper())
+            if matched_internal is None:
+                matched_internal = row_symbol
+
+            quote = self._parse_price_quote_row(
+                row=row,
+                original_symbol=matched_internal,
+                fallback_fmp_symbol=row_symbol or primary_map.get(matched_internal, matched_internal),
+            )
+            if quote is None:
+                errors.append(f"{matched_internal}: missing numeric price in batch row")
+                continue
+
+            quotes.append(quote)
+            found_internal.add(matched_internal)
+
+        for internal_symbol in normalized_symbols:
+            if internal_symbol not in found_internal:
+                errors.append(
+                    f"{internal_symbol}: no batch quote returned for {primary_map[internal_symbol]}"
+                )
+
+        return FMPBatchPriceFetchResult(
+            quotes=quotes,
+            errors=errors,
+            fetched_at=datetime.now(tz=timezone.utc),
+        )
+
+    def fetch_historical_prices(
+        self,
+        symbol: str,
+        from_date: str,
+        to_date: str,
+    ) -> list[FMPHistoricalPrice]:
+        fmp_symbol = self._primary_fmp_symbol(symbol)
+        payload = self._request_json(
+            "/stable/historical-price-eod/full",
+            {"symbol": fmp_symbol, "from": from_date, "to": to_date},
+        )
+        rows = self._as_list(payload)
+
+        historical: list[FMPHistoricalPrice] = []
+        for row in rows:
+            parsed_date = self._to_date(row.get("date"))
+            if parsed_date is None:
+                continue
+            historical.append(
+                FMPHistoricalPrice(
+                    date=parsed_date,
+                    open=self._to_float(row.get("open")),
+                    high=self._to_float(row.get("high")),
+                    low=self._to_float(row.get("low")),
+                    close=self._to_float(row.get("close")),
+                    volume=self._to_int(row.get("volume")),
+                    vwap=self._to_float(row.get("vwap")),
+                )
+            )
+        return historical
+
+    def fetch_dividends(self, symbol: str) -> list[FMPDividend]:
+        fmp_symbol = self._primary_fmp_symbol(symbol)
+        payload = self._request_json("/stable/dividends", {"symbol": fmp_symbol})
+        return self._parse_dividend_rows(payload, fallback_symbol=fmp_symbol)
+
+    def fetch_dividends_calendar(self, from_date: str, to_date: str) -> list[FMPDividend]:
+        payload = self._request_json(
+            "/stable/dividends-calendar",
+            {"from": from_date, "to": to_date},
+        )
+        return self._parse_dividend_rows(payload, fallback_symbol="")
+
+    def fetch_earnings(self, symbol: str) -> list[FMPEarning]:
+        fmp_symbol = self._primary_fmp_symbol(symbol)
+        payload = self._request_json("/stable/earnings", {"symbol": fmp_symbol})
+        return self._parse_earnings_rows(payload, fallback_symbol=fmp_symbol)
+
+    def fetch_earnings_calendar(self, from_date: str, to_date: str) -> list[FMPEarning]:
+        payload = self._request_json(
+            "/stable/earnings-calendar",
+            {"from": from_date, "to": to_date},
+        )
+        return self._parse_earnings_rows(payload, fallback_symbol="")
+
+    def fetch_etf_holdings(self, etf_symbol: str) -> list[FMPETFHolding]:
+        symbol = etf_symbol.strip().upper()
+        payload = self._request_json("/stable/etf/holdings", {"symbol": symbol})
+        rows = self._as_list(payload)
+        holdings: list[FMPETFHolding] = []
+        for row in rows:
+            holding_symbol = str(row.get("symbol") or "").strip().upper()
+            if not holding_symbol:
+                continue
+            holdings.append(
+                FMPETFHolding(
+                    symbol=holding_symbol,
+                    name=self._to_str_or_none(row.get("name") or row.get("asset")),
+                    shares=self._to_float(row.get("sharesNumber") or row.get("shares")),
+                    weight_pct=self._to_float(row.get("weightPercentage") or row.get("weight")),
+                    market_value=self._to_float(row.get("marketValue")),
+                )
+            )
+        return holdings
+
+    def fetch_company_profile(self, symbol: str) -> FMPCompanyProfile:
+        common_symbol = symbol.strip().upper()
+        payload = self._request_json("/stable/profile", {"symbol": common_symbol})
+        rows = self._as_list(payload)
+        if not rows:
+            raise FMPServiceError(f"No company profile returned for symbol {common_symbol}.")
+        row = rows[0]
+
+        return FMPCompanyProfile(
+            symbol=str(row.get("symbol") or common_symbol).strip().upper(),
+            name=self._to_str_or_none(row.get("companyName") or row.get("name")),
+            market_cap=self._to_float(row.get("marketCap")),
+            pe=self._to_float(row.get("pe")),
+            eps=self._to_float(row.get("eps")),
+            dividend_yield=self._to_float(row.get("lastDiv") or row.get("dividendYield")),
+            shares_outstanding=self._to_float(row.get("sharesOutstanding")),
+            sector=self._to_str_or_none(row.get("sector")),
+            industry=self._to_str_or_none(row.get("industry")),
+            description=self._to_str_or_none(row.get("description")),
+            beta=self._to_float(row.get("beta")),
+            range_52w=self._to_str_or_none(row.get("range")),
+        )
+
+    def fetch_income_statement(self, symbol: str) -> FMPIncomeStatement:
+        common_symbol = symbol.strip().upper()
+        payload = self._request_json("/stable/income-statement", {"symbol": common_symbol})
+        rows = self._as_list(payload)
+        if not rows:
+            raise FMPServiceError(f"No income statement returned for symbol {common_symbol}.")
+        row = rows[0]
+
+        return FMPIncomeStatement(
+            revenue=self._to_float(row.get("revenue")),
+            net_income=self._to_float(row.get("netIncome")),
+            period=self._to_str_or_none(row.get("period")),
+            date=self._to_date(row.get("date")),
+        )
+
+    def fetch_technical_indicator(
+        self,
+        symbol: str,
+        indicator: str,
+        period: int,
+    ) -> list[dict[str, Any]]:
+        if period <= 0:
+            raise FMPServiceError("period must be greater than zero.")
+
+        normalized_indicator = indicator.strip().lower()
+        if not normalized_indicator:
+            raise FMPServiceError("indicator is required.")
+
+        fmp_symbol = self._primary_fmp_symbol(symbol)
+        payload = self._request_json(
+            f"/stable/technical-indicators/{normalized_indicator}",
+            {
+                "symbol": fmp_symbol,
+                "periodLength": str(period),
+                "timeframe": "1day",
+            },
+        )
+        rows = self._as_list(payload)
+        return [row for row in rows if isinstance(row, dict)]
+
+    def fetch_news(self, symbols: list[str] | None = None, limit: int = 50) -> list[FMPNewsArticle]:
+        if limit <= 0:
+            raise FMPServiceError("limit must be greater than zero.")
+
+        params: dict[str, str] = {"limit": str(limit)}
+        if symbols:
+            normalized = self._normalize_symbols(symbols)
+            params["symbols"] = ",".join(self._primary_fmp_symbol(symbol) for symbol in normalized)
+            payload = self._request_json("/stable/news/stock", params)
+        else:
+            payload = self._request_json("/stable/news/stock-latest", params)
+
+        rows = self._as_list(payload)
+        articles: list[FMPNewsArticle] = []
+        for row in rows:
+            title = self._to_str_or_none(row.get("title"))
+            if not title:
+                continue
+
+            raw_symbols = row.get("symbols")
+            parsed_symbols: list[str]
+            if isinstance(raw_symbols, list):
+                parsed_symbols = [
+                    str(item).strip().upper() for item in raw_symbols if str(item).strip()
+                ]
+            elif isinstance(raw_symbols, str):
+                parsed_symbols = [s.strip().upper() for s in raw_symbols.split(",") if s.strip()]
+            else:
+                parsed_symbols = []
+
+            articles.append(
+                FMPNewsArticle(
+                    title=title,
+                    text=self._to_str_or_none(row.get("text")),
+                    url=self._to_str_or_none(row.get("url")),
+                    source=self._to_str_or_none(row.get("site") or row.get("source")),
+                    published_at=self._to_datetime(
+                        row.get("publishedDate") or row.get("date") or row.get("timestamp")
+                    ),
+                    symbols=parsed_symbols,
+                )
+            )
+        return articles
+
+    def fetch_sec_filings(
+        self,
+        symbol: str,
+        form_type: str | None = None,
+    ) -> list[FMPSECFiling]:
+        params = {"symbol": symbol.strip().upper()}
+        if form_type:
+            params["formType"] = form_type.strip().upper()
+        payload = self._request_json("/stable/sec-filings-search/symbol", params)
+        rows = self._as_list(payload)
+
+        filings: list[FMPSECFiling] = []
+        for row in rows:
+            filing_symbol = str(row.get("symbol") or params["symbol"]).strip().upper()
+            filings.append(
+                FMPSECFiling(
+                    symbol=filing_symbol,
+                    cik=self._to_str_or_none(row.get("cik")),
+                    form_type=self._to_str_or_none(row.get("formType") or row.get("form")),
+                    filing_date=self._to_date(row.get("fillingDate") or row.get("filingDate")),
+                    accepted_date=self._to_datetime(row.get("acceptedDate")),
+                    url=self._to_str_or_none(
+                        row.get("finalLink") or row.get("link") or row.get("url")
+                    ),
+                )
+            )
+        return filings
+
+    def fetch_aftermarket_quote(self, symbol: str) -> FMPAftermarketQuote:
+        fmp_symbol = self._primary_fmp_symbol(symbol)
+        payload = self._request_json("/stable/aftermarket-quote", {"symbol": fmp_symbol})
+        rows = self._as_list(payload)
+        if not rows:
+            raise FMPServiceError(f"No aftermarket quote returned for symbol {fmp_symbol}.")
+        row = rows[0]
+
+        return FMPAftermarketQuote(
+            symbol=str(row.get("symbol") or fmp_symbol).strip().upper(),
+            bid=self._to_float(row.get("bid")),
+            ask=self._to_float(row.get("ask")),
+            bid_size=self._to_int(row.get("bidSize")),
+            ask_size=self._to_int(row.get("askSize")),
+            volume=self._to_int(row.get("volume")),
+            timestamp=self._to_datetime(row.get("timestamp")),
+        )
+
+    def fetch_economic_calendar(self) -> list[FMPEconomicEvent]:
+        payload = self._request_json("/stable/economic-calendar", {})
+        rows = self._as_list(payload)
+        events: list[FMPEconomicEvent] = []
+        for row in rows:
+            event_name = self._to_str_or_none(
+                row.get("event") or row.get("title") or row.get("indicator")
+            )
+            if not event_name:
+                continue
+            events.append(
+                FMPEconomicEvent(
+                    event=event_name,
+                    date=self._to_datetime(row.get("date")),
+                    country=self._to_str_or_none(row.get("country")),
+                    actual=self._to_float(row.get("actual")),
+                    previous=self._to_float(row.get("previous")),
+                    estimate=self._to_float(row.get("estimate")),
+                )
+            )
+        return events
+
+    def fetch_treasury_rates(self) -> FMPTreasuryRates:
+        payload = self._request_json("/stable/treasury-rates", {})
+        rows = self._as_list(payload)
+        if not rows:
+            raise FMPServiceError("No treasury rates returned by FMP.")
+        row = rows[0]
+        return FMPTreasuryRates(
+            date=self._to_date(row.get("date")),
+            month_1=self._to_float(row.get("month1") or row.get("1m")),
+            month_3=self._to_float(row.get("month3") or row.get("3m")),
+            year_1=self._to_float(row.get("year1") or row.get("1y")),
+            year_5=self._to_float(row.get("year5") or row.get("5y")),
+            year_10=self._to_float(row.get("year10") or row.get("10y")),
+            year_30=self._to_float(row.get("year30") or row.get("30y")),
+        )
+
+    @classmethod
+    def _primary_fmp_symbol(cls, symbol: str) -> str:
+        symbol = symbol.strip()
+        if not symbol:
+            return ""
+
+        preferred_match = cls.PREFERRED_SYMBOL_RE.match(symbol)
+        if preferred_match:
+            base, suffix = preferred_match.groups()
+            return f"{base.upper()}-P{suffix.upper()}"
+        return symbol.upper()
+
+    @classmethod
+    def _candidate_symbols(cls, symbol: str) -> list[str]:
+        candidates: list[str] = []
+        seen: set[str] = set()
+
+        def add(value: str) -> None:
+            cleaned = value.strip().upper()
+            if cleaned and cleaned not in seen:
+                seen.add(cleaned)
+                candidates.append(cleaned)
+
+        normalized = symbol.strip()
+        add(normalized)
+
+        preferred_match = cls.PREFERRED_SYMBOL_RE.match(normalized)
+        if preferred_match:
+            base, suffix = preferred_match.groups()
+            add(f"{base}-P{suffix}")
+            add(f"{base}p{suffix}")
+            add(f"{base}.P{suffix}")
+        elif "-" in normalized:
+            add(normalized.replace("-", "P"))
+            add(normalized.replace("-", "."))
+        elif "." in normalized:
+            add(normalized.replace(".", "-"))
+
+        # Ensure hyphen notation is first for preferred symbols.
+        primary = cls._primary_fmp_symbol(normalized)
+        if primary in candidates:
+            candidates.remove(primary)
+        candidates.insert(0, primary)
+
+        return candidates
+
+    @staticmethod
+    def _normalize_symbols(symbols: list[str]) -> list[str]:
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for raw_symbol in symbols:
+            symbol = raw_symbol.strip()
+            if not symbol:
+                continue
+            if symbol in seen:
+                continue
+            seen.add(symbol)
+            normalized.append(symbol)
+        return normalized
+
+    def _request_json(self, path: str, params: dict[str, str]) -> object:
+        clean_params: dict[str, str] = dict(params)
+        clean_params["apikey"] = self.api_key
+        query = urlencode(clean_params)
+        url = f"{self.base_url}{path}?{query}"
+
+        try:
+            with urlopen(url, timeout=self.timeout_seconds) as response:
+                status = getattr(response, "status", 200)
+                if status != 200:
+                    raise FMPServiceError(f"FMP request failed with HTTP status {status}: {path}")
+                return json.load(response)
+        except HTTPError as exc:
+            body_text = ""
+            try:
+                body_text = exc.read().decode("utf-8", errors="ignore").strip()
+            except Exception:
+                body_text = ""
+            detail = f" ({body_text})" if body_text else ""
+            raise FMPServiceError(
+                f"FMP request failed with HTTP {exc.code} for {path}{detail}"
+            ) from exc
+        except URLError as exc:
+            raise FMPServiceError(f"Unable to reach FMP for {path}: {exc.reason!r}") from exc
+        except json.JSONDecodeError as exc:
+            raise FMPServiceError(f"Invalid JSON returned by FMP for {path}.") from exc
+
+    @staticmethod
+    def _as_list(payload: object) -> list[dict[str, Any]]:
+        if isinstance(payload, list):
+            return [item for item in payload if isinstance(item, dict)]
+        if isinstance(payload, dict):
+            for key in ("historical", "data", "results"):
+                value = payload.get(key)
+                if isinstance(value, list):
+                    return [item for item in value if isinstance(item, dict)]
+            # Single-row dict payload fallback.
+            if payload:
+                return [payload]
+        return []
+
+    def _parse_price_quote_row(
+        self,
+        *,
+        row: dict[str, Any],
+        original_symbol: str,
+        fallback_fmp_symbol: str,
+    ) -> FMPPriceQuote | None:
+        price = self._to_float(row.get("price"))
+        if price is None:
+            return None
+
+        symbol = self._to_str_or_none(row.get("symbol")) or fallback_fmp_symbol
+        return FMPPriceQuote(
+            symbol=original_symbol,
+            fmp_symbol=symbol.strip().upper(),
+            price=price,
+            change=self._to_float(row.get("change")),
+            change_pct=self._to_float(row.get("changesPercentage") or row.get("changePercentage")),
+            volume=self._to_int(row.get("volume")),
+            day_high=self._to_float(row.get("dayHigh")),
+            day_low=self._to_float(row.get("dayLow")),
+            year_high=self._to_float(row.get("yearHigh")),
+            year_low=self._to_float(row.get("yearLow")),
+            market_cap=self._to_float(row.get("marketCap")),
+            prev_close=self._to_float(row.get("previousClose")),
+            open=self._to_float(row.get("open")),
+            avg50=self._to_float(row.get("priceAvg50") or row.get("avg50")),
+            avg200=self._to_float(row.get("priceAvg200") or row.get("avg200")),
+            timestamp=self._to_datetime(row.get("timestamp")) or datetime.now(tz=timezone.utc),
+            source="fmp",
+        )
+
+    def _parse_dividend_rows(self, payload: object, fallback_symbol: str) -> list[FMPDividend]:
+        rows = self._as_list(payload)
+        dividends: list[FMPDividend] = []
+        for row in rows:
+            symbol = self._to_str_or_none(row.get("symbol")) or fallback_symbol
+            dividends.append(
+                FMPDividend(
+                    symbol=symbol.strip().upper(),
+                    amount=self._to_float(row.get("dividend") or row.get("amount")),
+                    adj_dividend=self._to_float(row.get("adjDividend")),
+                    ex_date=self._to_date(row.get("date") or row.get("exDate")),
+                    payment_date=self._to_date(row.get("paymentDate")),
+                    declaration_date=self._to_date(row.get("declarationDate")),
+                    record_date=self._to_date(row.get("recordDate")),
+                    frequency=self._to_str_or_none(row.get("frequency")),
+                )
+            )
+        return dividends
+
+    def _parse_earnings_rows(self, payload: object, fallback_symbol: str) -> list[FMPEarning]:
+        rows = self._as_list(payload)
+        earnings: list[FMPEarning] = []
+        for row in rows:
+            symbol = self._to_str_or_none(row.get("symbol")) or fallback_symbol
+            earnings.append(
+                FMPEarning(
+                    symbol=symbol.strip().upper(),
+                    date=self._to_date(row.get("date")),
+                    eps=self._to_float(row.get("eps")),
+                    eps_estimated=self._to_float(row.get("epsEstimated") or row.get("eps_estimated")),
+                    revenue=self._to_float(row.get("revenue")),
+                    revenue_estimated=self._to_float(
+                        row.get("revenueEstimated") or row.get("revenue_estimated")
+                    ),
+                )
+            )
+        return earnings
+
+    @staticmethod
+    def _to_str_or_none(value: object) -> str | None:
+        if value is None:
+            return None
+        parsed = str(value).strip()
+        return parsed or None
+
+    @staticmethod
+    def _to_float(value: object) -> float | None:
+        if value in (None, "", "None", "null", "NULL"):
+            return None
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _to_int(value: object) -> int | None:
+        parsed = FMPService._to_float(value)
+        if parsed is None:
+            return None
+        try:
+            return int(parsed)
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def _to_date(value: object) -> date | None:
+        if value in (None, "", "None", "null", "NULL"):
+            return None
+        text = str(value).strip()
+        if not text:
+            return None
+        if "T" in text:
+            text = text.split("T", 1)[0]
+        try:
+            return date.fromisoformat(text)
+        except ValueError:
+            return None
+
+    @staticmethod
+    def _to_datetime(value: object) -> datetime | None:
+        if value in (None, "", "None", "null", "NULL"):
+            return None
+
+        if isinstance(value, (int, float)):
+            try:
+                return datetime.fromtimestamp(float(value), tz=timezone.utc)
+            except (TypeError, ValueError, OSError):
+                return None
+
+        text = str(value).strip()
+        if not text:
+            return None
+
+        if text.isdigit():
+            try:
+                return datetime.fromtimestamp(float(text), tz=timezone.utc)
+            except (TypeError, ValueError, OSError):
+                return None
+
+        normalized = text.replace("Z", "+00:00")
+        try:
+            parsed = datetime.fromisoformat(normalized)
+            if parsed.tzinfo is None:
+                return parsed.replace(tzinfo=timezone.utc)
+            return parsed.astimezone(timezone.utc)
+        except ValueError:
+            return None

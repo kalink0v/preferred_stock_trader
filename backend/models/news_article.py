@@ -1,7 +1,7 @@
 """
 News article model.
 
-Step 8.10: financial news fetched from Finnhub.
+Step 8.10: financial news fetched from FMP.
 """
 
 from datetime import datetime
