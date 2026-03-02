@@ -42,5 +42,5 @@ async def run_calculations(
     Computes CY FIXED (Annual Amount / Last Price) and stores in calculated_metrics.
     Step 11.4. Auth: Public for development (Admin in M31).
     """
-    result = await run_cy_batch(db)
+    result = await run_cy_batch(db, symbols=body.symbols if body else None)
     return RunCalculationsResponse(**result)

@@ -247,12 +247,12 @@ Complete the yield calculation engine.
 
 Live rates from the Federal Reserve.
 
-- [ ] **16.1** Register for FRED API key (free)
-- [ ] **16.2** Create `backend/services/fred_service.py` -- fetch SOFR
-- [ ] **16.3** Test: print current SOFR rate
-- [ ] **16.4** Add Treasury rate fetching (10Y, 5Y)
-- [ ] **16.5** Create scheduled job: daily fetch, store in `benchmark_rates`
-- [ ] **16.6** After fetch, trigger recalculation for all floaters
+- [x] **16.1** Register for FRED API key (free)
+- [x] **16.2** Create `backend/services/fred_service.py` -- fetch SOFR
+- [x] **16.3** Test: print current SOFR rate
+- [x] **16.4** Add Treasury rate fetching (10Y, 5Y)
+- [x] **16.5** Create scheduled job: daily fetch, store in `benchmark_rates`
+- [x] **16.6** After fetch, trigger recalculation for all floaters
 
 ---
 

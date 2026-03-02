@@ -158,13 +158,26 @@ def _active_reset_rule(
     return None
 
 
-async def run_cy_batch(db: AsyncSession) -> dict[str, int]:
+async def run_cy_batch(
+    db: AsyncSession,
+    symbols: list[str] | None = None,
+) -> dict[str, int]:
     """
     Compute CY for all securities using selection logic (Step 11.7).
     Fixed -> CY_FIXED. Floating + dividend -> CY_DIV. Floating, no dividend -> None (CY_FLOAT in M14).
     """
-    # Load all securities with price
+    # Load securities with price (all, or only requested symbols).
     stmt = select(Security, Price).outerjoin(Price, Security.id == Price.security_id)
+    if symbols:
+        normalized_symbols = [s.strip() for s in symbols if s and s.strip()]
+        if not normalized_symbols:
+            return {
+                "processed": 0,
+                "updated": 0,
+                "created": 0,
+                "skipped": 0,
+            }
+        stmt = stmt.where(Security.symbol.in_(normalized_symbols))
     result = await db.execute(stmt)
     sec_price_rows = result.all()
 
