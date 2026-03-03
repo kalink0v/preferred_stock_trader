@@ -145,6 +145,9 @@ function deleteScreenerFromList(id: string): void {
 const ALL_COLUMNS: { field: string; headerName: string }[] = [
   { field: "symbol", headerName: "Symbol" },
   { field: "company_name", headerName: "Company Name" },
+  { field: "cusip", headerName: "CUSIP" },
+  { field: "sedol", headerName: "SEDOL" },
+  { field: "figi", headerName: "FIGI" },
   { field: "last", headerName: "Last Price" },
   { field: "change_pct", headerName: "Change%" },
   { field: "cy", headerName: "CY" },
@@ -277,6 +280,9 @@ type Security = {
   id: number;
   symbol: string;
   company_name: string;
+  cusip: string | null;
+  sedol: string | null;
+  figi: string | null;
   par: number | null;
   coupon: number | null;
   annual_amount: number | null;
@@ -445,6 +451,27 @@ const COLUMN_DEFS = [
         headerName: "Company Name",
         flex: 2,
         minWidth: 180,
+      },
+      {
+        colId: "cusip",
+        field: "cusip" as const,
+        headerName: "CUSIP",
+        flex: 1,
+        minWidth: 110,
+      },
+      {
+        colId: "sedol",
+        field: "sedol" as const,
+        headerName: "SEDOL",
+        flex: 1,
+        minWidth: 95,
+      },
+      {
+        colId: "figi",
+        field: "figi" as const,
+        headerName: "FIGI",
+        flex: 1,
+        minWidth: 115,
       },
     ],
   },

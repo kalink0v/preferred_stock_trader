@@ -230,6 +230,9 @@ class SecurityResponse(BaseModel):
     id: int
     symbol: str
     company_name: str
+    cusip: str | None = None
+    sedol: str | None = None
+    figi: str | None = None
     par: float | None
     coupon: float | None
     annual_amount: float | None

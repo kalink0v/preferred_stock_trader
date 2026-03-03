@@ -3,6 +3,9 @@ from routers.securities import SecurityResponse
 
 def test_security_response_includes_rate_type():
     assert "rate_type" in SecurityResponse.model_fields
+    assert "cusip" in SecurityResponse.model_fields
+    assert "sedol" in SecurityResponse.model_fields
+    assert "figi" in SecurityResponse.model_fields
 
 
 def test_security_response_includes_classification_columns():
