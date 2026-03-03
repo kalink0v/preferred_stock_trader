@@ -11,6 +11,7 @@ from services.fmp_service import (
     FMPDividend,
     FMPETFHolding,
     FMPHistoricalPrice,
+    FMPMultiETFHoldingFetchResult,
     FMPMultiBatchPriceFetchResult,
     FMPNewsArticle,
     FMPPriceQuote,
@@ -387,6 +388,115 @@ def test_fetch_etf_holdings() -> None:
     assert isinstance(holdings[0], FMPETFHolding)
     assert holdings[0].symbol == "ABR-PD"
     assert holdings[0].weight_pct == pytest.approx(0.56)
+
+
+def test_fetch_etf_holdings_uses_asset_symbol_when_symbol_is_etf_ticker() -> None:
+    service = FMPService(api_key="test_key")
+    payload = [
+        {
+            "symbol": "PFF",
+            "asset": "BA",
+            "name": "BOEING CO",
+            "sharesNumber": 8337511,
+            "weightPercentage": 4.254,
+            "marketValue": 608054677.23,
+            "securityCusip": "097023105",
+            "isin": "US0970231058",
+        }
+    ]
+
+    with patch.object(service, "_request_json", return_value=payload):
+        holdings = service.fetch_etf_holdings("PFF")
+
+    assert len(holdings) == 1
+    assert holdings[0].symbol == "BA"
+    assert holdings[0].name == "BOEING CO"
+    assert holdings[0].shares == pytest.approx(8337511)
+    assert holdings[0].weight_pct == pytest.approx(4.254)
+    assert holdings[0].cusip == "097023105"
+    assert holdings[0].isin == "US0970231058"
+
+
+def test_fetch_etf_holdings_rejects_empty_symbol() -> None:
+    service = FMPService(api_key="test_key")
+    with pytest.raises(FMPServiceError, match="etf_symbol is required"):
+        service.fetch_etf_holdings("   ")
+
+
+def test_fetch_etf_holdings_falls_back_to_secondary_endpoint() -> None:
+    service = FMPService(api_key="test_key")
+    seen_paths: list[str] = []
+
+    def _fake_request(path: str, params: dict[str, str]) -> object:
+        seen_paths.append(path)
+        assert params["symbol"] == "PFF"
+        if path == "/stable/etf/holdings":
+            raise FMPServiceError("temporary upstream issue")
+        return [
+            {
+                "ticker": "ABR-PD",
+                "assetName": "Arbor Realty Trust Preferred D",
+                "numberOfShares": 1000,
+                "holdingPercent": 0.12,
+                "market_value": 17500,
+            }
+        ]
+
+    with patch.object(service, "_request_json", side_effect=_fake_request):
+        holdings = service.fetch_etf_holdings("pff")
+
+    assert seen_paths == ["/stable/etf/holdings", "/stable/holdings"]
+    assert len(holdings) == 1
+    assert holdings[0].symbol == "ABR-PD"
+    assert holdings[0].shares == pytest.approx(1000)
+    assert holdings[0].weight_pct == pytest.approx(0.12)
+    assert holdings[0].market_value == pytest.approx(17500)
+
+
+def test_fetch_etf_holdings_batch_collects_holdings_and_errors() -> None:
+    service = FMPService(api_key="test_key")
+
+    def _fake_fetch(symbol: str) -> list[FMPETFHolding]:
+        normalized = symbol.strip().upper()
+        if normalized == "PGX":
+            raise FMPServiceError("upstream timeout")
+        return [
+            FMPETFHolding(
+                symbol="ABR-PD",
+                name="Arbor Realty Trust Preferred D",
+                shares=1000.0,
+                weight_pct=0.12,
+                market_value=17500.0,
+            )
+        ]
+
+    with patch.object(service, "fetch_etf_holdings", side_effect=_fake_fetch):
+        result = service.fetch_etf_holdings_batch(["PFF", "PGX", "PFF"])
+
+    assert isinstance(result, FMPMultiETFHoldingFetchResult)
+    assert result.requested_etf_symbols == 2
+    assert set(result.holdings_by_etf.keys()) == {"PFF", "PGX"}
+    assert len(result.holdings_by_etf["PFF"]) == 1
+    assert result.holdings_by_etf["PGX"] == []
+    assert len(result.errors) == 1
+    assert "PGX: upstream timeout" in result.errors[0]
+
+
+def test_fetch_all_tracked_etf_holdings_uses_tracked_symbols() -> None:
+    service = FMPService(api_key="test_key")
+
+    expected = FMPMultiETFHoldingFetchResult(
+        holdings_by_etf={},
+        errors=[],
+        requested_etf_symbols=14,
+        fetched_at=datetime.now(tz=timezone.utc),
+    )
+
+    with patch.object(service, "fetch_etf_holdings_batch", return_value=expected) as mocked_batch:
+        result = service.fetch_all_tracked_etf_holdings()
+
+    assert result is expected
+    mocked_batch.assert_called_once_with(list(service.TRACKED_ETF_SYMBOLS))
 
 
 def test_fetch_company_profile() -> None:

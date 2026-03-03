@@ -83,6 +83,30 @@ RATING_COLUMNS = {
 router = APIRouter(prefix="/api", tags=["securities"])
 
 
+def _compute_etf_volume_pct(
+    etf_delta_values: list[object],
+    daily_volume: int | float | None,
+) -> float | None:
+    """
+    Compute ETF % Volume = sum(abs(delta shares across ETFs)) / daily volume * 100.
+    """
+    if daily_volume is None or float(daily_volume) <= 0:
+        return None
+
+    total_abs_delta = 0.0
+    for raw in etf_delta_values:
+        if raw is None:
+            continue
+        try:
+            total_abs_delta += abs(float(raw))
+        except (TypeError, ValueError):
+            continue
+
+    if total_abs_delta <= 0:
+        return None
+    return round((total_abs_delta / float(daily_volume)) * 100.0, 4)
+
+
 def _parse_single_filter(col, fm: dict) -> list:
     """Parse a single filter (or combined conditions) into SQL conditions. Returns list of conditions."""
     conditions = []
@@ -629,7 +653,7 @@ async def get_securities(
         d.yt30 = _to_float(calc.yt30) if calc else None
         d.dividends_until_30 = _to_float(calc.dividends_until_30) if calc else None
         d.ytw = _to_float(calc.ytw) if calc else None
-        d.etf_volume_pct = _to_float(calc.etf_volume_pct) if calc else None
+        calc_etf_volume_pct = _to_float(calc.etf_volume_pct) if calc else None
         d.current_annual_amount = _to_float(calc.current_annual_amount) if calc else None
         d.years_since_ipo = _to_float(calc.years_since_ipo) if calc else None
         d.ex_dividend = ex_dividend
@@ -664,6 +688,9 @@ async def get_securities(
         for i, etf in enumerate(ETF_SYMBOLS):
             val = etf_delta_list[i] if i < len(etf_delta_list) else None
             setattr(d, f"etf_{etf.lower()}_delta", _to_float(val) if val is not None else None)
+        # Step 21.8: ETF % Volume derived from current ETF delta snapshot and daily volume.
+        derived_etf_volume_pct = _compute_etf_volume_pct(etf_delta_list, price.volume if price else None)
+        d.etf_volume_pct = derived_etf_volume_pct if derived_etf_volume_pct is not None else calc_etf_volume_pct
         # Step 20.7: ETF % of Issue = (shares / issue_size) × 100
         issue_size_val = d.issue_size
         if issue_size_val and int(issue_size_val) > 0:

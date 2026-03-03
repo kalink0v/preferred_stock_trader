@@ -15,6 +15,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
+from jobs.fetch_etf_holdings import fetch_and_store_all_tracked_etf_holdings
 from jobs.fetch_prices import fetch_and_store_prices_for_universe
 
 logger = logging.getLogger(__name__)
@@ -81,6 +82,31 @@ async def run_scheduled_dividend_fetch(
         )
 
 
+async def run_scheduled_etf_holdings_fetch() -> None:
+    result = await fetch_and_store_all_tracked_etf_holdings()
+    logger.info(
+        "Scheduled ETF holdings fetch completed: requested_etfs=%s processed_etfs=%s failed_etfs=%s "
+        "fetched=%s matched=%s inserted=%s updated=%s delta_rows=%s unmatched=%s errors=%s",
+        result.requested_etfs,
+        result.processed_etfs,
+        result.failed_etfs,
+        result.fetched_rows,
+        result.matched_rows,
+        result.inserted_rows,
+        result.updated_rows,
+        result.delta_rows,
+        len(result.unmatched_symbols),
+        len(result.errors),
+    )
+    if result.errors:
+        logger.warning(
+            "Scheduled ETF holdings fetch had %s errors (sample=%s)",
+            len(result.errors),
+            result.errors[:5],
+        )
+    logger.debug("Scheduled ETF holdings fetch full result: %s", asdict(result))
+
+
 def start_scheduler() -> None:
     global _scheduler
     if _scheduler is not None and _scheduler.running:
@@ -105,10 +131,20 @@ def start_scheduler() -> None:
         max_instances=1,
         misfire_grace_time=600,
     )
+    _scheduler.add_job(
+        run_scheduled_etf_holdings_fetch,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=6, minute=0, timezone=EASTERN_TZ),
+        id="fetch_etf_holdings_daily",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=600,
+    )
     _scheduler.start()
     logger.info(
         "APScheduler started: fetch_prices_market_hours every 5 minutes (market-hours guarded), "
-        "fetch_dividends_daily at 7:30 AM ET weekdays."
+        "fetch_dividends_daily at 7:30 AM ET weekdays, "
+        "fetch_etf_holdings_daily at 6:00 AM ET weekdays."
     )
 
 

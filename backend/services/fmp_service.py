@@ -105,6 +105,16 @@ class FMPETFHolding:
     shares: float | None
     weight_pct: float | None
     market_value: float | None
+    cusip: str | None = None
+    isin: str | None = None
+
+
+@dataclass(frozen=True)
+class FMPMultiETFHoldingFetchResult:
+    holdings_by_etf: dict[str, list[FMPETFHolding]]
+    errors: list[str]
+    requested_etf_symbols: int
+    fetched_at: datetime
 
 
 @dataclass(frozen=True)
@@ -188,6 +198,26 @@ class FMPService:
 
     PREFERRED_SYMBOL_RE = re.compile(r"^([A-Za-z]+)p([A-Za-z0-9]+)$")
     PRICE_CACHE_KEY_PREFIX = "fmp:quote"
+    ETF_HOLDINGS_ENDPOINT_CANDIDATES: tuple[str, ...] = (
+        "/stable/etf/holdings",
+        "/stable/holdings",
+    )
+    TRACKED_ETF_SYMBOLS: tuple[str, ...] = (
+        "PFF",
+        "PGX",
+        "FPE",
+        "PGF",
+        "VRP",
+        "PSK",
+        "PFXF",
+        "PFFD",
+        "EPRF",
+        "PFFA",
+        "PFFV",
+        "PFFR",
+        "SPFF",
+        "PFLD",
+    )
 
     def __init__(
         self,
@@ -504,20 +534,106 @@ class FMPService:
 
     def fetch_etf_holdings(self, etf_symbol: str) -> list[FMPETFHolding]:
         symbol = etf_symbol.strip().upper()
-        payload = self._request_json("/stable/etf/holdings", {"symbol": symbol})
-        rows = self._as_list(payload)
+        if not symbol:
+            raise FMPServiceError("etf_symbol is required.")
+
+        endpoint_errors: list[str] = []
+        saw_successful_response = False
+        rows: list[dict[str, Any]] = []
+        for endpoint in self.ETF_HOLDINGS_ENDPOINT_CANDIDATES:
+            try:
+                payload = self._request_json(endpoint, {"symbol": symbol})
+            except FMPServiceError as exc:
+                endpoint_errors.append(f"{endpoint}: {exc}")
+                continue
+            saw_successful_response = True
+            rows = self._as_list(payload)
+            if rows:
+                break
+
+        if not rows:
+            if saw_successful_response:
+                return []
+            raise FMPServiceError(
+                f"Could not fetch ETF holdings for {symbol}. "
+                f"Tried endpoints: {', '.join(self.ETF_HOLDINGS_ENDPOINT_CANDIDATES)}. "
+                f"Errors: {'; '.join(endpoint_errors)}"
+            )
+
+        return self._parse_etf_holding_rows(rows)
+
+    def fetch_etf_holdings_batch(
+        self,
+        etf_symbols: list[str],
+    ) -> FMPMultiETFHoldingFetchResult:
+        normalized_symbols = self._normalize_symbols(etf_symbols)
+        requested_symbols = [symbol.strip().upper() for symbol in normalized_symbols]
+        if not requested_symbols:
+            return FMPMultiETFHoldingFetchResult(
+                holdings_by_etf={},
+                errors=[],
+                requested_etf_symbols=0,
+                fetched_at=datetime.now(tz=timezone.utc),
+            )
+
+        holdings_by_etf: dict[str, list[FMPETFHolding]] = {}
+        errors: list[str] = []
+        for symbol in requested_symbols:
+            try:
+                holdings_by_etf[symbol] = self.fetch_etf_holdings(symbol)
+            except FMPServiceError as exc:
+                errors.append(f"{symbol}: {exc}")
+                holdings_by_etf[symbol] = []
+
+        return FMPMultiETFHoldingFetchResult(
+            holdings_by_etf=holdings_by_etf,
+            errors=errors,
+            requested_etf_symbols=len(requested_symbols),
+            fetched_at=datetime.now(tz=timezone.utc),
+        )
+
+    def fetch_all_tracked_etf_holdings(self) -> FMPMultiETFHoldingFetchResult:
+        return self.fetch_etf_holdings_batch(list(self.TRACKED_ETF_SYMBOLS))
+
+    def _parse_etf_holding_rows(self, rows: list[dict[str, Any]]) -> list[FMPETFHolding]:
         holdings: list[FMPETFHolding] = []
         for row in rows:
-            holding_symbol = str(row.get("symbol") or "").strip().upper()
+            raw_asset = self._to_str_or_none(row.get("asset"))
+            asset_as_symbol = (
+                raw_asset.strip().upper()
+                if raw_asset and " " not in raw_asset and len(raw_asset.strip()) <= 20
+                else None
+            )
+            holding_symbol = str(
+                row.get("assetSymbol")
+                or row.get("holdingSymbol")
+                or row.get("ticker")
+                or asset_as_symbol
+                or row.get("symbol")
+                or ""
+            ).strip().upper()
             if not holding_symbol:
                 continue
             holdings.append(
                 FMPETFHolding(
                     symbol=holding_symbol,
-                    name=self._to_str_or_none(row.get("name") or row.get("asset")),
-                    shares=self._to_float(row.get("sharesNumber") or row.get("shares")),
-                    weight_pct=self._to_float(row.get("weightPercentage") or row.get("weight")),
-                    market_value=self._to_float(row.get("marketValue")),
+                    name=self._to_str_or_none(
+                        row.get("name")
+                        or row.get("asset")
+                        or row.get("assetName")
+                        or row.get("companyName")
+                    ),
+                    shares=self._to_float(
+                        row.get("sharesNumber") or row.get("shares") or row.get("numberOfShares")
+                    ),
+                    weight_pct=self._to_float(
+                        row.get("weightPercentage")
+                        or row.get("weight")
+                        or row.get("holdingPercent")
+                    ),
+                    market_value=self._to_float(row.get("marketValue") or row.get("market_value")),
+                    cusip=self._to_str_or_none(row.get("securityCusip") or row.get("cusip")),
+                    isin=self._to_str_or_none(row.get("isin")),
                 )
             )
         return holdings

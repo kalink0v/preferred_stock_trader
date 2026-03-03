@@ -3,7 +3,7 @@ from __future__ import annotations
 import jobs.scheduler as scheduler
 
 
-def test_start_scheduler_registers_price_and_dividend_jobs(monkeypatch) -> None:
+def test_start_scheduler_registers_price_dividend_and_etf_jobs(monkeypatch) -> None:
     class _FakeScheduler:
         def __init__(self, timezone=None):
             self.timezone = timezone
@@ -26,6 +26,7 @@ def test_start_scheduler_registers_price_and_dividend_jobs(monkeypatch) -> None:
     assert scheduler._scheduler is not None
     assert "fetch_prices_market_hours" in scheduler._scheduler.job_ids
     assert "fetch_dividends_daily" in scheduler._scheduler.job_ids
+    assert "fetch_etf_holdings_daily" in scheduler._scheduler.job_ids
 
     scheduler.stop_scheduler()
     assert scheduler._scheduler is None

@@ -321,14 +321,14 @@ All ~150 columns matching the CSV spec.
 
 ETF holdings from FMP ETF & Fund Holdings endpoints.
 
-- [ ] **21.1** Research FMP ETF Holdings API endpoints
-- [ ] **21.2** Add ETF holdings fetch methods to `fmp_service.py`
-- [ ] **21.3** Test: fetch PFF holdings, print symbol count
-- [ ] **21.4** Store daily PFF holdings in `etf_holdings`
-- [ ] **21.5** Compute deltas vs previous day
-- [ ] **21.6** Extend to all 14 ETFs
-- [ ] **21.7** Scheduled job: fetch all ETF holdings daily at 6 AM ET
-- [ ] **21.8** Build ETF derived metrics (% issue, MV, 10-day deltas, % volume)
+- [x] **21.1** Research FMP ETF Holdings API endpoints
+- [x] **21.2** Add ETF holdings fetch methods to `fmp_service.py`
+- [x] **21.3** Test: fetch PFF holdings, print symbol count
+- [x] **21.4** Store daily PFF holdings in `etf_holdings`
+- [x] **21.5** Compute deltas vs previous day
+- [x] **21.6** Extend to all 14 ETFs
+- [x] **21.7** Scheduled job: fetch all ETF holdings daily at 6 AM ET
+- [x] **21.8** Build ETF derived metrics (% issue, MV, 10-day deltas, % volume)
 
 ---
 
