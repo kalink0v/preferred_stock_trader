@@ -22,6 +22,8 @@ const PRESETS = [
       "cy",
       "ytw",
       "sector",
+      "sic_classification",
+      "gics_industry",
       "security_type",
       "exchange",
       "par",
@@ -169,6 +171,8 @@ const ALL_COLUMNS: { field: string; headerName: string }[] = [
   { field: "par", headerName: "Par" },
   { field: "annual_amount", headerName: "Annual Amount" },
   { field: "sector", headerName: "Sector" },
+  { field: "sic_classification", headerName: "SIC Classification" },
+  { field: "gics_industry", headerName: "GICS Industry" },
   { field: "security_type", headerName: "Security Type" },
   { field: "rate_type", headerName: "Rate Type" },
   { field: "exchange", headerName: "Exchange" },
@@ -178,6 +182,95 @@ const ALL_COLUMNS: { field: string; headerName: string }[] = [
   { field: "call_date", headerName: "Call Date" },
   { field: "maturity_date", headerName: "Maturity Date" },
   { field: "seniority", headerName: "Seniority" },
+  { field: "current_annual_amount", headerName: "Current Annual Amount" },
+  { field: "is_tax_deductible", headerName: "Is Tax Deductible" },
+  { field: "ipo_date", headerName: "IPO" },
+  { field: "years_since_ipo", headerName: "Years Since IPO" },
+  { field: "fi_type", headerName: "FI Type" },
+  { field: "issue_size", headerName: "Issue" },
+  { field: "market_cap", headerName: "Market Cap" },
+  { field: "benchmark_type", headerName: "Benchmark" },
+  { field: "benchmark_rate", headerName: "Benchmark Rate" },
+  { field: "fixed_rate", headerName: "Fixed Rate" },
+  { field: "fixed_spread", headerName: "Spread" },
+  { field: "arrc_value", headerName: "ARRC" },
+  { field: "min_rate", headerName: "Min Rate" },
+  { field: "max_rate", headerName: "Max Rate" },
+  { field: "pro_rata", headerName: "Pro Rata" },
+  { field: "sp_rating", headerName: "S&P" },
+  { field: "sp_outlook", headerName: "S&P Outlook" },
+  { field: "sp_date", headerName: "S&P Dated" },
+  { field: "moodys_rating", headerName: "Moody's" },
+  { field: "moodys_outlook", headerName: "Moody's Outlook" },
+  { field: "moodys_date", headerName: "Moody's Dated" },
+  { field: "fitch_rating", headerName: "Fitch" },
+  { field: "fitch_outlook", headerName: "Fitch Outlook" },
+  { field: "fitch_date", headerName: "Fitch Dated" },
+  { field: "eps_report_date", headerName: "EPS Report Date" },
+  { field: "eps", headerName: "EPS" },
+  { field: "eps_estimated", headerName: "EPS Estimated" },
+  { field: "eps_surprise", headerName: "EPS Surprise" },
+  { field: "eps_fiscal_period", headerName: "EPS Fiscal Period" },
+  { field: "next_report_date", headerName: "Next Report Date" },
+  { field: "next_eps_estimated", headerName: "Next Estimate" },
+  { field: "next_fiscal_period", headerName: "Next Fiscal Period" },
+  { field: "etf_pff", headerName: "PFF" },
+  { field: "etf_pgx", headerName: "PGX" },
+  { field: "etf_fpe", headerName: "FPE" },
+  { field: "etf_pgf", headerName: "PGF" },
+  { field: "etf_vrp", headerName: "VRP" },
+  { field: "etf_psk", headerName: "PSK" },
+  { field: "etf_pfxf", headerName: "PFXF" },
+  { field: "etf_pffd", headerName: "PFFD" },
+  { field: "etf_eprf", headerName: "EPRF" },
+  { field: "etf_pffa", headerName: "PFFA" },
+  { field: "etf_pffv", headerName: "PFFV" },
+  { field: "etf_pffr", headerName: "PFFR" },
+  { field: "etf_spff", headerName: "SPFF" },
+  { field: "etf_pfld", headerName: "PFLD" },
+  { field: "etf_pff_pct", headerName: "PFF %" },
+  { field: "etf_pgx_pct", headerName: "PGX %" },
+  { field: "etf_fpe_pct", headerName: "FPE %" },
+  { field: "etf_pgf_pct", headerName: "PGF %" },
+  { field: "etf_vrp_pct", headerName: "VRP %" },
+  { field: "etf_psk_pct", headerName: "PSK %" },
+  { field: "etf_pfxf_pct", headerName: "PFXF %" },
+  { field: "etf_pffd_pct", headerName: "PFFD %" },
+  { field: "etf_eprf_pct", headerName: "EPRF %" },
+  { field: "etf_pffa_pct", headerName: "PFFA %" },
+  { field: "etf_pffv_pct", headerName: "PFFV %" },
+  { field: "etf_pffr_pct", headerName: "PFFR %" },
+  { field: "etf_spff_pct", headerName: "SPFF %" },
+  { field: "etf_pfld_pct", headerName: "PFLD %" },
+  { field: "etf_pff_mv", headerName: "PFF MV" },
+  { field: "etf_pgx_mv", headerName: "PGX MV" },
+  { field: "etf_fpe_mv", headerName: "FPE MV" },
+  { field: "etf_pgf_mv", headerName: "PGF MV" },
+  { field: "etf_vrp_mv", headerName: "VRP MV" },
+  { field: "etf_psk_mv", headerName: "PSK MV" },
+  { field: "etf_pfxf_mv", headerName: "PFXF MV" },
+  { field: "etf_pffd_mv", headerName: "PFFD MV" },
+  { field: "etf_eprf_mv", headerName: "EPRF MV" },
+  { field: "etf_pffa_mv", headerName: "PFFA MV" },
+  { field: "etf_pffv_mv", headerName: "PFFV MV" },
+  { field: "etf_pffr_mv", headerName: "PFFR MV" },
+  { field: "etf_spff_mv", headerName: "SPFF MV" },
+  { field: "etf_pfld_mv", headerName: "PFLD MV" },
+  { field: "etf_pff_delta", headerName: "PFF Delta" },
+  { field: "etf_pgx_delta", headerName: "PGX Delta" },
+  { field: "etf_fpe_delta", headerName: "FPE Delta" },
+  { field: "etf_pgf_delta", headerName: "PGF Delta" },
+  { field: "etf_vrp_delta", headerName: "VRP Delta" },
+  { field: "etf_psk_delta", headerName: "PSK Delta" },
+  { field: "etf_pfxf_delta", headerName: "PFXF Delta" },
+  { field: "etf_pffd_delta", headerName: "PFFD Delta" },
+  { field: "etf_eprf_delta", headerName: "EPRF Delta" },
+  { field: "etf_pffa_delta", headerName: "PFFA Delta" },
+  { field: "etf_pffv_delta", headerName: "PFFV Delta" },
+  { field: "etf_pffr_delta", headerName: "PFFR Delta" },
+  { field: "etf_spff_delta", headerName: "SPFF Delta" },
+  { field: "etf_pfld_delta", headerName: "PFLD Delta" },
+  { field: "etf_volume_pct", headerName: "ETF % Volume" },
 ];
 
 type Security = {
@@ -191,12 +284,21 @@ type Security = {
   rate_type: string | null;
   exchange: string | null;
   sector: string | null;
+  sic_classification: string | null;  // Step 20.1: Classification
+  gics_industry: string | null;       // Step 20.1: Classification
   is_cumulative: boolean;
   distribution_dates: string | null;
   frequency: number | null;
   call_date: string | null;
   maturity_date: string | null;
   seniority: string | null;
+  is_tax_deductible: boolean | null;   // Step 20.2: Fundamentals
+  ipo_date: string | null;              // Step 20.2: IPO
+  years_since_ipo: number | null;       // Step 20.2: from calculated_metrics
+  current_annual_amount: number | null; // Step 20.2: from calculated_metrics (floaters)
+  fi_type: string | null;                // Step 20.2: Fundamentals
+  issue_size: number | null;             // Step 20.2: Issue
+  market_cap: number | null;             // Step 20.2: Market Cap
   last: number | null;
   change_pct: number | null;
   price_stale: boolean;
@@ -220,6 +322,96 @@ type Security = {
   last_stripped: number | null;  // Step 12.7
   par_stripped_pct: number | null;  // Step 12.7
   cy_stripped: number | null;  // Step 12.7
+  // Step 20.3: Float (from floating_rate_params)
+  benchmark_type: string | null;
+  benchmark_rate: number | null;
+  fixed_rate: number | null;
+  fixed_spread: number | null;
+  arrc_value: number | null;
+  min_rate: number | null;
+  max_rate: number | null;
+  pro_rata: boolean | null;
+  // Step 20.4: Ratings (from credit_ratings)
+  sp_rating: string | null;
+  sp_outlook: string | null;
+  sp_date: string | null;
+  moodys_rating: string | null;
+  moodys_outlook: string | null;
+  moodys_date: string | null;
+  fitch_rating: string | null;
+  fitch_outlook: string | null;
+  fitch_date: string | null;
+  // Step 20.5: Earnings (parent company EPS)
+  eps_report_date: string | null;
+  eps: number | null;
+  eps_estimated: number | null;
+  eps_surprise: number | null;
+  eps_fiscal_period: string | null;
+  next_report_date: string | null;
+  next_eps_estimated: number | null;
+  next_fiscal_period: string | null;
+  // Step 20.6: ETF Holdings (shares for 14 ETFs)
+  etf_pff: number | null;
+  etf_pgx: number | null;
+  etf_fpe: number | null;
+  etf_pgf: number | null;
+  etf_vrp: number | null;
+  etf_psk: number | null;
+  etf_pfxf: number | null;
+  etf_pffd: number | null;
+  etf_eprf: number | null;
+  etf_pffa: number | null;
+  etf_pffv: number | null;
+  etf_pffr: number | null;
+  etf_spff: number | null;
+  etf_pfld: number | null;
+  // Step 20.7: ETF % of Issue (shares / issue_size × 100)
+  etf_pff_pct: number | null;
+  etf_pgx_pct: number | null;
+  etf_fpe_pct: number | null;
+  etf_pgf_pct: number | null;
+  etf_vrp_pct: number | null;
+  etf_psk_pct: number | null;
+  etf_pfxf_pct: number | null;
+  etf_pffd_pct: number | null;
+  etf_eprf_pct: number | null;
+  etf_pffa_pct: number | null;
+  etf_pffv_pct: number | null;
+  etf_pffr_pct: number | null;
+  etf_spff_pct: number | null;
+  etf_pfld_pct: number | null;
+  // Step 20.8: ETF Market Value (shares × last price)
+  etf_pff_mv: number | null;
+  etf_pgx_mv: number | null;
+  etf_fpe_mv: number | null;
+  etf_pgf_mv: number | null;
+  etf_vrp_mv: number | null;
+  etf_psk_mv: number | null;
+  etf_pfxf_mv: number | null;
+  etf_pffd_mv: number | null;
+  etf_eprf_mv: number | null;
+  etf_pffa_mv: number | null;
+  etf_pffv_mv: number | null;
+  etf_pffr_mv: number | null;
+  etf_spff_mv: number | null;
+  etf_pfld_mv: number | null;
+  // Step 20.9: ETF 10-Day Delta (change in shares vs 10 trading days ago)
+  etf_pff_delta: number | null;
+  etf_pgx_delta: number | null;
+  etf_fpe_delta: number | null;
+  etf_pgf_delta: number | null;
+  etf_vrp_delta: number | null;
+  etf_psk_delta: number | null;
+  etf_pfxf_delta: number | null;
+  etf_pffd_delta: number | null;
+  etf_eprf_delta: number | null;
+  etf_pffa_delta: number | null;
+  etf_pffv_delta: number | null;
+  etf_pffr_delta: number | null;
+  etf_spff_delta: number | null;
+  etf_pfld_delta: number | null;
+  // Step 20.10: ETF % Volume (from calculated_metrics)
+  etf_volume_pct: number | null;
 };
 
 type SortKey = keyof Security;
@@ -284,33 +476,6 @@ const COLUMN_DEFS = [
             : "",
       },
       {
-        colId: "cy",
-        field: "cy" as const,
-        headerName: "CY",
-        flex: 1,
-        minWidth: 80,
-        valueFormatter: (p: { value: number | null }) =>
-          p.value != null ? `${p.value.toFixed(2)}%` : "—",
-      },
-      {
-        colId: "ytw",
-        field: "ytw" as const,
-        headerName: "YTW",
-        flex: 1,
-        minWidth: 80,
-        valueFormatter: (p: { value: number | null }) =>
-          p.value != null ? `${p.value.toFixed(2)}%` : "—",
-      },
-      {
-        colId: "accumulated_dividend",
-        field: "accumulated_dividend" as const,
-        headerName: "Accumulated Dividend",
-        flex: 1,
-        minWidth: 120,
-        valueFormatter: (p: { value: number | null }) =>
-          p.value != null ? p.value.toFixed(4) : "—",
-      },
-      {
         colId: "last_stripped",
         field: "last_stripped" as const,
         headerName: "Last Stripped",
@@ -323,6 +488,8 @@ const COLUMN_DEFS = [
         colId: "par_stripped_pct",
         field: "par_stripped_pct" as const,
         headerName: "Par Stripped %",
+        headerTooltip:
+          "Par Stripped % = ((Last Stripped - Par) / Par) × 100.",
         flex: 1,
         minWidth: 110,
         valueFormatter: (p: { value: number | null }) =>
@@ -332,6 +499,8 @@ const COLUMN_DEFS = [
         colId: "cy_stripped",
         field: "cy_stripped" as const,
         headerName: "CY Stripped",
+        headerTooltip:
+          "Current Yield (Stripped) = (Annual Amount / Last Stripped) × 100.",
         flex: 1,
         minWidth: 100,
         valueFormatter: (p: { value: number | null }) =>
@@ -340,8 +509,29 @@ const COLUMN_DEFS = [
     ],
   },
   {
-    headerName: "YTC / YTM",
+    headerName: "Yield",
     children: [
+      {
+        colId: "cy",
+        field: "cy" as const,
+        headerName: "CY",
+        headerTooltip: "Current Yield = (Annual Amount / Last Price) × 100.",
+        flex: 1,
+        minWidth: 80,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "ytw",
+        field: "ytw" as const,
+        headerName: "YTW",
+        headerTooltip:
+          "Yield to Worst = minimum of call/maturity-based yield scenarios.",
+        flex: 1,
+        minWidth: 80,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
       {
         colId: "ytc_simple",
         field: "ytc_simple" as const,
@@ -374,17 +564,6 @@ const COLUMN_DEFS = [
         minWidth: 90,
         valueFormatter: (p: { value: number | null }) =>
           p.value != null ? `${p.value.toFixed(2)}%` : "—",
-      },
-      {
-        colId: "dividends_until_call",
-        field: "dividends_until_call" as const,
-        headerName: "Div Until Call",
-        headerTooltip:
-          "Total projected dividends from today to call date based on distribution schedule and per-period dividend.",
-        flex: 1,
-        minWidth: 110,
-        valueFormatter: (p: { value: number | null }) =>
-          p.value != null ? p.value.toFixed(4) : "—",
       },
       {
         colId: "years_until_call",
@@ -420,17 +599,6 @@ const COLUMN_DEFS = [
           p.value != null ? `${p.value.toFixed(2)}%` : "—",
       },
       {
-        colId: "dividends_until_maturity",
-        field: "dividends_until_maturity" as const,
-        headerName: "Div Until Maturity",
-        headerTooltip:
-          "Total projected dividends from today to maturity date based on distribution schedule and per-period dividend.",
-        flex: 1,
-        minWidth: 130,
-        valueFormatter: (p: { value: number | null }) =>
-          p.value != null ? p.value.toFixed(4) : "—",
-      },
-      {
         colId: "years_until_maturity",
         field: "years_until_maturity" as const,
         headerName: "Years Until Maturity",
@@ -451,17 +619,6 @@ const COLUMN_DEFS = [
         minWidth: 90,
         valueFormatter: (p: { value: number | null }) =>
           p.value != null ? `${p.value.toFixed(2)}%` : "—",
-      },
-      {
-        colId: "dividends_until_30",
-        field: "dividends_until_30" as const,
-        headerName: "Div Until 30 Days",
-        headerTooltip:
-          "Total projected dividends over the next 30 days, including final full/pro-rated redemption-date dividend.",
-        flex: 1,
-        minWidth: 130,
-        valueFormatter: (p: { value: number | null }) =>
-          p.value != null ? p.value.toFixed(4) : "—",
       },
     ],
   },
@@ -493,6 +650,74 @@ const COLUMN_DEFS = [
         minWidth: 95,
         valueFormatter: (p: { value: number | null }) =>
           p.value != null ? p.value.toFixed(4) : "—",
+      },
+      {
+        colId: "accumulated_dividend",
+        field: "accumulated_dividend" as const,
+        headerName: "Accumulated Dividend",
+        flex: 1,
+        minWidth: 120,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(4) : "—",
+      },
+      {
+        colId: "dividends_until_call",
+        field: "dividends_until_call" as const,
+        headerName: "Div Until Call",
+        headerTooltip:
+          "Total projected dividends from today to call date based on distribution schedule and per-period dividend.",
+        flex: 1,
+        minWidth: 110,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(4) : "—",
+      },
+      {
+        colId: "dividends_until_maturity",
+        field: "dividends_until_maturity" as const,
+        headerName: "Div Until Maturity",
+        headerTooltip:
+          "Total projected dividends from today to maturity date based on distribution schedule and per-period dividend.",
+        flex: 1,
+        minWidth: 130,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(4) : "—",
+      },
+      {
+        colId: "dividends_until_30",
+        field: "dividends_until_30" as const,
+        headerName: "Div Until 30 Days",
+        headerTooltip:
+          "Total projected dividends over the next 30 days, including final full/pro-rated redemption-date dividend.",
+        flex: 1,
+        minWidth: 130,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(4) : "—",
+      },
+    ],
+  },
+  {
+    headerName: "Classification",
+    children: [
+      {
+        colId: "sector",
+        field: "sector" as const,
+        headerName: "Sector",
+        flex: 1,
+        minWidth: 120,
+      },
+      {
+        colId: "sic_classification",
+        field: "sic_classification" as const,
+        headerName: "SIC Classification",
+        flex: 1,
+        minWidth: 140,
+      },
+      {
+        colId: "gics_industry",
+        field: "gics_industry" as const,
+        headerName: "GICS Industry",
+        flex: 1,
+        minWidth: 140,
       },
     ],
   },
@@ -527,11 +752,39 @@ const COLUMN_DEFS = [
           p.value != null ? p.value.toFixed(2) : "—",
       },
       {
-        colId: "sector",
-        field: "sector" as const,
-        headerName: "Sector",
+        colId: "current_annual_amount",
+        field: "current_annual_amount" as const,
+        headerName: "Current Annual Amount",
+        headerTooltip: "Current annual dividend (fixed or floating effective rate × Par).",
+        flex: 1,
+        minWidth: 150,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(4) : "—",
+      },
+      {
+        colId: "is_tax_deductible",
+        field: "is_tax_deductible" as const,
+        headerName: "Is Tax Deductible",
         flex: 1,
         minWidth: 120,
+        valueFormatter: (p: { value: boolean | null }) =>
+          p.value == null ? "—" : p.value ? "Yes" : "No",
+      },
+      {
+        colId: "ipo_date",
+        field: "ipo_date" as const,
+        headerName: "IPO",
+        flex: 1,
+        minWidth: 100,
+      },
+      {
+        colId: "years_since_ipo",
+        field: "years_since_ipo" as const,
+        headerName: "Years Since IPO",
+        flex: 1,
+        minWidth: 120,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(2) : "—",
       },
       {
         colId: "security_type",
@@ -546,6 +799,32 @@ const COLUMN_DEFS = [
         headerName: "Rate Type",
         flex: 1,
         minWidth: 100,
+      },
+      {
+        colId: "fi_type",
+        field: "fi_type" as const,
+        headerName: "FI Type",
+        flex: 1,
+        minWidth: 100,
+      },
+      {
+        colId: "issue_size",
+        field: "issue_size" as const,
+        headerName: "Issue",
+        headerTooltip: "Issue size (number of shares or units).",
+        flex: 1,
+        minWidth: 100,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toLocaleString() : "—",
+      },
+      {
+        colId: "market_cap",
+        field: "market_cap" as const,
+        headerName: "Market Cap",
+        flex: 1,
+        minWidth: 110,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toLocaleString(undefined, { maximumFractionDigits: 0 }) : "—",
       },
       {
         colId: "exchange",
@@ -598,6 +877,318 @@ const COLUMN_DEFS = [
         headerName: "Seniority",
         flex: 1,
         minWidth: 100,
+      },
+    ],
+  },
+  {
+    headerName: "Float",
+    children: [
+      {
+        colId: "benchmark_type",
+        field: "benchmark_type" as const,
+        headerName: "Benchmark",
+        headerTooltip: "Floating rate benchmark (e.g. SOFR3M, SOFR, T5Y, T10Y, PRIME).",
+        flex: 1,
+        minWidth: 90,
+      },
+      {
+        colId: "benchmark_rate",
+        field: "benchmark_rate" as const,
+        headerName: "Benchmark Rate",
+        headerTooltip: "Current benchmark rate (%) from benchmark_rates.",
+        flex: 1,
+        minWidth: 115,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "fixed_rate",
+        field: "fixed_rate" as const,
+        headerName: "Fixed Rate",
+        headerTooltip: "Pre-conversion fixed coupon or post-call reset spread.",
+        flex: 1,
+        minWidth: 95,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "fixed_spread",
+        field: "fixed_spread" as const,
+        headerName: "Spread",
+        headerTooltip: "Spread (%) added to benchmark for floating period.",
+        flex: 1,
+        minWidth: 90,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "min_rate",
+        field: "min_rate" as const,
+        headerName: "Min Rate",
+        headerTooltip: "Floor coupon rate (%).",
+        flex: 1,
+        minWidth: 85,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "max_rate",
+        field: "max_rate" as const,
+        headerName: "Max Rate",
+        headerTooltip: "Cap coupon rate (%).",
+        flex: 1,
+        minWidth: 85,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "arrc_value",
+        field: "arrc_value" as const,
+        headerName: "ARRC",
+        headerTooltip: "ARRC adjustment spread (%) for SOFR benchmarks.",
+        flex: 1,
+        minWidth: 80,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
+      },
+      {
+        colId: "pro_rata",
+        field: "pro_rata" as const,
+        headerName: "Pro Rata",
+        headerTooltip: "Actual/360 day count for dividends.",
+        flex: 1,
+        minWidth: 85,
+        valueFormatter: (p: { value: boolean | null }) =>
+          p.value == null ? "—" : p.value ? "Yes" : "No",
+      },
+    ],
+  },
+  {
+    headerName: "Ratings",
+    children: [
+      {
+        colId: "sp_rating",
+        field: "sp_rating" as const,
+        headerName: "S&P",
+        flex: 1,
+        minWidth: 80,
+      },
+      {
+        colId: "sp_outlook",
+        field: "sp_outlook" as const,
+        headerName: "S&P Outlook",
+        flex: 1,
+        minWidth: 100,
+      },
+      {
+        colId: "sp_date",
+        field: "sp_date" as const,
+        headerName: "S&P Dated",
+        flex: 1,
+        minWidth: 100,
+      },
+      {
+        colId: "moodys_rating",
+        field: "moodys_rating" as const,
+        headerName: "Moody's",
+        flex: 1,
+        minWidth: 85,
+      },
+      {
+        colId: "moodys_outlook",
+        field: "moodys_outlook" as const,
+        headerName: "Moody's Outlook",
+        flex: 1,
+        minWidth: 115,
+      },
+      {
+        colId: "moodys_date",
+        field: "moodys_date" as const,
+        headerName: "Moody's Dated",
+        flex: 1,
+        minWidth: 110,
+      },
+      {
+        colId: "fitch_rating",
+        field: "fitch_rating" as const,
+        headerName: "Fitch",
+        flex: 1,
+        minWidth: 80,
+      },
+      {
+        colId: "fitch_outlook",
+        field: "fitch_outlook" as const,
+        headerName: "Fitch Outlook",
+        flex: 1,
+        minWidth: 100,
+      },
+      {
+        colId: "fitch_date",
+        field: "fitch_date" as const,
+        headerName: "Fitch Dated",
+        flex: 1,
+        minWidth: 100,
+      },
+    ],
+  },
+  {
+    headerName: "Earnings",
+    children: [
+      {
+        colId: "eps_report_date",
+        field: "eps_report_date" as const,
+        headerName: "EPS Report Date",
+        flex: 1,
+        minWidth: 120,
+      },
+      {
+        colId: "eps",
+        field: "eps" as const,
+        headerName: "EPS",
+        flex: 1,
+        minWidth: 80,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(2) : "—",
+      },
+      {
+        colId: "eps_estimated",
+        field: "eps_estimated" as const,
+        headerName: "EPS Estimated",
+        flex: 1,
+        minWidth: 110,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(2) : "—",
+      },
+      {
+        colId: "eps_surprise",
+        field: "eps_surprise" as const,
+        headerName: "EPS Surprise",
+        flex: 1,
+        minWidth: 105,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(2) : "—",
+      },
+      {
+        colId: "eps_fiscal_period",
+        field: "eps_fiscal_period" as const,
+        headerName: "EPS Fiscal Period",
+        flex: 1,
+        minWidth: 120,
+      },
+      {
+        colId: "next_report_date",
+        field: "next_report_date" as const,
+        headerName: "Next Report Date",
+        flex: 1,
+        minWidth: 125,
+      },
+      {
+        colId: "next_eps_estimated",
+        field: "next_eps_estimated" as const,
+        headerName: "Next Estimate",
+        flex: 1,
+        minWidth: 110,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? p.value.toFixed(2) : "—",
+      },
+      {
+        colId: "next_fiscal_period",
+        field: "next_fiscal_period" as const,
+        headerName: "Next Fiscal Period",
+        flex: 1,
+        minWidth: 125,
+      },
+    ],
+  },
+  {
+    headerName: "ETF Holdings",
+    children: [
+      { colId: "etf_pff", field: "etf_pff" as const, headerName: "PFF", flex: 1, minWidth: 85, valueFormatter: (p: { value: number | null }) => p.value != null ? p.value.toLocaleString() : "—" },
+      { colId: "etf_pgx", field: "etf_pgx" as const, headerName: "PGX", flex: 1, minWidth: 85, valueFormatter: (p: { value: number | null }) => p.value != null ? p.value.toLocaleString() : "—" },
+      { colId: "etf_fpe", field: "etf_fpe" as const, headerName: "FPE", flex: 1, minWidth: 85, valueFormatter: (p: { value: number | null }) => p.value != null ? p.value.toLocaleString() : "—" },
+      { colId: "etf_pgf", field: "etf_pgf" as const, headerName: "PGF", flex: 1, minWidth: 85, valueFormatter: (p: { value: number | null }) => p.value != null ? p.value.toLocaleString() : "—" },
+      { colId: "etf_vrp", field: "etf_vrp" as const, headerName: "VRP", flex: 1, minWidth: 85, valueFormatter: (p: { value: number | null }) => p.value != null ? p.value.toLocaleString() : "—" },
+      { colId: "etf_psk", field: "etf_psk" as const, headerName: "PSK", flex: 1, minWidth: 85, valueFormatter: (p: { value: number | null }) => p.value != null ? p.value.toLocaleString() : "—" },
+      { colId: "etf_pfxf", field: "etf_pfxf" as const, headerName: "PFXF", flex: 1, minWidth: 85, valueFormatter: (p: { value: number | null }) => p.value != null ? p.value.toLocaleString() : "—" },
+      { colId: "etf_pffd", field: "etf_pffd" as const, headerName: "PFFD", flex: 1, minWidth: 85, valueFormatter: (p: { value: number | null }) => p.value != null ? p.value.toLocaleString() : "—" },
+      { colId: "etf_eprf", field: "etf_eprf" as const, headerName: "EPRF", flex: 1, minWidth: 85, valueFormatter: (p: { value: number | null }) => p.value != null ? p.value.toLocaleString() : "—" },
+      { colId: "etf_pffa", field: "etf_pffa" as const, headerName: "PFFA", flex: 1, minWidth: 85, valueFormatter: (p: { value: number | null }) => p.value != null ? p.value.toLocaleString() : "—" },
+      { colId: "etf_pffv", field: "etf_pffv" as const, headerName: "PFFV", flex: 1, minWidth: 85, valueFormatter: (p: { value: number | null }) => p.value != null ? p.value.toLocaleString() : "—" },
+      { colId: "etf_pffr", field: "etf_pffr" as const, headerName: "PFFR", flex: 1, minWidth: 85, valueFormatter: (p: { value: number | null }) => p.value != null ? p.value.toLocaleString() : "—" },
+      { colId: "etf_spff", field: "etf_spff" as const, headerName: "SPFF", flex: 1, minWidth: 85, valueFormatter: (p: { value: number | null }) => p.value != null ? p.value.toLocaleString() : "—" },
+      { colId: "etf_pfld", field: "etf_pfld" as const, headerName: "PFLD", flex: 1, minWidth: 85, valueFormatter: (p: { value: number | null }) => p.value != null ? p.value.toLocaleString() : "—" },
+    ],
+  },
+  {
+    headerName: "ETF % of Issue",
+    children: [
+      { colId: "etf_pff_pct", field: "etf_pff_pct" as const, headerName: "PFF %", flex: 1, minWidth: 80, valueFormatter: (p: { value: number | null }) => p.value != null ? `${p.value.toFixed(2)}%` : "—" },
+      { colId: "etf_pgx_pct", field: "etf_pgx_pct" as const, headerName: "PGX %", flex: 1, minWidth: 80, valueFormatter: (p: { value: number | null }) => p.value != null ? `${p.value.toFixed(2)}%` : "—" },
+      { colId: "etf_fpe_pct", field: "etf_fpe_pct" as const, headerName: "FPE %", flex: 1, minWidth: 80, valueFormatter: (p: { value: number | null }) => p.value != null ? `${p.value.toFixed(2)}%` : "—" },
+      { colId: "etf_pgf_pct", field: "etf_pgf_pct" as const, headerName: "PGF %", flex: 1, minWidth: 80, valueFormatter: (p: { value: number | null }) => p.value != null ? `${p.value.toFixed(2)}%` : "—" },
+      { colId: "etf_vrp_pct", field: "etf_vrp_pct" as const, headerName: "VRP %", flex: 1, minWidth: 80, valueFormatter: (p: { value: number | null }) => p.value != null ? `${p.value.toFixed(2)}%` : "—" },
+      { colId: "etf_psk_pct", field: "etf_psk_pct" as const, headerName: "PSK %", flex: 1, minWidth: 80, valueFormatter: (p: { value: number | null }) => p.value != null ? `${p.value.toFixed(2)}%` : "—" },
+      { colId: "etf_pfxf_pct", field: "etf_pfxf_pct" as const, headerName: "PFXF %", flex: 1, minWidth: 80, valueFormatter: (p: { value: number | null }) => p.value != null ? `${p.value.toFixed(2)}%` : "—" },
+      { colId: "etf_pffd_pct", field: "etf_pffd_pct" as const, headerName: "PFFD %", flex: 1, minWidth: 80, valueFormatter: (p: { value: number | null }) => p.value != null ? `${p.value.toFixed(2)}%` : "—" },
+      { colId: "etf_eprf_pct", field: "etf_eprf_pct" as const, headerName: "EPRF %", flex: 1, minWidth: 80, valueFormatter: (p: { value: number | null }) => p.value != null ? `${p.value.toFixed(2)}%` : "—" },
+      { colId: "etf_pffa_pct", field: "etf_pffa_pct" as const, headerName: "PFFA %", flex: 1, minWidth: 80, valueFormatter: (p: { value: number | null }) => p.value != null ? `${p.value.toFixed(2)}%` : "—" },
+      { colId: "etf_pffv_pct", field: "etf_pffv_pct" as const, headerName: "PFFV %", flex: 1, minWidth: 80, valueFormatter: (p: { value: number | null }) => p.value != null ? `${p.value.toFixed(2)}%` : "—" },
+      { colId: "etf_pffr_pct", field: "etf_pffr_pct" as const, headerName: "PFFR %", flex: 1, minWidth: 80, valueFormatter: (p: { value: number | null }) => p.value != null ? `${p.value.toFixed(2)}%` : "—" },
+      { colId: "etf_spff_pct", field: "etf_spff_pct" as const, headerName: "SPFF %", flex: 1, minWidth: 80, valueFormatter: (p: { value: number | null }) => p.value != null ? `${p.value.toFixed(2)}%` : "—" },
+      { colId: "etf_pfld_pct", field: "etf_pfld_pct" as const, headerName: "PFLD %", flex: 1, minWidth: 80, valueFormatter: (p: { value: number | null }) => p.value != null ? `${p.value.toFixed(2)}%` : "—" },
+    ],
+  },
+  {
+    headerName: "ETF MV",
+    children: [
+      { colId: "etf_pff_mv", field: "etf_pff_mv" as const, headerName: "PFF MV", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? `$${p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—" },
+      { colId: "etf_pgx_mv", field: "etf_pgx_mv" as const, headerName: "PGX MV", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? `$${p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—" },
+      { colId: "etf_fpe_mv", field: "etf_fpe_mv" as const, headerName: "FPE MV", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? `$${p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—" },
+      { colId: "etf_pgf_mv", field: "etf_pgf_mv" as const, headerName: "PGF MV", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? `$${p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—" },
+      { colId: "etf_vrp_mv", field: "etf_vrp_mv" as const, headerName: "VRP MV", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? `$${p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—" },
+      { colId: "etf_psk_mv", field: "etf_psk_mv" as const, headerName: "PSK MV", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? `$${p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—" },
+      { colId: "etf_pfxf_mv", field: "etf_pfxf_mv" as const, headerName: "PFXF MV", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? `$${p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—" },
+      { colId: "etf_pffd_mv", field: "etf_pffd_mv" as const, headerName: "PFFD MV", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? `$${p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—" },
+      { colId: "etf_eprf_mv", field: "etf_eprf_mv" as const, headerName: "EPRF MV", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? `$${p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—" },
+      { colId: "etf_pffa_mv", field: "etf_pffa_mv" as const, headerName: "PFFA MV", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? `$${p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—" },
+      { colId: "etf_pffv_mv", field: "etf_pffv_mv" as const, headerName: "PFFV MV", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? `$${p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—" },
+      { colId: "etf_pffr_mv", field: "etf_pffr_mv" as const, headerName: "PFFR MV", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? `$${p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—" },
+      { colId: "etf_spff_mv", field: "etf_spff_mv" as const, headerName: "SPFF MV", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? `$${p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—" },
+      { colId: "etf_pfld_mv", field: "etf_pfld_mv" as const, headerName: "PFLD MV", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? `$${p.value.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "—" },
+    ],
+  },
+  {
+    headerName: "ETF Deltas",
+    headerTooltip: "Change in shares held vs 10 trading days ago. Green = ETF bought, red = ETF sold.",
+    children: [
+      { colId: "etf_pff_delta", field: "etf_pff_delta" as const, headerName: "PFF Delta", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? (p.value >= 0 ? `+${p.value.toLocaleString()}` : p.value.toLocaleString()) : "—", cellClass: (p: CellClassParams<Security>) => p.value != null ? (p.value >= 0 ? "text-green-400" : "text-red-400") : "" },
+      { colId: "etf_pgx_delta", field: "etf_pgx_delta" as const, headerName: "PGX Delta", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? (p.value >= 0 ? `+${p.value.toLocaleString()}` : p.value.toLocaleString()) : "—", cellClass: (p: CellClassParams<Security>) => p.value != null ? (p.value >= 0 ? "text-green-400" : "text-red-400") : "" },
+      { colId: "etf_fpe_delta", field: "etf_fpe_delta" as const, headerName: "FPE Delta", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? (p.value >= 0 ? `+${p.value.toLocaleString()}` : p.value.toLocaleString()) : "—", cellClass: (p: CellClassParams<Security>) => p.value != null ? (p.value >= 0 ? "text-green-400" : "text-red-400") : "" },
+      { colId: "etf_pgf_delta", field: "etf_pgf_delta" as const, headerName: "PGF Delta", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? (p.value >= 0 ? `+${p.value.toLocaleString()}` : p.value.toLocaleString()) : "—", cellClass: (p: CellClassParams<Security>) => p.value != null ? (p.value >= 0 ? "text-green-400" : "text-red-400") : "" },
+      { colId: "etf_vrp_delta", field: "etf_vrp_delta" as const, headerName: "VRP Delta", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? (p.value >= 0 ? `+${p.value.toLocaleString()}` : p.value.toLocaleString()) : "—", cellClass: (p: CellClassParams<Security>) => p.value != null ? (p.value >= 0 ? "text-green-400" : "text-red-400") : "" },
+      { colId: "etf_psk_delta", field: "etf_psk_delta" as const, headerName: "PSK Delta", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? (p.value >= 0 ? `+${p.value.toLocaleString()}` : p.value.toLocaleString()) : "—", cellClass: (p: CellClassParams<Security>) => p.value != null ? (p.value >= 0 ? "text-green-400" : "text-red-400") : "" },
+      { colId: "etf_pfxf_delta", field: "etf_pfxf_delta" as const, headerName: "PFXF Delta", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? (p.value >= 0 ? `+${p.value.toLocaleString()}` : p.value.toLocaleString()) : "—", cellClass: (p: CellClassParams<Security>) => p.value != null ? (p.value >= 0 ? "text-green-400" : "text-red-400") : "" },
+      { colId: "etf_pffd_delta", field: "etf_pffd_delta" as const, headerName: "PFFD Delta", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? (p.value >= 0 ? `+${p.value.toLocaleString()}` : p.value.toLocaleString()) : "—", cellClass: (p: CellClassParams<Security>) => p.value != null ? (p.value >= 0 ? "text-green-400" : "text-red-400") : "" },
+      { colId: "etf_eprf_delta", field: "etf_eprf_delta" as const, headerName: "EPRF Delta", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? (p.value >= 0 ? `+${p.value.toLocaleString()}` : p.value.toLocaleString()) : "—", cellClass: (p: CellClassParams<Security>) => p.value != null ? (p.value >= 0 ? "text-green-400" : "text-red-400") : "" },
+      { colId: "etf_pffa_delta", field: "etf_pffa_delta" as const, headerName: "PFFA Delta", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? (p.value >= 0 ? `+${p.value.toLocaleString()}` : p.value.toLocaleString()) : "—", cellClass: (p: CellClassParams<Security>) => p.value != null ? (p.value >= 0 ? "text-green-400" : "text-red-400") : "" },
+      { colId: "etf_pffv_delta", field: "etf_pffv_delta" as const, headerName: "PFFV Delta", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? (p.value >= 0 ? `+${p.value.toLocaleString()}` : p.value.toLocaleString()) : "—", cellClass: (p: CellClassParams<Security>) => p.value != null ? (p.value >= 0 ? "text-green-400" : "text-red-400") : "" },
+      { colId: "etf_pffr_delta", field: "etf_pffr_delta" as const, headerName: "PFFR Delta", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? (p.value >= 0 ? `+${p.value.toLocaleString()}` : p.value.toLocaleString()) : "—", cellClass: (p: CellClassParams<Security>) => p.value != null ? (p.value >= 0 ? "text-green-400" : "text-red-400") : "" },
+      { colId: "etf_spff_delta", field: "etf_spff_delta" as const, headerName: "SPFF Delta", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? (p.value >= 0 ? `+${p.value.toLocaleString()}` : p.value.toLocaleString()) : "—", cellClass: (p: CellClassParams<Security>) => p.value != null ? (p.value >= 0 ? "text-green-400" : "text-red-400") : "" },
+      { colId: "etf_pfld_delta", field: "etf_pfld_delta" as const, headerName: "PFLD Delta", flex: 1, minWidth: 95, valueFormatter: (p: { value: number | null }) => p.value != null ? (p.value >= 0 ? `+${p.value.toLocaleString()}` : p.value.toLocaleString()) : "—", cellClass: (p: CellClassParams<Security>) => p.value != null ? (p.value >= 0 ? "text-green-400" : "text-red-400") : "" },
+    ],
+  },
+  {
+    headerName: "ETF Aggregate",
+    children: [
+      {
+        colId: "etf_volume_pct",
+        field: "etf_volume_pct" as const,
+        headerName: "ETF % Volume",
+        headerTooltip: "ETF trading volume as % of security's daily volume. From calculated_metrics.",
+        flex: 1,
+        minWidth: 115,
+        valueFormatter: (p: { value: number | null }) =>
+          p.value != null ? `${p.value.toFixed(2)}%` : "—",
       },
     ],
   },
@@ -991,12 +1582,13 @@ export default function ScreenerPage() {
       <AgGridProvider modules={[AllCommunityModule]}>
         <div
           className="ag-theme-quartz"
-          style={{ height: 400, width: "100%" }}
+          style={{ height: 560, width: "100%" }}
         >
           <AgGridReact<Security>
             theme="legacy"
             columnDefs={COLUMN_DEFS}
             rowData={securities}
+            rowHeight={44}
             rowClassRules={{
               "bg-red-950/20": (params: RowClassParams<Security>) =>
                 Boolean(params.data?.price_stale),
@@ -1007,6 +1599,12 @@ export default function ScreenerPage() {
             defaultColDef={{
               sortable: true,
               filter: true,
+              wrapHeaderText: true,
+              autoHeaderHeight: true,
+            }}
+            defaultColGroupDef={{
+              wrapHeaderText: true,
+              autoHeaderHeight: true,
             }}
             suppressCellFocus={true}
             domLayout="normal"

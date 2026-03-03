@@ -303,16 +303,16 @@ Automated dividend information.
 
 All ~150 columns matching the CSV spec.
 
-- [ ] **20.1** Add Classification columns (Sector, SIC, GICS Industry)
-- [ ] **20.2** Add Fundamentals columns (Par, Coupon, Tax Deductible, Seniority, IPO, Rate Type, etc.)
-- [ ] **20.3** Add Float columns (Benchmark, Rate, Spread, Min/Max, ARRC, Pro Rata)
-- [ ] **20.4** Add Ratings columns (S&P, Moody's, Fitch with dates and outlook)
-- [ ] **20.5** Add Earnings columns (EPS, Estimated, Surprise, Next Report Date)
-- [ ] **20.6** Add ETF Holdings columns (shares for all 14 ETFs)
-- [ ] **20.7** Add ETF % of Issue columns
-- [ ] **20.8** Add ETF Market Value columns
-- [ ] **20.9** Add ETF 10-Day Delta columns (mini bar charts)
-- [ ] **20.10** Add ETF % Volume column
+- [x] **20.1** Add Classification columns (Sector, SIC, GICS Industry)
+- [x] **20.2** Add Fundamentals columns (Par, Coupon, Tax Deductible, Seniority, IPO, Rate Type, etc.)
+- [x] **20.3** Add Float columns (Benchmark, Rate, Spread, Min/Max, ARRC, Pro Rata)
+- [x] **20.4** Add Ratings columns (S&P, Moody's, Fitch with dates and outlook)
+- [x] **20.5** Add Earnings columns (EPS, Estimated, Surprise, Next Report Date)
+- [x] **20.6** Add ETF Holdings columns (shares for all 14 ETFs)
+- [x] **20.7** Add ETF % of Issue columns
+- [x] **20.8** Add ETF Market Value columns
+- [x] **20.9** Add ETF 10-Day Delta columns (mini bar charts)
+- [x] **20.10** Add ETF % Volume column
 - [ ] **20.11** Organize all columns into collapsible groups
 
 ---
