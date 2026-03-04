@@ -924,8 +924,26 @@ Clicking a symbol navigates to `/security/{symbol}`.
 ## 5. ETF Holdings
 
 **Route**: `/etf-holdings`
-**Purpose**: Explore the composition of the 14 tracked preferred stock ETFs, with historical snapshots and date comparison.
+**Purpose**: Explore the full composition of the tracked preferred stock ETFs. Daily snapshots scraped from official fund provider websites. Shows ALL holdings including those not yet in our securities database.
 **Auth**: Public page. Full ETF holdings data requires Basic+ subscription. Free-tier users see the page with a banner prompting them to upgrade for full access.
+
+**Current status**: PFF, PGX, PGF, VRP live (iShares + Invesco scrapers). FPE, PSK scrapers planned (Milestone 21C–21D).
+
+### Data Source
+
+ETF holdings are scraped directly from each fund provider's official website — no third-party API involved. The scraper runs daily at 6 AM ET. The snapshot date is taken from the fund provider's own report (always the *previous* weekday — providers publish yesterday's holdings). On backend startup, a check verifies whether all scraper ETFs have data for the expected date; if any are missing, a fetch is automatically triggered.
+
+Holdings matching against the `securities` table uses 9-digit CUSIP as the primary key. Unmatched holdings (foreign preferreds, cash, trust certificates not in our DB) are stored with `security_id=NULL` and displayed using raw ticker/name from the fund provider. The `matched` flag in the API response differentiates these.
+
+| ETF | Provider | Scraper | Status |
+|-----|----------|---------|--------|
+| PFF | BlackRock/iShares | `ishares_service.py` | ✅ Live |
+| PGX | Invesco | `invesco_service.py` | ✅ Live (Playwright, 95% match) |
+| FPE | First Trust | `first_trust_service.py` | 🔲 Planned |
+| PGF | Invesco | `invesco_service.py` | ✅ Live (Playwright, 97% match) |
+| VRP | Invesco | `invesco_service.py` | ✅ Live (Playwright, 25% match — VRP holds bond-CUSIPs outside our preferred DB) |
+| PSK | SSGA/SPDR | `ssga_service.py` | 🔲 Planned |
+| PFXF–PFLD (8 others) | VanEck, Global X, etc. | TBD | 🔲 Future |
 
 ### Layout
 
@@ -935,58 +953,79 @@ Clicking a symbol navigates to `/security/{symbol}`.
 ├──────────────────────────────────────────────────────────────────────────────┤
 │                                                                              │
 │  ┌─── Controls ──────────────────────────────────────────────────────┐     │
-│  │  ETF: [PFF - iShares Preferred ▾]    Date: [Feb 24, 2026 ▾]      │     │
-│  │                                                                    │     │
-│  │  [Compare Mode ☐]  Date From: [___]  Date To: [___]               │     │
+│  │  ETF: [PFF - iShares Preferred ▾]    Date: [2026-03-02 ▾]        │     │
 │  └───────────────────────────────────────────────────────────────────┘     │
 │                                                                              │
 │  ┌─── Holdings Table ────────────────────────────────────────────────┐     │
-│  │  Symbol │ Company      │ Sector   │ Shares  │ Weight%│ MV         │     │
-│  │─────────│──────────────│──────────│─────────│────────│────────────│     │
-│  │  ABRpD  │ Arbor Realty │ MORTGAGE │ 698,884 │ 7.60%  │ $12.2M     │     │
-│  │  ABRpE  │ Arbor Realty │ MORTGAGE │ 436,784 │ 7.60%  │ $7.6M      │     │
+│  │  Symbol │ Company      │ Sector   │ Shares  │ Weight%│ MV   │Last│CY  │  │
+│  │─────────│──────────────│──────────│─────────│────────│──────│────│────│  │
+│  │  ABRpD  │ Arbor Realty │ MORTGAGE │ 698,884 │ 7.60%  │$12.2M│25.1│7.2%│  │
+│  │  AHL    │ AHL (unmatch)│  —       │ 123,456 │ 0.80%  │ $1.2M│ —  │ — │  │
 │  │  ...                                                               │     │
 │  │                                                                    │     │
-│  │  Total holdings: 448   │   Total AUM: $XX.XB                      │     │
+│  │  Snapshot: 2026-03-02 · Total holdings: 459 · Total AUM: $XX.XB  │     │
 │  └───────────────────────────────────────────────────────────────────┘     │
 │                                                                              │
 │  [Footer]                                                                    │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-### Data Sources
+### API Endpoints
 
 | Action | API Endpoint |
 |--------|-------------|
-| Load holdings | `GET /api/etf-holdings/{etf_symbol}?date=2026-02-24` |
+| Load holdings | `GET /api/etf-holdings/{etf_symbol}?date=2026-03-02` |
 | Available dates | `GET /api/etf-holdings/{etf_symbol}/dates` |
-| Compare dates | `GET /api/etf-holdings/{etf_symbol}/compare?date_from=X&date_to=Y` |
+| Compare dates (future) | `GET /api/etf-holdings/{etf_symbol}/compare?date_from=X&date_to=Y` |
 
 ### Controls
 
-- **ETF selector**: Dropdown listing all 14 ETFs. Format: `"PFF - iShares Preferred & Income Securities ETF"`.
-  Default selection: PFF (largest by AUM).
+- **ETF selector**: Dropdown listing all 14 ETFs. Format: `"PFF – iShares Preferred & Income Securities ETF"`.
+  Default selection: PFF (largest by AUM, only one with live data currently).
 - **Date selector**: Dropdown populated with available snapshot dates from the API. Default:
-  most recent date.
-- **Compare mode toggle**: Checkbox that reveals two date pickers (Date From, Date To). When
-  enabled, the table switches to comparison view.
+  most recent date. Disabled when no dates exist for the selected ETF.
+- **Compare mode toggle** (future): Checkbox that reveals two date pickers.
 
 ### Holdings Table (Normal Mode)
 
+| Column | Description | Notes |
+|--------|-------------|-------|
+| Symbol | Security ticker (clickable → `/security/{symbol}`) | For unmatched rows, shows raw ticker from fund provider (not clickable) |
+| Company Name | Truncated to ~50 chars | For unmatched rows, shows raw name from fund provider |
+| Sector | Sector badge | Empty for unmatched rows |
+| Shares | Number of shares held, formatted with commas | From fund provider |
+| Weight% | Percentage weight in the ETF | From fund provider |
+| Market Value | USD market value of this position | From fund provider |
+| Last Price | Current price from our price feed | Empty for unmatched rows |
+| CY | Current yield | Empty for unmatched rows |
+
+**Default sort**: Weight% descending (largest holdings first).
+**Summary row**: Total holdings count and total market value.
+**Delta 10D**: Removed for now; will be re-added once multiple snapshots accumulate.
+
+### Unmatched Holdings
+
+Holdings where `matched=false` are displayed with dimmed styling to indicate they are not in our
+securities database. These are typically:
+- Foreign-domiciled preferreds (Canadian trust certificates, etc.)
+- Cash or cash-equivalent positions
+- Securities issued after our last database refresh
+
+Default behavior: unmatched rows are shown at the bottom of the table (after matched rows at the same weight level). A future filter to hide/show unmatched rows may be added.
+
+### Holdings Table (Compare Mode) — Planned
+
+When compare mode is active, the table shows the diff between two dates:
+
 | Column | Description |
 |--------|-------------|
-| Symbol | Security ticker (clickable → `/security/{symbol}`) |
-| Company Name | Truncated to ~30 chars |
-| Sector | Sector badge |
-| Shares | Number of shares held, formatted with commas |
-| Weight% | Percentage weight in the ETF |
-| Market Value | `shares × last_price`, formatted with $ and abbreviation |
-| Delta 10D | Share count change vs 10 trading days ago. Green if positive, red if negative |
-| Last Price | Current price |
-| CY | Current yield |
-
-Default sort: Weight% descending (largest holdings first).
-Summary row at the bottom: total holdings count and total market value.
+| Symbol | Security ticker |
+| Status | "Added" (green), "Removed" (red), or "Changed" (yellow) |
+| Shares (From) | Shares on the earlier date |
+| Shares (To) | Shares on the later date |
+| Shares Delta | Difference (green if positive, red if negative) |
+| Weight (From) | Weight% on earlier date |
+| Weight (To) | Weight% on later date |
 
 ### Holdings Table (Compare Mode)
 
@@ -1718,39 +1757,57 @@ The company name and CIK are displayed above the table as context.
 ## 13. Admin
 
 **Route**: `/admin`
-**Purpose**: Administrative panel for manual data entry and data quality monitoring.
+**Purpose**: Administrative panel for manual data entry, data quality monitoring, and operational controls (manual ETF fetch).
 
-**Authentication**: Requires `is_admin = true`. Non-admin users are redirected or shown a 403 page.
+**Authentication**: Protected by `X-Admin-Key` HTTP header matching the `ADMIN_API_KEY` environment variable (default: `dev-admin-key-change-me`). Key is saved to `localStorage` in the browser.
 
-> **Note**: This page is specified at a minimal level. Full detailed specifications will be
-> written when Milestone 32 is reached.
+> **Note**: Full data-quality dashboard and new security entry (Steps 34.5–34.6) are planned for a future sprint.
 
 ### Sections
 
-The admin page is organized into tabs or a sidebar-navigated layout with these sections:
+| Section | Status | Purpose |
+|---------|--------|---------|
+| **Access** | ✅ Live | Password field for `X-Admin-Key`; saved to `localStorage` |
+| **Load Security** | ✅ Live | Type-ahead search; loads a security's fields into the edit forms |
+| **Security Field Corrections** | ✅ Live | Edit 20 fields + 3 booleans for any security; `PUT /api/admin/securities/{symbol}` |
+| **Credit Ratings** | ✅ Live | Enter/update S&P, Moody's, Fitch ratings + outlook + date; `PUT /api/admin/credit-ratings/{symbol}` |
+| **ETF Holdings Data** | ✅ Live | Status table for all scraper ETFs; manual fetch trigger |
+| **Bulk CSV Upload** | 🔲 Planned | Upload a CSV of credit ratings for batch import |
+| **New Security Entry** | 🔲 Planned | Add a newly listed preferred stock |
+| **Data Quality Dashboard** | 🔲 Planned | Missing ratings, stale calculations, missing dividends counts |
 
-| Section | Purpose |
-|---------|---------|
-| **Credit Ratings Entry** | Form to enter/update S&P, Moody's, Fitch ratings for a security (by symbol) |
-| **Bulk CSV Upload** | Upload a CSV file of credit ratings for batch import |
-| **Security Data Correction** | Search for a security by symbol, edit any field, save |
-| **New Security Entry** | Form to add a newly listed preferred stock or baby bond with all required fields |
-| **Data Quality Dashboard** | Summary of data completeness: missing ratings count, stale calculations count, missing dividends count, suspended count |
+### ETF Holdings Data Section
 
-### Data Quality Dashboard Metrics
+Displays a live status table for every scraper-sourced ETF (PFF, PGX, PGF, VRP).
 
-| Metric | Description |
+**Expected date logic**: Fund providers always publish the *previous* weekday's data. "Up to date" means `latest_date == expected_date` (yesterday's weekday), not today's date. If today is Monday, the expected date is the prior Friday.
+
+| Column | Description |
 |--------|-------------|
-| Total Securities | Count of all securities in the database |
-| Missing Prices | Securities with no recent price data |
-| Missing Credit Ratings | Securities with no S&P, Moody's, or Fitch rating |
-| Missing Dividends (90d) | Securities with no dividend events in the last 90 days |
-| Suspended Dividends | Count of securities with `is_suspended = true` |
-| Stale Calculations | Securities where `calculated_at < prices.fetched_at` |
-| Missing Call Date | Count (informational, not an error -- perpetuals have no call date) |
-| Missing Maturity Date | Count (informational -- perpetuals have no maturity) |
+| ETF | Ticker symbol |
+| Source | `ishares` / `invesco` |
+| Latest Date | Most recent `snapshot_date` in DB |
+| Rows | Row count for `expected_date` |
+| Status | Green "Up to date" / Red "Missing YYYY-MM-DD" / Yellow pulsing "Running" |
+| Action | "Fetch Now" button (per ETF) |
 
-Data: `GET /api/admin/data-quality`
+Buttons:
+- **Refresh Status** — re-queries `GET /api/admin/etf-holdings/status`
+- **Fetch All Now** — calls `POST /api/admin/etf-holdings/fetch` with no body
+- **Fetch Now** (per row) — calls `POST /api/admin/etf-holdings/fetch` with `{ etf_symbols: ["PGX"] }`
+
+Fetch requests are fire-and-forget (`asyncio.create_task`). The frontend polls status every 4 s while any ETF shows `is_running: true`.
+
+### Admin API Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `GET /api/admin/securities/search?q=` | GET | Type-ahead security search |
+| `GET /api/admin/securities/{symbol}` | GET | Load full security + credit ratings |
+| `PUT /api/admin/securities/{symbol}` | PUT | Update security fields |
+| `PUT /api/admin/credit-ratings/{symbol}` | PUT | Upsert credit ratings |
+| `GET /api/admin/etf-holdings/status` | GET | Per-ETF status: `is_current`, `expected_date`, `latest_date`, `row_count`, `is_running` |
+| `POST /api/admin/etf-holdings/fetch` | POST | Trigger background fetch for `etf_symbols` (or all scraper ETFs if omitted) |
 
 ---
 

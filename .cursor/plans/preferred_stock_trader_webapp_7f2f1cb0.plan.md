@@ -379,35 +379,60 @@ Add all remaining columns to match the full CSV specification.
 
 ---
 
-## Milestone 21: ETF Holdings via FMP API
+## Milestone 21: ETF Holdings via Official Website Scrapers
 
-Fetch daily ETF holdings/constituents from FMP ETF Holdings endpoints. NO website scraping.
+Scrape daily ETF holdings directly from each fund provider's official website. No API key required.
+Holdings are matched to our `securities` table via CUSIP; unmatched holdings are stored with raw
+fields so they can still be displayed. The iShares scraper (PFF) is complete and live.
 
-- **Step 21.1**: Research FMP ETF Holdings API endpoints (constituents, holdings, historical snapshots)
-- **Step 21.2**: Add ETF holdings fetch methods to `backend/services/fmp_service.py`
-- **Step 21.3**: Test: fetch PFF holdings from the API, print symbol count and sample data
-- **Step 21.4**: Store daily PFF holdings in `etf_holdings` table (symbol, shares, weight, market value, date)
-- **Step 21.5**: Compute deltas vs previous day (shares change, weight change)
-- **Step 21.6**: Extend to all 14 ETFs (PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD)
-- **Step 21.7**: Create daily scheduled job to fetch all ETF holdings at 6 AM ET
-- **Step 21.8**: Build the ETF derived metrics: % of issue, market value, 10-day deltas, % volume
+### 21A: PFF — iShares/BlackRock ✅ COMPLETE
+- **Step 21A.1**: Discover iShares internal JSON endpoint (provides CUSIP + ISIN per holding)
+- **Step 21A.2**: Create `backend/services/ishares_service.py` (JSON primary, CSV fallback)
+- **Step 21A.3**: Normalize CUSIPs in `securities` table: pad 8-digit to 9-digit with leading zeros
+- **Step 21A.4**: Schema migration: nullable `security_id`, add `raw_ticker/name/cusip`, partial unique indexes
+- **Step 21A.5**: Update fetch job to route PFF through iShares scraper; store `source="ishares"`
+- **Step 21A.6**: Update ETF Holdings page router: outerjoin Security, COALESCE for unmatched rows
 
-**QA**: Run the fetch job manually. Check `etf_holdings` table has data. ETF columns in screener populate.
+**QA**: Run `scripts/test_ishares_store_pff.py`. Verify 459 holdings (431 matched, 28 unmatched). ETF Holdings page shows all rows with source = "ishares".
+
+### 21B: PGX, PGF, VRP — Invesco ✅ COMPLETE
+Invesco's direct download URL is protected by Cloudflare. Holdings are fetched via **Playwright**
+(headless Chromium) by navigating the holdings page, dismissing the country/audience splash modal,
+and clicking "Export data" to capture a CSV download. Uses `sync_playwright` wrapped in
+`asyncio.to_thread()` to avoid the Windows `SelectorEventLoop` subprocess limitation under uvicorn.
+The CSV has columns `Ticker | Company | Share/ Par | % TNA | CUSIP | Market value`
+with a `# as of YYYY-MM-DD` comment at the bottom (daily data, 100% CUSIP coverage for all three ETFs).
+- **Step 21B.1**: ✅ Probe Invesco via Playwright — confirmed CSV format, 100% CUSIP, daily as-of date (`scripts/_probe_invesco_all.py`)
+- **Step 21B.2**: ✅ Create `backend/services/invesco_service.py` — sync Playwright download in thread, CSV parser, `InvescoHolding` dataclass, browser storage-state caching
+- **Step 21B.3**: ✅ Update `fetch_etf_holdings.py` — define `INVESCO_ETF_SYMBOLS`, make `_fetch_holdings_for_etf` async, route PGX/PGF/VRP through `fetch_invesco_holdings`
+- **Step 21B.4**: ✅ Test + store: PGX 262 rows (95% match), PGF 100 rows (97% match), VRP 178 rows (25% match — expected, VRP holds bond-CUSIPs outside our preferred-stock DB)
+
+### 21C: FPE — First Trust
+- **Step 21C.1**: Investigate ftportfolios.com for AJAX/JSON endpoint or HTML parsing approach
+- **Step 21C.2**: Create `backend/services/first_trust_service.py`
+- **Step 21C.3**: Register FPE, test, verify match rate
+
+### 21D: PSK — SSGA/SPDR
+- **Step 21D.1**: Investigate ssga.com for programmatic download URL
+- **Step 21D.2**: Create `backend/services/ssga_service.py`
+- **Step 21D.3**: Register PSK, test, verify match rate
+
+**QA (full)**: All 6 priority ETFs (PFF, PGX, FPE, PGF, VRP, PSK) store holdings daily at 6 AM ET. ETF Holdings page shows data for each. Unmatched rows display with raw ticker/name.
 
 ---
 
-## Milestone 22: ETF Holdings Page
+## Milestone 22: ETF Holdings Page ✅ MOSTLY COMPLETE
 
 The dedicated page for exploring ETF composition.
 
-- **Step 22.1**: Create the ETF Holdings page layout -- dropdown to select one of 14 ETFs
-- **Step 22.2**: Display selected ETF's holdings in a table (symbol, shares, weight, delta, change)
-- **Step 22.3**: Add date selector to view historical snapshots
-- **Step 22.4**: Add delta highlighting (green for increases, red for decreases)
-- **Step 22.5**: Add date-range comparison (pick two dates, see what changed)
-- **Step 22.6**: Import your existing ETF Holdings CSV data as historical seed
+- **Step 22.1**: ✅ ETF Holdings page layout — dropdown to select one of 14 ETFs
+- **Step 22.2**: ✅ Holdings table: Symbol, Company, Sector, Shares, Weight %, Market Value, Last Price, CY
+- **Step 22.3**: ✅ Date selector for historical snapshots
+- **Step 22.4**: ✅ Unmatched holdings shown with raw ticker/name (`matched` flag in API response)
+- **Step 22.5**: Add delta highlighting (once ≥2 snapshots exist: green = increase, red = decrease)
+- **Step 22.6**: Add date-range comparison (pick two dates, see what changed)
 
-**QA**: Select PFF from dropdown. See all holdings. Switch dates. Compare two dates. Deltas highlighted.
+**QA**: Select PFF from dropdown. See all 459 holdings with matched/unmatched distinction. Switch dates when multiple available.
 
 ---
 
@@ -590,16 +615,22 @@ Parent company page and user comments feature.
 
 ---
 
-## Milestone 34: Admin Panel for Manual Data
+## Milestone 34: Admin Panel for Manual Data ✅ PARTIALLY COMPLETE
 
-- **Step 34.1**: Create `/admin` route protected by admin role
-- **Step 34.2**: Credit Ratings entry form: select symbol, enter S&P/Moody's/Fitch rating + outlook + date
+- **Step 34.1**: ✅ Create `/admin` route protected by `X-Admin-Key` header (`ADMIN_API_KEY` env var)
+- **Step 34.2**: ✅ Credit Ratings entry form: select symbol, enter S&P/Moody's/Fitch rating + outlook + date
 - **Step 34.3**: Bulk CSV upload for ratings
-- **Step 34.4**: Security data correction form: edit any field on a security
+- **Step 34.4**: ✅ Security data correction form: edit any field on a security (20 fields + 3 booleans)
 - **Step 34.5**: New security entry form: add a newly issued preferred stock
 - **Step 34.6**: Data quality dashboard: show which securities are missing ratings, dividends, etc.
+- **Step 34.7**: ✅ **ETF Holdings control panel** — new section in admin page:
+  - `GET /api/admin/etf-holdings/status` returns per-ETF `is_current`, `expected_date` (previous weekday), `latest_date`, `row_count`, `is_running` flag
+  - `POST /api/admin/etf-holdings/fetch` triggers a fire-and-forget `asyncio.create_task` per ETF symbol; frontend polls status every 4 s while fetches run
+  - Expected data date logic: fund providers always publish the *previous* weekday's data; "up to date" means `latest_date == expected_date`, not `== today`
+  - Frontend: table with per-ETF status badges (green Up to date / red Missing YYYY-MM-DD / yellow pulsing Running), individual "Fetch Now" and "Fetch All Now" buttons
+- **Step 34.8**: ✅ **Startup auto-fetch** (`backend/main.py`) — on every backend start, check if all scraper ETFs have data for the expected date; if any are missing, auto-trigger `run_scheduled_etf_holdings_fetch()` (runs 5 s after startup to let DB connections warm up; skips weekends)
 
-**QA**: Log in as admin. Enter a credit rating. Edit a security field. Upload a CSV. Dashboard shows data gaps.
+**QA**: Log in as admin. Enter a credit rating. Edit a security field. ETF Holdings panel shows correct status. "Fetch Now" triggers download and updates status.
 
 ---
 

@@ -5,8 +5,11 @@ Milestone 34.1: protected admin route scaffolding.
 Includes practical edit endpoints for data correction workflows.
 """
 
-from datetime import date
+import asyncio
+import logging
+from datetime import date, timedelta
 import os
+from typing import Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel
@@ -14,8 +17,36 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
+from jobs.fetch_etf_holdings import (
+    ISHARES_ETF_SYMBOLS,
+    INVESCO_ETF_SYMBOLS,
+    fetch_and_store_etf_holdings_snapshot,
+)
 from models.credit_rating import CreditRating
+from models.etf_holding import EtfHolding
 from models.security import Security
+
+logger = logging.getLogger(__name__)
+
+# All ETFs sourced from our own scrapers (no FMP key needed)
+SCRAPER_ETF_SYMBOLS: list[str] = sorted(ISHARES_ETF_SYMBOLS | INVESCO_ETF_SYMBOLS)
+
+# Track in-progress manual fetches to prevent duplicate concurrent runs
+_running_fetches: set[str] = set()
+
+
+def _expected_data_date(today: date) -> date:
+    """
+    Return the date for which ETF holdings data is expected.
+
+    Fund providers always publish the *previous* weekday's holdings.
+    If today is Monday, data is for Friday. If today is Wednesday, data is
+    for Tuesday. Weekends are never published dates.
+    """
+    expected = today - timedelta(days=1)
+    while expected.weekday() >= 5:  # Saturday=5, Sunday=6
+        expected -= timedelta(days=1)
+    return expected
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
@@ -245,3 +276,156 @@ async def update_credit_ratings(
 
     await db.flush()
     return await get_security_for_admin(symbol=security.symbol, db=db)
+
+
+# ---------------------------------------------------------------------------
+# ETF Holdings — status check and manual fetch trigger
+# ---------------------------------------------------------------------------
+
+class EtfStatusEntry(BaseModel):
+    etf_symbol: str
+    source: str
+    is_current: bool       # has data for expected_date
+    expected_date: str     # the date we expect data for (previous weekday)
+    latest_date: str | None
+    row_count: int         # rows for expected_date
+    is_running: bool
+
+
+class EtfHoldingsStatusResponse(BaseModel):
+    today: str
+    expected_date: str     # previous weekday — the date all ETFs should have
+    etfs: list[EtfStatusEntry]
+
+
+class EtfFetchRequest(BaseModel):
+    etf_symbols: list[str] | None = None  # None → all scraper ETFs
+
+
+class EtfFetchResponse(BaseModel):
+    triggered: list[str]
+    already_running: list[str]
+    message: str
+
+
+def _etf_source(symbol: str) -> str:
+    if symbol in ISHARES_ETF_SYMBOLS:
+        return "ishares"
+    if symbol in INVESCO_ETF_SYMBOLS:
+        return "invesco"
+    return "fmp"
+
+
+@router.get("/etf-holdings/status", response_model=EtfHoldingsStatusResponse)
+async def get_etf_holdings_status(
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    """
+    Return holdings status for every scraper-sourced ETF.
+
+    'is_current' is true when the ETF has data for expected_date, which is the
+    previous weekday — fund providers always publish the prior day's holdings.
+    """
+    today = date.today()
+    expected = _expected_data_date(today)
+    entries: list[EtfStatusEntry] = []
+
+    for symbol in SCRAPER_ETF_SYMBOLS:
+        latest_result = await db.execute(
+            select(func.max(EtfHolding.snapshot_date)).where(
+                EtfHolding.etf_symbol == symbol
+            )
+        )
+        latest_date: date | None = latest_result.scalar()
+
+        count_result = await db.execute(
+            select(func.count()).where(
+                EtfHolding.etf_symbol == symbol,
+                EtfHolding.snapshot_date == expected,
+            )
+        )
+        row_count: int = count_result.scalar() or 0
+
+        entries.append(EtfStatusEntry(
+            etf_symbol=symbol,
+            source=_etf_source(symbol),
+            is_current=latest_date == expected,
+            expected_date=expected.isoformat(),
+            latest_date=latest_date.isoformat() if latest_date else None,
+            row_count=row_count,
+            is_running=symbol in _running_fetches,
+        ))
+
+    return EtfHoldingsStatusResponse(
+        today=today.isoformat(),
+        expected_date=expected.isoformat(),
+        etfs=entries,
+    )
+
+
+@router.post("/etf-holdings/fetch", response_model=EtfFetchResponse)
+async def trigger_etf_holdings_fetch(
+    body: EtfFetchRequest,
+    _: None = Depends(require_admin),
+) -> Any:
+    """
+    Trigger a background ETF holdings fetch for the requested symbols.
+
+    Returns immediately — the fetch runs asynchronously. Poll
+    GET /api/admin/etf-holdings/status to check when data arrives.
+    """
+    requested = [s.strip().upper() for s in (body.etf_symbols or SCRAPER_ETF_SYMBOLS)]
+    invalid = [s for s in requested if s not in SCRAPER_ETF_SYMBOLS]
+    if invalid:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown scraper ETFs: {invalid}. Valid: {SCRAPER_ETF_SYMBOLS}",
+        )
+
+    triggered: list[str] = []
+    already_running: list[str] = []
+
+    for symbol in requested:
+        if symbol in _running_fetches:
+            already_running.append(symbol)
+            continue
+        _running_fetches.add(symbol)
+        asyncio.create_task(_background_fetch(symbol))
+        triggered.append(symbol)
+
+    parts: list[str] = []
+    if triggered:
+        parts.append(f"Triggered: {', '.join(triggered)}")
+    if already_running:
+        parts.append(f"Already running: {', '.join(already_running)}")
+
+    return EtfFetchResponse(
+        triggered=triggered,
+        already_running=already_running,
+        message=" | ".join(parts) or "Nothing to do.",
+    )
+
+
+async def _background_fetch(symbol: str) -> None:
+    """Run a single ETF holdings fetch and clear the running flag when done."""
+    try:
+        logger.info("Manual ETF fetch started for %s.", symbol)
+        result = await fetch_and_store_etf_holdings_snapshot(etf_symbol=symbol)
+        logger.info(
+            "Manual ETF fetch completed for %s: fetched=%d matched=%d unmatched=%d "
+            "inserted=%d updated=%d errors=%d",
+            symbol,
+            result.fetched_rows,
+            result.matched_rows,
+            result.unmatched_rows,
+            result.inserted_rows,
+            result.updated_rows,
+            len(result.errors),
+        )
+        if result.errors:
+            logger.warning("Manual ETF fetch errors for %s: %s", symbol, result.errors[:5])
+    except Exception:
+        logger.exception("Manual ETF fetch failed for %s.", symbol)
+    finally:
+        _running_fetches.discard(symbol)

@@ -1,9 +1,31 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { apiGet, apiPut } from "@/lib/apiClient";
+import { useEffect, useRef, useState } from "react";
+import { apiGet, apiPost, apiPut } from "@/lib/apiClient";
 
 const ADMIN_KEY_STORAGE_KEY = "pst_admin_api_key";
+
+type EtfStatusEntry = {
+  etf_symbol: string;
+  source: string;
+  is_current: boolean;      // has data for expected_date (previous weekday)
+  expected_date: string;    // the date we expect data for
+  latest_date: string | null;
+  row_count: number;
+  is_running: boolean;
+};
+
+type EtfHoldingsStatusResponse = {
+  today: string;
+  expected_date: string;    // previous weekday — what all ETFs should have
+  etfs: EtfStatusEntry[];
+};
+
+type EtfFetchResponse = {
+  triggered: string[];
+  already_running: string[];
+  message: string;
+};
 
 type AdminSecurityResponse = {
   symbol: string;
@@ -147,6 +169,13 @@ export default function AdminPage() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  // ETF Holdings section
+  const [etfStatus, setEtfStatus] = useState<EtfHoldingsStatusResponse | null>(null);
+  const [etfStatusLoading, setEtfStatusLoading] = useState(false);
+  const [etfError, setEtfError] = useState<string | null>(null);
+  const [etfSuccess, setEtfSuccess] = useState<string | null>(null);
+  const etfPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
   useEffect(() => {
     const saved = localStorage.getItem(ADMIN_KEY_STORAGE_KEY) ?? "";
     setAdminKey(saved);
@@ -228,6 +257,83 @@ export default function AdminPage() {
     setError(null);
     setSuccess("Admin key saved locally.");
   };
+
+  // ── ETF Holdings helpers ──────────────────────────────────────────────────
+
+  const loadEtfStatus = async (key?: string) => {
+    const k = key ?? adminKey;
+    if (!k) return;
+    setEtfStatusLoading(true);
+    try {
+      const data = await apiGet<EtfHoldingsStatusResponse>(
+        "/api/admin/etf-holdings/status",
+        { headers: { "X-Admin-Key": k } }
+      );
+      setEtfStatus(data);
+    } catch (err) {
+      setEtfError(err instanceof Error ? err.message : "Failed to load ETF status.");
+    } finally {
+      setEtfStatusLoading(false);
+    }
+  };
+
+  const triggerEtfFetch = async (symbols?: string[]) => {
+    if (!adminKey) {
+      setEtfError("Set your admin key first.");
+      return;
+    }
+    setEtfError(null);
+    setEtfSuccess(null);
+    try {
+      const resp = await apiPost<EtfFetchResponse, { etf_symbols?: string[] }>(
+        "/api/admin/etf-holdings/fetch",
+        symbols ? { etf_symbols: symbols } : {},
+        { headers: { "X-Admin-Key": adminKey } }
+      );
+      setEtfSuccess(resp.message);
+      // Refresh status immediately, then poll while fetches are running
+      await loadEtfStatus();
+      startEtfPoll();
+    } catch (err) {
+      setEtfError(err instanceof Error ? err.message : "Fetch trigger failed.");
+    }
+  };
+
+  const startEtfPoll = () => {
+    if (etfPollRef.current) return;
+    etfPollRef.current = setInterval(async () => {
+      if (!adminKey) return;
+      try {
+        const data = await apiGet<EtfHoldingsStatusResponse>(
+          "/api/admin/etf-holdings/status",
+          { headers: { "X-Admin-Key": adminKey } }
+        );
+        setEtfStatus(data);
+        const anyRunning = data.etfs.some((e) => e.is_running);
+        if (!anyRunning) {
+          clearInterval(etfPollRef.current!);
+          etfPollRef.current = null;
+        }
+      } catch {
+        clearInterval(etfPollRef.current!);
+        etfPollRef.current = null;
+      }
+    }, 4000);
+  };
+
+  // Load ETF status when admin key becomes available
+  useEffect(() => {
+    if (adminKey) {
+      loadEtfStatus(adminKey);
+    }
+    return () => {
+      if (etfPollRef.current) {
+        clearInterval(etfPollRef.current);
+        etfPollRef.current = null;
+      }
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminKey]);
 
   const loadSymbol = async () => {
     const symbol = symbolInput.trim().toUpperCase();
@@ -519,6 +625,116 @@ export default function AdminPage() {
             Is Tax Deductible
           </label>
         </div>
+      </section>
+
+      {/* ── ETF Holdings ──────────────────────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">ETF Holdings Data</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Scraper-sourced ETFs (PFF, PGX, PGF, VRP). Today:{" "}
+              <span className="font-medium text-slate-300">{etfStatus?.today ?? "—"}</span>
+              {" · "}Expected data for:{" "}
+              <span className="font-medium text-slate-300">
+                {etfStatus?.expected_date ?? "—"}
+              </span>
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => loadEtfStatus()}
+              disabled={!adminKey || etfStatusLoading}
+              className="rounded bg-slate-700 px-3 py-2 text-sm font-medium text-slate-100 hover:bg-slate-600 disabled:opacity-50"
+            >
+              {etfStatusLoading ? "Refreshing…" : "Refresh Status"}
+            </button>
+            <button
+              type="button"
+              onClick={() => triggerEtfFetch()}
+              disabled={!adminKey || (etfStatus?.etfs.every((e) => e.is_running) ?? false)}
+              className="rounded bg-blue-700 px-3 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+            >
+              Fetch All Now
+            </button>
+          </div>
+        </div>
+
+        {etfError ? (
+          <p className="mb-3 text-sm text-red-400">{etfError}</p>
+        ) : null}
+        {etfSuccess ? (
+          <p className="mb-3 text-sm text-green-400">{etfSuccess}</p>
+        ) : null}
+
+        {etfStatus ? (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-slate-700">
+                  <th className="py-2 pr-4 text-left font-medium text-slate-400">ETF</th>
+                  <th className="py-2 pr-4 text-left font-medium text-slate-400">Source</th>
+                  <th className="py-2 pr-4 text-left font-medium text-slate-400">Latest Date</th>
+                  <th className="py-2 pr-4 text-right font-medium text-slate-400">Rows</th>
+                  <th className="py-2 pr-4 text-left font-medium text-slate-400">Status</th>
+                  <th className="py-2 text-left font-medium text-slate-400">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {etfStatus.etfs.map((etf) => (
+                  <tr
+                    key={etf.etf_symbol}
+                    className="border-b border-slate-800 last:border-b-0"
+                  >
+                    <td className="py-2 pr-4 font-semibold text-slate-100">
+                      {etf.etf_symbol}
+                    </td>
+                    <td className="py-2 pr-4 text-slate-400">{etf.source}</td>
+                    <td className="py-2 pr-4 font-mono text-slate-300">
+                      {etf.latest_date ?? "—"}
+                    </td>
+                    <td className="py-2 pr-4 text-right font-mono text-slate-300">
+                      {etf.is_current ? etf.row_count.toLocaleString() : "—"}
+                    </td>
+                    <td className="py-2 pr-4">
+                      {etf.is_running ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-yellow-900/50 px-2 py-0.5 text-xs font-medium text-yellow-300">
+                          <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-yellow-400" />
+                          Running
+                        </span>
+                      ) : etf.is_current ? (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-900/50 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                          <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                          Up to date
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 rounded-full bg-red-900/40 px-2 py-0.5 text-xs font-medium text-red-300">
+                          <span className="inline-block h-1.5 w-1.5 rounded-full bg-red-400" />
+                          Missing {etf.expected_date}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2">
+                      <button
+                        type="button"
+                        onClick={() => triggerEtfFetch([etf.etf_symbol])}
+                        disabled={!adminKey || etf.is_running}
+                        className="rounded bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-600 disabled:opacity-50"
+                      >
+                        {etf.is_running ? "Running…" : "Fetch Now"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : adminKey ? (
+          <p className="text-sm text-slate-400">Loading ETF status…</p>
+        ) : (
+          <p className="text-sm text-slate-500">Set your admin key to view ETF status.</p>
+        )}
       </section>
 
       <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">

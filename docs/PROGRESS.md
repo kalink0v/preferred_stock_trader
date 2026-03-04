@@ -317,31 +317,73 @@ All ~150 columns matching the CSV spec.
 
 ---
 
-## Milestone 21: ETF Holdings via FMP API (8 steps)
+## Milestone 21: ETF Holdings via Official Website Scrapers
 
-ETF holdings from FMP ETF & Fund Holdings endpoints.
+**Approach changed**: FMP does not provide reliable CUSIP data for preferred ETF holdings, so we
+scrape holdings directly from each fund provider's official website. No API key required for any
+of these scrapers. PFF is live; the other 5 priority ETFs are next.
 
-- [x] **21.1** Research FMP ETF Holdings API endpoints
-- [x] **21.2** Add ETF holdings fetch methods to `fmp_service.py`
-- [x] **21.3** Test: fetch PFF holdings, print symbol count
-- [x] **21.4** Store daily PFF holdings in `etf_holdings`
-- [x] **21.5** Compute deltas vs previous day
-- [x] **21.6** Extend to all 14 ETFs
-- [x] **21.7** Scheduled job: fetch all ETF holdings daily at 6 AM ET
-- [x] **21.8** Build ETF derived metrics (% issue, MV, 10-day deltas, % volume)
+### 21A: PFF (iShares / BlackRock) ✅ COMPLETE
+
+- [x] **21A.1** Discover iShares internal JSON endpoint (`/1467271812596.ajax?tab=all&fileType=json`) — provides CUSIP + ISIN
+- [x] **21A.2** Create `backend/services/ishares_service.py` — fetch + parse PFF holdings (JSON primary, CSV fallback)
+- [x] **21A.3** Test: fetch PFF holdings, verify CUSIP coverage (`scripts/test_ishares_pff.py`)
+- [x] **21A.4** CUSIP normalization: pad all 8-digit CUSIPs in `securities` table to 9-digit with leading zeros (`scripts/_fix_cusip_padding.py`)
+- [x] **21A.5** CUSIP matching test: 431/459 matched (94%), 28 unmatched (foreign preferreds, cash) (`scripts/test_ishares_cusip_match.py`)
+- [x] **21A.6** Schema migration: `security_id` nullable, add `raw_ticker` / `raw_name` / `raw_cusip` columns, partial unique indexes (`alembic/versions/d1e2f3a4b5c6_etf_holdings_unmatched_rows.py`)
+- [x] **21A.7** Store ALL holdings (matched + unmatched): matched rows linked to `security_id`, unmatched stored with `security_id=NULL` and raw fields (`jobs/fetch_etf_holdings.py`)
+- [x] **21A.8** Route PFF through iShares scraper in `fetch_and_store_etf_holdings_snapshot`; use iShares-reported snapshot date; store `source="ishares"` (`jobs/fetch_etf_holdings.py`)
+- [x] **21A.9** Scheduler: `fetch_etf_holdings_daily` registered unconditionally (no FMP key needed for iShares ETFs); FMP ETFs skipped gracefully when key absent
+- [x] **21A.10** ETF Holdings router: `outerjoin` Security, COALESCE symbol/name/sector from Security or raw fields, `matched` flag in API response
+- [x] **21A.11** Remove `delta_10d` from API response, frontend table, and fetch logic (column kept in DB for future re-implementation)
+
+### 21B: PGX, PGF, VRP (Invesco) ✅ COMPLETE
+
+Invesco's direct download URL is blocked by Cloudflare. Holdings are downloaded via
+Playwright (headless Chromium) by navigating the holdings page, dismissing the
+country-audience splash modal, and clicking "Export data". The CSV has columns:
+`Ticker | Company | Share/ Par | % TNA | CUSIP | Market value`
+with a `# as of YYYY-MM-DD` comment in the last line. CUSIP coverage is 100%.
+
+- [x] **21B.1** Probe Invesco website for PGX/PGF/VRP — confirmed CSV format, 100% CUSIP coverage, daily "as of" date via Playwright (`scripts/_probe_invesco_all.py`)
+- [x] **21B.2** Create `backend/services/invesco_service.py` — async Playwright download, CSV parser, `InvescoHolding` dataclass, browser storage-state caching to avoid repeat splash modal
+- [x] **21B.3** Update `fetch_etf_holdings.py` — define `INVESCO_ETF_SYMBOLS`, make `_fetch_holdings_for_etf` async, route PGX/PGF/VRP through `fetch_invesco_holdings`
+- [x] **21B.4** Test: `scripts/test_invesco_service.py PGX PGF VRP` — PGX 267 holdings (100% CUSIP), PGF 100 holdings (100% CUSIP), VRP 335 holdings (100% CUSIP), all dated 2026-03-03 ✅
+- [x] **21B.5** Store test (`scripts/test_invesco_store.py`): PGX 262 rows inserted (95% match), PGF 100 rows (97% match), VRP 178 rows inserted (25% match — expected: VRP holds floating-rate bonds under common-stock tickers whose CUSIPs are absent from our preferreds DB; all unmatched stored with `security_id=NULL`) ✅
+- [x] **21B.6** Match rate confirmed: PGX 95%, PGF 97%, VRP 25% (data coverage gap, not a bug — VRP's bond CUSIPs are outside the preferred-stock universe in our DB) ✅
+
+### 21C: FPE (First Trust) — TODO
+
+First Trust hosts holdings at `https://www.ftportfolios.com/Retail/Etf/EtfHoldings.aspx?Ticker=FPE`.
+The page is server-rendered HTML; may have an AJAX endpoint — investigate before building.
+
+- [ ] **21C.1** Probe ftportfolios.com: identify whether there is an AJAX/JSON endpoint or whether HTML parsing (BeautifulSoup) is required
+- [ ] **21C.2** Create `backend/services/first_trust_service.py` — fetch + parse FPE holdings
+- [ ] **21C.3** Add FPE to `ETF_SCRAPER_CATALOG`
+- [ ] **21C.4** Test script + match rate verification
+
+### 21D: PSK (SPDR / State Street) — TODO
+
+State Street (SSGA) hosts PSK at `https://www.ssga.com/us/en/individual/etfs/spdr-ice-preferred-securities-etf-psk`.
+SSGA's holdings download patterns need investigation.
+
+- [ ] **21D.1** Probe SSGA website: find direct holdings download URL or AJAX endpoint for PSK
+- [ ] **21D.2** Create `backend/services/ssga_service.py` — fetch + parse PSK holdings
+- [ ] **21D.3** Add PSK to `ETF_SCRAPER_CATALOG`
+- [ ] **21D.4** Test script + match rate verification
 
 ---
 
-## Milestone 22: ETF Holdings Page (6 steps)
+## Milestone 22: ETF Holdings Page
 
 Dedicated page for exploring ETF composition.
 
 - [x] **22.1** Create ETF Holdings page layout -- dropdown for 14 ETFs
-- [x] **22.2** Display holdings table (symbol, shares, weight, delta, change)
-- [ ] **22.3** Add date selector for historical snapshots
-- [ ] **22.4** Add delta highlighting (green = increase, red = decrease)
-- [ ] **22.5** Add date-range comparison (pick two dates)
-- [ ] **22.6** Import existing ETF Holdings CSV as historical seed
+- [x] **22.2** Display holdings table: Symbol, Company, Sector, Shares, Weight %, Market Value, Last Price, CY
+- [x] **22.3** Date selector for historical snapshots
+- [x] **22.4** Unmatched holdings shown with raw ticker/name and `matched=false` flag
+- [ ] **22.5** Add delta highlighting: when multiple dates exist, color-code share changes (green = increase, red = decrease)
+- [ ] **22.6** Add date-range comparison (pick two dates, see what changed)
 
 ---
 
@@ -516,16 +558,18 @@ Search EDGAR filings.
 
 ---
 
-## Milestone 34: Admin Panel (6 steps)
+## Milestone 34: Admin Panel (8 steps)
 
-Manual data entry for ratings, corrections, new securities.
+Manual data entry for ratings, corrections, new securities, and operational ETF data controls.
 
-- [x] **34.1** Create `/admin` route protected by admin role
+- [x] **34.1** Create `/admin` route protected by `X-Admin-Key` header (`ADMIN_API_KEY` env var)
 - [x] **34.2** Credit Ratings entry form (S&P, Moody's, Fitch + outlook + date)
 - [ ] **34.3** Bulk CSV upload for ratings
-- [x] **34.4** Security data correction form (edit any field)
+- [x] **34.4** Security data correction form (edit any field — 20 fields + 3 booleans)
 - [ ] **34.5** New security entry form
 - [ ] **34.6** Data quality dashboard (missing ratings, dividends, etc.)
+- [x] **34.7** ETF Holdings control panel: `GET /api/admin/etf-holdings/status` + `POST /api/admin/etf-holdings/fetch`; per-ETF status table with "Up to date" / "Missing YYYY-MM-DD" / "Running" badges; "Fetch Now" per ETF + "Fetch All Now"; auto-polls every 4 s while running. Expected-date logic: fund providers publish the *previous* weekday's data — "up to date" = `latest_date == expected_date`, not today.
+- [x] **34.8** Startup auto-fetch (`backend/main.py`): on every backend start, checks if all scraper ETFs have data for the expected date; triggers `run_scheduled_etf_holdings_fetch()` automatically if any are missing (5 s delay, skips weekends)
 
 ---
 
@@ -615,8 +659,11 @@ Go live on the internet.
 | M18: Technicals | 1/7 | In Progress |
 | M19: Dividends | 6/6 | Complete |
 | M20: All Columns | 0/11 | Not Started |
-| M21: ETF Holdings API | 0/8 | Not Started |
-| M22: ETF Page | 0/6 | Not Started |
+| M21A: PFF Scraper (iShares) | 11/11 | Complete |
+| M21B: Invesco Scrapers (PGX/PGF/VRP) | 0/6 | Not Started |
+| M21C: First Trust Scraper (FPE) | 0/4 | Not Started |
+| M21D: SSGA Scraper (PSK) | 0/4 | Not Started |
+| M22: ETF Page | 4/6 | In Progress |
 | M23: Homepage | 0/11 | Not Started |
 | M24: News | 0/8 | Not Started |
 | M25: Calendar | 0/7 | Not Started |

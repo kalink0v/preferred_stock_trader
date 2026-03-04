@@ -128,7 +128,7 @@ importer (`backend/scripts/import_csv.py`).
 | PFF–PFLD (14 columns) | etf_holdings | shares (per ETF per symbol per date) |
 | PFF %–PFLD % (14 columns) | etf_holdings | weight_pct |
 | PFF MV–PFLD MV (14 columns) | etf_holdings | market_value |
-| PFF Delta–PFLD Delta (14 columns) | etf_holdings | delta_10d |
+| PFF Delta–PFLD Delta (14 columns) | etf_holdings | delta_10d (future — requires ≥2 snapshots) |
 | ETF % volume | calculated_metrics | etf_volume_pct |
 
 ---
@@ -357,25 +357,37 @@ Credit ratings from the three major agencies. One row per security (latest known
 
 ## 7. etf_holdings
 
-Daily snapshots of ETF holdings for each of the 14 tracked ETFs. One row per (etf, security, date).
-Used for ETF Holdings page, ETF columns in screener, and 10-day delta calculations.
+Daily snapshots of ETF holdings for each of the 14 tracked ETFs.
+Scraped directly from official fund provider websites — no API key required.
+
+**Data flow**: Official website scraper → `ishares_service` / `invesco_service` / … → CUSIP matching
+against `securities` table → store all holdings (matched + unmatched) in this table.
+
+Each row is either:
+- **Matched**: `security_id` is set → links to a known security in our database
+- **Unmatched**: `security_id` is NULL → foreign-domiciled preferred, cash, or holding not yet in our database; stored with raw fields for display purposes
 
 **Primary key**: `id`
-**Foreign key**: `security_id → securities.id`
-**Unique constraint**: `(etf_symbol, security_id, snapshot_date)`
+**Foreign key**: `security_id → securities.id` (nullable)
+**Unique indexes**:
+- `uq_etf_holdings_matched` on `(etf_symbol, security_id, snapshot_date)` WHERE `security_id IS NOT NULL`
+- `uq_etf_holdings_unmatched` on `(etf_symbol, raw_ticker, snapshot_date)` WHERE `security_id IS NULL`
 **Index**: `etf_symbol, snapshot_date DESC`, `security_id, snapshot_date DESC`
 
-| Column | Type | Nullable | CSV Column | Description |
-|--------|------|----------|------------|-------------|
-| `id` | INTEGER | NO | — | Auto-increment primary key |
-| `etf_symbol` | VARCHAR(10) | NO | — | The ETF ticker. One of: `PFF`, `PGX`, `FPE`, `PGF`, `VRP`, `PSK`, `PFXF`, `PFFD`, `EPRF`, `PFFA`, `PFFV`, `PFFR`, `SPFF`, `PFLD`. |
-| `security_id` | INTEGER | NO | — | Foreign key to `securities.id` (the held security). |
-| `snapshot_date` | DATE | NO | — | Date this holding snapshot was taken. |
-| `shares` | BIGINT | YES | PFF, PGX, … | Number of shares of this security held by the ETF on the snapshot date. CSV columns are named after the ETF (e.g., `PFF` column = shares held by PFF ETF). |
-| `weight_pct` | DECIMAL(8,4) | YES | PFF %, PGX %, … | This security's weight as a percentage of the ETF's total AUM. |
-| `market_value` | DECIMAL(18,2) | YES | PFF MV, PGX MV, … | Market value (USD) of this position: `shares × last_price`. |
-| `delta_10d` | DECIMAL(14,2) | YES | PFF Delta, PGX Delta, … | Change in `shares` vs. 10 trading days ago. Positive = ETF bought shares, Negative = ETF sold shares. The CSV stores this as objects `[object Object]` — this data must be re-derived from two snapshots. |
-| `source` | VARCHAR(20) | YES | — | Data source: `"fmp"` or `"csv_import"`. |
+| Column | Type | Nullable | Description |
+|--------|------|----------|-------------|
+| `id` | INTEGER | NO | Auto-increment primary key |
+| `etf_symbol` | VARCHAR(10) | NO | The ETF ticker. One of the 14 tracked ETFs. |
+| `security_id` | INTEGER | YES | FK to `securities.id`. NULL for unmatched holdings. |
+| `snapshot_date` | DATE | NO | Date this holding snapshot was taken (from the fund provider, not today's date). |
+| `shares` | BIGINT | YES | Number of shares held by the ETF on this date. |
+| `weight_pct` | DECIMAL(8,4) | YES | This holding's weight as a percentage of the ETF's total AUM. |
+| `market_value` | DECIMAL(18,2) | YES | Market value (USD) of this position as reported by the fund provider. |
+| `delta_10d` | DECIMAL(14,2) | YES | Reserved for future use. Change in shares vs. 10 trading days prior. Not currently populated — requires multiple stored snapshots. |
+| `source` | VARCHAR(20) | YES | Scraper source: `"ishares"`, `"invesco"`, `"first_trust"`, `"ssga"`. |
+| `raw_ticker` | VARCHAR(20) | YES | Ticker as reported by the fund provider. Populated for unmatched rows; also used for deduplication. |
+| `raw_name` | VARCHAR(200) | YES | Security name as reported by the fund provider. |
+| `raw_cusip` | VARCHAR(20) | YES | CUSIP as reported by the fund provider (9-digit, leading-zero padded). |
 
 **ETF Reference List**:
 

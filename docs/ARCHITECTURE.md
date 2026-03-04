@@ -20,7 +20,7 @@ It is a **public paid SaaS product** with free and paid subscription tiers (via 
 | **Screener** | AG Grid table with 150+ columns. 5 preset views (Overview, Yield, Dividend, ETF Exposure, Fundamentals). Save/load screener configs. Sortable, filterable, columns togglable. |
 | **Security Detail** | Full profile page for a single preferred stock or baby bond: TradingView chart, key stats, all yield variants, dividend history, floating rate params, credit ratings, technical indicators, ETF exposure, related securities, user comments |
 | **Common Stock** | Parent company page: common stock chart, fundamentals (P/E, EPS, market cap), list of all preferred issues from this company |
-| **ETF Holdings** | Track 14 preferred-stock ETFs (PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD). Daily snapshots, date comparison, deltas. Public page; full data for paid users. |
+| **ETF Holdings** | Track 14 preferred-stock ETFs (PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD). Daily snapshots scraped from official fund provider websites. Shows all holdings including those not in our securities database. Public page; full data for paid users. |
 | **News** | Aggregated financial news filtered for preferred stock relevance |
 | **Calendar** | Dividend calendar (weekly timeline of ex-dates) + Earnings calendar (parent company earnings) |
 | **Maps** | D3.js treemap heatmap of parent companies (common stocks) grouped by GICS Industry, colored by change% or avg preferred CY, sized by market cap or preferred issue count |
@@ -82,14 +82,15 @@ standard for quantitative finance. Python is also superior for data pipelines an
 **Why PostgreSQL?** Complex screener queries with multi-column filters, time-series ETF data with
 proper indexing, JSONB for flexible fields (ETF delta arrays), full-text search for news.
 
-### External APIs
+### External Data Sources
 
-> **IMPORTANT**: We do NOT scrape fund websites for ETF holdings. All market data comes from
-> proper APIs. If we ever need data not covered below, research available APIs first.
-
-| API | Cost | Data Provided |
-|-----|------|---------------|
-| **Financial Modeling Prep (FMP)** | ~$149/mo (Ultimate) | **Primary unified data provider.** Base URL: `financialmodelingprep.com`. Real-time stock quotes (batch), historical prices (EOD + intraday), dividends (history + calendar), earnings (reports + calendar), ETF holdings/constituents, company profiles and fundamentals (P/E, EPS, revenue), technical indicators (RSI, SMA, EMA), SEC filings, financial news, economic calendar, treasury rates. |
+| Source | Cost | Data Provided |
+|--------|------|---------------|
+| **Financial Modeling Prep (FMP)** | ~$149/mo (Ultimate) | **Primary unified data provider.** Base URL: `financialmodelingprep.com`. Real-time stock quotes (batch), historical prices (EOD + intraday), dividends (history + calendar), earnings (reports + calendar), company profiles and fundamentals (P/E, EPS, revenue), technical indicators (RSI, SMA, EMA), SEC filings, financial news, economic calendar, treasury rates. **Not used for ETF holdings.** |
+| **iShares / BlackRock website** | Free (scraping) | PFF daily holdings with CUSIP, ISIN, shares, weight, market value. Endpoint: internal JSON API (`/1467271812596.ajax?tab=all&fileType=json`). No key required. |
+| **Invesco website** | Free (scraping) | PGX, PGF, VRP daily holdings CSV. Holdings page: `https://www.invesco.com/us/financial-products/etfs/holdings?audienceType=Investor&ticker=PGX`. Direct download URL is Cloudflare-protected — requires **Playwright** (headless Chromium). Uses `sync_playwright` wrapped in `asyncio.to_thread()` to avoid the Windows asyncio `SelectorEventLoop` subprocess limitation. Dismisses country/audience splash modal, clicks "Export data", captures CSV. Browser storage state cached in `.invesco_browser_state.json`. 100% CUSIP coverage. |
+| **First Trust website** | Free (scraping) | FPE holdings. URL: `https://www.ftportfolios.com/Retail/Etf/EtfHoldings.aspx?Ticker=FPE`. Likely HTML scraping or AJAX endpoint. |
+| **SSGA (State Street) website** | Free (scraping) | PSK holdings. URL: `https://www.ssga.com/us/en/individual/etfs/spdr-ice-preferred-securities-etf-psk`. Download URL pattern TBD. |
 | **FRED API** | Free | Benchmark rates: SOFR, Treasury yields (5Y, 10Y, 30Y). Authoritative source for interest rates. |
 | **SEC EDGAR** | Free (10 req/sec) | Company filings, prospectus data |
 | ~~Finnhub~~ | ~~Free tier~~ | ~~Financial news~~ -- **Replaced by FMP news endpoints** |
@@ -207,8 +208,12 @@ Preferred_Stock_Trader_WEBAPP/
 │   │   ├── xirr.py               # XIRR solver using scipy
 │   │   └── technical_indicators.py # RSI, VWAP, 52W HL%, Spread
 │   │
-│   ├── services/                 # External API integrations
-│   │   ├── fmp_service.py        # FMP: prices, dividends, earnings, ETF holdings, fundamentals, news, SEC filings
+│   ├── services/                 # External data integrations
+│   │   ├── fmp_service.py        # FMP: prices, dividends, earnings, fundamentals, news, SEC filings
+│   │   ├── ishares_service.py    # iShares/BlackRock scraper: PFF holdings (JSON endpoint, no key)
+│   │   ├── invesco_service.py    # Invesco scraper: PGX, PGF, VRP (Playwright CSV download)
+│   │   ├── first_trust_service.py# First Trust scraper: FPE holdings [TODO]
+│   │   ├── ssga_service.py       # SSGA/SPDR scraper: PSK holdings [TODO]
 │   │   ├── fred_service.py       # FRED: SOFR, Treasury rates
 │   │   └── edgar_service.py      # SEC EDGAR: filings (fallback if FMP coverage insufficient)
 │   │
@@ -217,7 +222,7 @@ Preferred_Stock_Trader_WEBAPP/
 │   │   ├── fetch_prices.py       # Every 1-5 min during market hours
 │   │   ├── fetch_benchmarks.py   # Daily at 7 AM ET
 │   │   ├── fetch_dividends.py    # Daily at 7:30 AM ET
-│   │   ├── fetch_etf_holdings.py # Daily at 6 AM ET (via FMP ETF Holdings API)
+│   │   ├── fetch_etf_holdings.py # Daily at 6 AM ET (PFF via iShares scraper; others via Invesco/FT/SSGA scrapers)
 │   │   ├── fetch_news.py         # Every 6 hours
 │   │   └── recalculate_yields.py # Triggered after price/rate updates
 │   │
@@ -283,7 +288,8 @@ graph TB
   end
 
   subgraph externalAPIs [External APIs]
-    FMP["FMP API<br/>(prices, dividends,<br/>earnings, ETF holdings,<br/>fundamentals, news)"]
+    FMP["FMP API<br/>(prices, dividends,<br/>earnings, fundamentals, news)"]
+    Scrapers["Fund Website Scrapers<br/>(iShares→PFF, Invesco→PGX/PGF/VRP,<br/>First Trust→FPE, SSGA→PSK)"]
     FRED["FRED API"]
     EDGAR["SEC EDGAR"]
   end
@@ -294,7 +300,8 @@ graph TB
   FastAPI --> CalcEngine
   CalcEngine -->|"Read prices, dividends<br/>Write calculated_metrics"| Postgres
 
-  Scheduler -->|"Every 5 min: prices<br/>Daily: dividends, ETF holdings<br/>Every 6 hours: news"| FMP
+  Scheduler -->|"Every 5 min: prices<br/>Daily: dividends<br/>Every 6 hours: news"| FMP
+  Scheduler -->|"Daily 6AM ET: ETF holdings"| Scrapers
   Scheduler -->|"Daily"| FRED
   Scheduler -->|"Weekly"| EDGAR
   Scheduler -->|"Store fetched data"| Postgres
@@ -343,9 +350,14 @@ losing source data.
 
 ### 3. ETF holdings as daily snapshots
 
-Each day's ETF holdings are stored as a separate row per (etf, symbol, date). This allows
-historical comparison and delta calculation. The `etf_holdings` table will grow by ~6,300 rows/day
-(~450 symbols x 14 ETFs) -- about 1.6M rows/year, which PostgreSQL handles easily.
+Each day's ETF holdings are stored as a separate row per (etf, holding, date). This allows
+historical comparison and future delta calculation. Holdings that cannot be matched to a security
+in our database are stored with `security_id=NULL` and raw fields (`raw_ticker`, `raw_name`,
+`raw_cusip`) so they can still be displayed on the ETF Holdings page.
+
+CUSIP matching (9-digit, leading-zero padded) is the primary match method; ticker alias matching
+is the fallback. The `etf_holdings` table will grow by ~450 rows/day per ETF scraped — about
+164,000 rows/year per ETF, easily handled by PostgreSQL with the partial unique indexes.
 
 ### 4. Credit ratings are manual initially
 

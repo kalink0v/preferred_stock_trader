@@ -1,14 +1,18 @@
 """
 ETF holdings fetch and store job.
 
-Step 21.4: fetch one ETF snapshot (PFF first) and upsert rows into etf_holdings.
+PFF       → iShares/BlackRock website scraper (no API key required).
+PGX/PGF/VRP → Invesco website scraper via Playwright (no API key required).
+Others    → FMP API (requires FMP_API_KEY).
 """
 
 from __future__ import annotations
 
+import logging
+import re
 from dataclasses import dataclass, field
 from datetime import date
-import re
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -16,19 +20,30 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from database import async_session_maker
 from models.etf_holding import EtfHolding
 from models.security import Security
-from services.fmp_service import FMPETFHolding, FMPService
+from services.fmp_service import FMPService
+from services.ishares_service import ISHARES_ETF_CATALOG, fetch_ishares_holdings
+from services.invesco_service import INVESCO_ETF_CATALOG, fetch_invesco_holdings
+
+logger = logging.getLogger(__name__)
+
+# ETFs sourced from the iShares website scraper (no FMP key required)
+ISHARES_ETF_SYMBOLS: frozenset[str] = frozenset(ISHARES_ETF_CATALOG.keys())
+
+# ETFs sourced from the Invesco website scraper (no FMP key required)
+INVESCO_ETF_SYMBOLS: frozenset[str] = frozenset(INVESCO_ETF_CATALOG.keys())
 
 
 @dataclass
 class EtfHoldingsStoreResult:
     etf_symbol: str
     snapshot_date: date
+    source: str = "unknown"
     fetched_rows: int = 0
     matched_rows: int = 0
+    unmatched_rows: int = 0
     unmatched_symbols: list[str] = field(default_factory=list)
     inserted_rows: int = 0
     updated_rows: int = 0
-    delta_rows: int = 0
     errors: list[str] = field(default_factory=list)
 
 
@@ -40,7 +55,6 @@ class EtfHoldingsBulkStoreResult:
     failed_etfs: int = 0
     inserted_rows: int = 0
     updated_rows: int = 0
-    delta_rows: int = 0
     fetched_rows: int = 0
     matched_rows: int = 0
     unmatched_symbols: list[str] = field(default_factory=list)
@@ -51,7 +65,6 @@ class EtfHoldingsBulkStoreResult:
 def _shares_to_int(value: float | None) -> int | None:
     if value is None:
         return None
-    # FMP returns shares as numeric; store rounded integer share counts in BIGINT.
     return int(round(value))
 
 
@@ -78,6 +91,35 @@ def _normalize_cusip_key(value: str | None) -> str:
     return re.sub(r"[^A-Z0-9]", "", value.strip().upper())
 
 
+async def _fetch_holdings_for_etf(
+    etf_symbol: str,
+    fmp_service: FMPService | None,
+) -> tuple[list[Any], str, date | None]:
+    """
+    Fetch holdings for one ETF from the appropriate source.
+
+    Returns (holdings, source_tag, snapshot_date_override).
+    snapshot_date_override is set when the source reports the official date;
+    None means the caller should use the scheduled date.
+    """
+    if etf_symbol in ISHARES_ETF_SYMBOLS:
+        fetch_result = fetch_ishares_holdings(etf_symbol)
+        if fetch_result.errors and not fetch_result.holdings:
+            raise RuntimeError(f"iShares fetch failed: {'; '.join(fetch_result.errors)}")
+        return fetch_result.holdings, "ishares", fetch_result.snapshot_date
+
+    if etf_symbol in INVESCO_ETF_SYMBOLS:
+        fetch_result = await fetch_invesco_holdings(etf_symbol)
+        if fetch_result.errors and not fetch_result.holdings:
+            raise RuntimeError(f"Invesco fetch failed: {'; '.join(fetch_result.errors)}")
+        return fetch_result.holdings, "invesco", fetch_result.snapshot_date
+
+    if fmp_service is None:
+        raise RuntimeError("FMP_API_KEY is required for non-scraper ETFs.")
+    holdings = fmp_service.fetch_etf_holdings(etf_symbol)
+    return holdings, "fmp", None
+
+
 async def fetch_and_store_etf_holdings_snapshot(
     *,
     etf_symbol: str = "PFF",
@@ -85,22 +127,41 @@ async def fetch_and_store_etf_holdings_snapshot(
     session_maker: async_sessionmaker = async_session_maker,
     fmp_service: FMPService | None = None,
 ) -> EtfHoldingsStoreResult:
+    """
+    Fetch and upsert one ETF's holdings snapshot.
+
+    PFF → iShares scraper (snapshot date comes from iShares response).
+    Others → FMP API.
+    All unmatched holdings are stored with security_id=None and raw fields.
+    """
     normalized_etf = etf_symbol.strip().upper()
     if not normalized_etf:
         raise ValueError("etf_symbol is required.")
 
-    resolved_snapshot_date = snapshot_date or date.today()
-    service = fmp_service or FMPService()
-    holdings = service.fetch_etf_holdings(normalized_etf)
+    _no_fmp_needed = normalized_etf in ISHARES_ETF_SYMBOLS or normalized_etf in INVESCO_ETF_SYMBOLS
+    service: FMPService | None = fmp_service or (None if _no_fmp_needed else FMPService())
+    holdings, source_tag, date_override = await _fetch_holdings_for_etf(normalized_etf, service)
+
+    # Use the source-reported date for iShares; fall back to caller-supplied or today
+    resolved_snapshot_date = date_override or snapshot_date or date.today()
+
     result = EtfHoldingsStoreResult(
         etf_symbol=normalized_etf,
         snapshot_date=resolved_snapshot_date,
+        source=source_tag,
         fetched_rows=len(holdings),
     )
     if not holdings:
+        result.errors.append(f"No holdings returned from {source_tag} for {normalized_etf}.")
         return result
 
+    logger.info(
+        "Fetched %d holdings for %s from %s (date=%s)",
+        len(holdings), normalized_etf, source_tag, resolved_snapshot_date,
+    )
+
     async with session_maker() as session:
+        # Build lookup maps from securities table
         security_rows = await session.execute(select(Security.id, Security.symbol, Security.cusip))
         alias_to_security_id: dict[str, int] = {}
         compact_to_security_id: dict[str, int] = {}
@@ -117,7 +178,10 @@ async def fetch_and_store_etf_holdings_snapshot(
             if normalized_cusip:
                 cusip_to_security_id.setdefault(normalized_cusip, security_id)
 
-        matched_by_security_id: dict[int, FMPETFHolding] = {}
+        # Classify each holding as matched or unmatched
+        matched_by_security_id: dict[int, Any] = {}
+        unmatched_holdings: list[Any] = []
+
         for holding in holdings:
             holding_symbol = holding.symbol.strip().upper()
             security_id = cusip_to_security_id.get(_normalize_cusip_key(holding.cusip))
@@ -127,98 +191,128 @@ async def fetch_and_store_etf_holdings_snapshot(
                 security_id = compact_to_security_id.get(_normalize_symbol_key(holding_symbol))
             if security_id is None:
                 result.unmatched_symbols.append(holding_symbol)
+                unmatched_holdings.append(holding)
                 continue
-            existing_holding = matched_by_security_id.get(security_id)
-            if existing_holding is None:
+            # De-duplicate: keep highest market_value when same security maps to multiple rows
+            existing_h = matched_by_security_id.get(security_id)
+            if existing_h is None:
                 matched_by_security_id[security_id] = holding
                 continue
-
-            existing_mv = existing_holding.market_value or 0.0
+            existing_mv = existing_h.market_value or 0.0
             incoming_mv = holding.market_value or 0.0
             if incoming_mv > existing_mv:
                 matched_by_security_id[security_id] = holding
             result.errors.append(
-                f"{holding_symbol}: duplicate mapped security_id={security_id}; kept higher market_value row"
+                f"{holding_symbol}: duplicate security_id={security_id}; kept higher market_value row"
             )
 
         result.matched_rows = len(matched_by_security_id)
-        if not matched_by_security_id:
-            return result
+        result.unmatched_rows = len(unmatched_holdings)
 
-        security_ids = list(matched_by_security_id.keys())
-        existing_rows = await session.execute(
-            select(EtfHolding).where(
-                EtfHolding.etf_symbol == normalized_etf,
-                EtfHolding.snapshot_date == resolved_snapshot_date,
-                EtfHolding.security_id.in_(security_ids),
-            )
-        )
-        existing_by_security_id = {
-            row.security_id: row for row in existing_rows.scalars().all()
-        }
-
-        # Step 21.5: compute deltas versus most recent prior snapshot date.
-        previous_snapshot_date = await session.scalar(
-            select(EtfHolding.snapshot_date)
-            .where(
-                EtfHolding.etf_symbol == normalized_etf,
-                EtfHolding.snapshot_date < resolved_snapshot_date,
-            )
-            .order_by(EtfHolding.snapshot_date.desc())
-            .limit(1)
-        )
-        previous_shares_by_security_id: dict[int, int | None] = {}
-        if previous_snapshot_date is not None:
-            previous_rows = await session.execute(
-                select(EtfHolding.security_id, EtfHolding.shares).where(
+        # ── Upsert MATCHED rows ───────────────────────────────────────────────
+        if matched_by_security_id:
+            security_ids = list(matched_by_security_id.keys())
+            existing_rows = await session.execute(
+                select(EtfHolding).where(
                     EtfHolding.etf_symbol == normalized_etf,
-                    EtfHolding.snapshot_date == previous_snapshot_date,
+                    EtfHolding.snapshot_date == resolved_snapshot_date,
                     EtfHolding.security_id.in_(security_ids),
                 )
             )
-            previous_shares_by_security_id = {
-                security_id: shares for security_id, shares in previous_rows.all()
+            existing_by_security_id = {
+                row.security_id: row for row in existing_rows.scalars().all()
             }
 
-        for security_id, holding in matched_by_security_id.items():
-            existing = existing_by_security_id.get(security_id)
-            shares_value = _shares_to_int(holding.shares)
-            previous_shares = previous_shares_by_security_id.get(security_id)
-            delta_prev_day: float | None = None
-            if shares_value is not None:
-                if previous_snapshot_date is None:
-                    delta_prev_day = None
-                elif previous_shares is None:
-                    delta_prev_day = float(shares_value)
-                else:
-                    delta_prev_day = float(shares_value - previous_shares)
-            if delta_prev_day is not None:
-                result.delta_rows += 1
-            if existing is None:
-                session.add(
-                    EtfHolding(
+            for security_id, holding in matched_by_security_id.items():
+                existing = existing_by_security_id.get(security_id)
+                shares_value = _shares_to_int(holding.shares)
+
+                if existing is None:
+                    session.add(EtfHolding(
                         etf_symbol=normalized_etf,
                         security_id=security_id,
                         snapshot_date=resolved_snapshot_date,
                         shares=shares_value,
                         weight_pct=holding.weight_pct,
                         market_value=holding.market_value,
-                        delta_10d=delta_prev_day,
-                        source="fmp",
+                        source=source_tag,
+                    ))
+                    result.inserted_rows += 1
+                else:
+                    existing.shares = shares_value
+                    existing.weight_pct = holding.weight_pct
+                    existing.market_value = holding.market_value
+                    existing.source = source_tag
+                    result.updated_rows += 1
+
+        # ── Upsert UNMATCHED rows (security_id=None, raw fields stored) ───────
+        if unmatched_holdings:
+            # Deduplicate by raw_ticker (keep highest market_value).
+            # Skip cash/placeholder rows (ticker == etf_symbol or empty).
+            deduped_unmatched: dict[str, Any] = {}
+            for holding in unmatched_holdings:
+                raw_ticker = holding.symbol.strip().upper()
+                if not raw_ticker or raw_ticker == normalized_etf:
+                    continue
+                existing_h = deduped_unmatched.get(raw_ticker)
+                if existing_h is None:
+                    deduped_unmatched[raw_ticker] = holding
+                elif (holding.market_value or 0.0) > (existing_h.market_value or 0.0):
+                    deduped_unmatched[raw_ticker] = holding
+
+            if deduped_unmatched:
+                raw_tickers = list(deduped_unmatched.keys())
+                existing_unmatched = await session.execute(
+                    select(EtfHolding).where(
+                        EtfHolding.etf_symbol == normalized_etf,
+                        EtfHolding.snapshot_date == resolved_snapshot_date,
+                        EtfHolding.security_id.is_(None),
+                        EtfHolding.raw_ticker.in_(raw_tickers),
                     )
                 )
-                result.inserted_rows += 1
-                continue
+                existing_unmatched_by_ticker = {
+                    row.raw_ticker: row for row in existing_unmatched.scalars().all()
+                }
 
-            existing.shares = shares_value
-            existing.weight_pct = holding.weight_pct
-            existing.market_value = holding.market_value
-            existing.delta_10d = delta_prev_day
-            existing.source = "fmp"
-            result.updated_rows += 1
+                for raw_ticker, holding in deduped_unmatched.items():
+                    existing = existing_unmatched_by_ticker.get(raw_ticker)
+                    shares_value = _shares_to_int(holding.shares)
+                    raw_cusip = getattr(holding, "cusip", None)
+                    raw_name = holding.name
+
+                    if existing is None:
+                        session.add(EtfHolding(
+                            etf_symbol=normalized_etf,
+                            security_id=None,
+                            snapshot_date=resolved_snapshot_date,
+                            shares=shares_value,
+                            weight_pct=holding.weight_pct,
+                            market_value=holding.market_value,
+                            delta_10d=None,
+                            source=source_tag,
+                            raw_ticker=raw_ticker,
+                            raw_name=raw_name,
+                            raw_cusip=raw_cusip,
+                        ))
+                        result.inserted_rows += 1
+                    else:
+                        existing.shares = shares_value
+                        existing.weight_pct = holding.weight_pct
+                        existing.market_value = holding.market_value
+                        existing.raw_name = raw_name
+                        existing.raw_cusip = raw_cusip
+                        existing.source = source_tag
+                        result.updated_rows += 1
 
         await session.commit()
 
+    logger.info(
+        "Stored %s holdings for %s (date=%s source=%s matched=%d unmatched=%d "
+        "inserted=%d updated=%d errors=%d)",
+        result.fetched_rows, normalized_etf, resolved_snapshot_date, source_tag,
+        result.matched_rows, result.unmatched_rows,
+        result.inserted_rows, result.updated_rows, len(result.errors),
+    )
     return result
 
 
@@ -229,6 +323,14 @@ async def fetch_and_store_all_tracked_etf_holdings(
     session_maker: async_sessionmaker = async_session_maker,
     fmp_service: FMPService | None = None,
 ) -> EtfHoldingsBulkStoreResult:
+    """
+    Fetch and store holdings for all tracked ETFs.
+
+    iShares ETFs (PFF) and Invesco ETFs (PGX, PGF, VRP) are always fetched
+    regardless of FMP key.  FMP-sourced ETFs are skipped if FMP_API_KEY is
+    not configured.
+    """
+    import os
     resolved_snapshot_date = snapshot_date or date.today()
     symbols = etf_symbols or list(FMPService.TRACKED_ETF_SYMBOLS)
     normalized_symbols: list[str] = []
@@ -247,8 +349,18 @@ async def fetch_and_store_all_tracked_etf_holdings(
     if not normalized_symbols:
         return bulk
 
-    service = fmp_service or FMPService()
+    has_fmp_key = bool((os.getenv("FMP_API_KEY") or "").strip())
+    service = fmp_service or (FMPService() if has_fmp_key else None)
+
     for etf_symbol in normalized_symbols:
+        # Skip FMP-sourced ETFs when no FMP key is available
+        _scraper_sourced = etf_symbol in ISHARES_ETF_SYMBOLS or etf_symbol in INVESCO_ETF_SYMBOLS
+        if not _scraper_sourced and not has_fmp_key:
+            logger.info("Skipping %s: FMP_API_KEY not configured.", etf_symbol)
+            bulk.failed_etfs += 1
+            bulk.errors.append(f"{etf_symbol}: skipped — FMP_API_KEY not configured")
+            continue
+
         try:
             result = await fetch_and_store_etf_holdings_snapshot(
                 etf_symbol=etf_symbol,
@@ -257,6 +369,7 @@ async def fetch_and_store_all_tracked_etf_holdings(
                 fmp_service=service,
             )
         except Exception as exc:
+            logger.exception("Failed to fetch/store holdings for %s: %s", etf_symbol, exc)
             bulk.failed_etfs += 1
             bulk.errors.append(f"{etf_symbol}: {exc}")
             continue
@@ -265,7 +378,6 @@ async def fetch_and_store_all_tracked_etf_holdings(
         bulk.per_etf[etf_symbol] = result
         bulk.inserted_rows += result.inserted_rows
         bulk.updated_rows += result.updated_rows
-        bulk.delta_rows += result.delta_rows
         bulk.fetched_rows += result.fetched_rows
         bulk.matched_rows += result.matched_rows
         bulk.unmatched_symbols.extend(result.unmatched_symbols)
