@@ -1,9 +1,10 @@
 """
 ETF holdings fetch and store job.
 
-PFF       → iShares/BlackRock website scraper (no API key required).
+PFF         → iShares/BlackRock website scraper (no API key required).
 PGX/PGF/VRP → Invesco website scraper via Playwright (no API key required).
-Others    → FMP API (requires FMP_API_KEY).
+FPE         → First Trust website scraper via Playwright (no API key required).
+Others      → FMP API (requires FMP_API_KEY).
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from models.security import Security
 from services.fmp_service import FMPService
 from services.ishares_service import ISHARES_ETF_CATALOG, fetch_ishares_holdings
 from services.invesco_service import INVESCO_ETF_CATALOG, fetch_invesco_holdings
+from services.first_trust_service import FIRST_TRUST_ETF_CATALOG, fetch_first_trust_holdings
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +33,9 @@ ISHARES_ETF_SYMBOLS: frozenset[str] = frozenset(ISHARES_ETF_CATALOG.keys())
 
 # ETFs sourced from the Invesco website scraper (no FMP key required)
 INVESCO_ETF_SYMBOLS: frozenset[str] = frozenset(INVESCO_ETF_CATALOG.keys())
+
+# ETFs sourced from the First Trust website scraper (no FMP key required)
+FIRST_TRUST_ETF_SYMBOLS: frozenset[str] = frozenset(FIRST_TRUST_ETF_CATALOG.keys())
 
 
 @dataclass
@@ -114,6 +119,12 @@ async def _fetch_holdings_for_etf(
             raise RuntimeError(f"Invesco fetch failed: {'; '.join(fetch_result.errors)}")
         return fetch_result.holdings, "invesco", fetch_result.snapshot_date
 
+    if etf_symbol in FIRST_TRUST_ETF_SYMBOLS:
+        fetch_result = await fetch_first_trust_holdings(etf_symbol)
+        if fetch_result.errors and not fetch_result.holdings:
+            raise RuntimeError(f"First Trust fetch failed: {'; '.join(fetch_result.errors)}")
+        return fetch_result.holdings, "first_trust", fetch_result.snapshot_date
+
     if fmp_service is None:
         raise RuntimeError("FMP_API_KEY is required for non-scraper ETFs.")
     holdings = fmp_service.fetch_etf_holdings(etf_symbol)
@@ -138,7 +149,11 @@ async def fetch_and_store_etf_holdings_snapshot(
     if not normalized_etf:
         raise ValueError("etf_symbol is required.")
 
-    _no_fmp_needed = normalized_etf in ISHARES_ETF_SYMBOLS or normalized_etf in INVESCO_ETF_SYMBOLS
+    _no_fmp_needed = (
+        normalized_etf in ISHARES_ETF_SYMBOLS
+        or normalized_etf in INVESCO_ETF_SYMBOLS
+        or normalized_etf in FIRST_TRUST_ETF_SYMBOLS
+    )
     service: FMPService | None = fmp_service or (None if _no_fmp_needed else FMPService())
     holdings, source_tag, date_override = await _fetch_holdings_for_etf(normalized_etf, service)
 
@@ -326,9 +341,9 @@ async def fetch_and_store_all_tracked_etf_holdings(
     """
     Fetch and store holdings for all tracked ETFs.
 
-    iShares ETFs (PFF) and Invesco ETFs (PGX, PGF, VRP) are always fetched
-    regardless of FMP key.  FMP-sourced ETFs are skipped if FMP_API_KEY is
-    not configured.
+    iShares ETFs (PFF), Invesco ETFs (PGX, PGF, VRP), and First Trust ETFs (FPE)
+    are always fetched regardless of FMP key.  FMP-sourced ETFs are skipped if
+    FMP_API_KEY is not configured.
     """
     import os
     resolved_snapshot_date = snapshot_date or date.today()
@@ -354,7 +369,11 @@ async def fetch_and_store_all_tracked_etf_holdings(
 
     for etf_symbol in normalized_symbols:
         # Skip FMP-sourced ETFs when no FMP key is available
-        _scraper_sourced = etf_symbol in ISHARES_ETF_SYMBOLS or etf_symbol in INVESCO_ETF_SYMBOLS
+        _scraper_sourced = (
+            etf_symbol in ISHARES_ETF_SYMBOLS
+            or etf_symbol in INVESCO_ETF_SYMBOLS
+            or etf_symbol in FIRST_TRUST_ETF_SYMBOLS
+        )
         if not _scraper_sourced and not has_fmp_key:
             logger.info("Skipping %s: FMP_API_KEY not configured.", etf_symbol)
             bulk.failed_etfs += 1

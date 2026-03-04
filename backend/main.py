@@ -80,10 +80,10 @@ async def _startup_etf_holdings_check() -> None:
 
     try:
         from database import async_session_maker
-        from jobs.fetch_etf_holdings import ISHARES_ETF_SYMBOLS, INVESCO_ETF_SYMBOLS
+        from jobs.fetch_etf_holdings import ISHARES_ETF_SYMBOLS, INVESCO_ETF_SYMBOLS, FIRST_TRUST_ETF_SYMBOLS
         from models.etf_holding import EtfHolding
 
-        scraper_etfs = sorted(ISHARES_ETF_SYMBOLS | INVESCO_ETF_SYMBOLS)
+        scraper_etfs = sorted(ISHARES_ETF_SYMBOLS | INVESCO_ETF_SYMBOLS | FIRST_TRUST_ETF_SYMBOLS)
 
         async with async_session_maker() as db:
             result = await db.execute(

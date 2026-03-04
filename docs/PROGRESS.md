@@ -352,15 +352,25 @@ with a `# as of YYYY-MM-DD` comment in the last line. CUSIP coverage is 100%.
 - [x] **21B.5** Store test (`scripts/test_invesco_store.py`): PGX 262 rows inserted (95% match), PGF 100 rows (97% match), VRP 178 rows inserted (25% match — expected: VRP holds floating-rate bonds under common-stock tickers whose CUSIPs are absent from our preferreds DB; all unmatched stored with `security_id=NULL`) ✅
 - [x] **21B.6** Match rate confirmed: PGX 95%, PGF 97%, VRP 25% (data coverage gap, not a bug — VRP's bond CUSIPs are outside the preferred-stock universe in our DB) ✅
 
-### 21C: FPE (First Trust) — TODO
+### 21C: FPE (First Trust) ✅ COMPLETE
 
 First Trust hosts holdings at `https://www.ftportfolios.com/Retail/Etf/EtfHoldings.aspx?Ticker=FPE`.
-The page is server-rendered HTML; may have an AJAX endpoint — investigate before building.
+The page is server-rendered ASP.NET HTML (no AJAX/JSON endpoint). All holding data is embedded
+directly in the HTML table, so Playwright + BeautifulSoup parsing is sufficient — no download
+button needed.
 
-- [ ] **21C.1** Probe ftportfolios.com: identify whether there is an AJAX/JSON endpoint or whether HTML parsing (BeautifulSoup) is required
-- [ ] **21C.2** Create `backend/services/first_trust_service.py` — fetch + parse FPE holdings
-- [ ] **21C.3** Add FPE to `ETF_SCRAPER_CATALOG`
-- [ ] **21C.4** Test script + match rate verification
+**⚠️ VPN required**: ftportfolios.com geo-blocks direct connections from certain regions
+(confirmed blocked without VPN from Bulgaria). A VPN with a US/EU exit node is required for the
+Playwright fetch to succeed. See Milestone 38 (`38.6`) for the production deployment note.
+
+The holdings table has 6 columns: `Security Name | Identifier | CUSIP | Shares/Quantity | Market Value | Weighting`.
+Bond-only rows (no exchange listing) use the CUSIP as the Identifier; listed preferreds have both.
+`beautifulsoup4` added to `requirements.txt` for HTML parsing.
+
+- [x] **21C.1** Probe ftportfolios.com: confirmed server-rendered HTML, no AJAX endpoint; Playwright required due to geo-blocking
+- [x] **21C.2** Create `backend/services/first_trust_service.py` — Playwright fetch + BeautifulSoup HTML table parser; handles bond-only (CUSIP-as-identifier) and listed-preferred rows; `$USD` cash row skipped
+- [x] **21C.3** Add FPE to `FIRST_TRUST_ETF_CATALOG`; integrate into `fetch_etf_holdings.py`, `admin.py`, `main.py`
+- [x] **21C.4** Test script (`scripts/test_first_trust_service.py`) + live match rate: 256 holdings fetched, 98% CUSIP coverage, stored successfully via admin panel "Fetch Now"
 
 ### 21D: PSK (SPDR / State Street) — TODO
 
@@ -621,12 +631,19 @@ Mobile, SEO, error handling, visual polish.
 
 Go live on the internet.
 
+> **⚠️ VPN / proxy required for First Trust (FPE) scraper**: `ftportfolios.com` geo-blocks
+> direct connections from certain regions. The production server must either be hosted in an
+> unblocked region (US/EU datacenter typically works) or routed through a proxy/VPN for the
+> FPE Playwright fetch. Verify connectivity to `https://www.ftportfolios.com` from the chosen
+> cloud provider's region before deploying. If blocked, add a residential proxy service
+> (e.g. Oxylabs, Bright Data) and configure it in `first_trust_service.py`.
+
 - [ ] **38.1** Create production Docker images (multi-stage builds)
 - [ ] **38.2** Set up production PostgreSQL (DigitalOcean or AWS RDS)
 - [ ] **38.3** Set up production Redis
 - [ ] **38.4** Deploy backend to cloud (DigitalOcean App Platform or AWS ECS)
 - [ ] **38.5** Deploy frontend to Vercel
-- [ ] **38.6** Set up Cloudflare DNS and CDN
+- [ ] **38.6** Set up Cloudflare DNS and CDN; verify `ftportfolios.com` is reachable from the production server region (FPE scraper requires unblocked access — see note above)
 - [ ] **38.7** Set up SSL certificates
 - [ ] **38.8** Configure environment variables for production
 - [ ] **38.9** Run smoke tests on production
@@ -660,8 +677,8 @@ Go live on the internet.
 | M19: Dividends | 6/6 | Complete |
 | M20: All Columns | 0/11 | Not Started |
 | M21A: PFF Scraper (iShares) | 11/11 | Complete |
-| M21B: Invesco Scrapers (PGX/PGF/VRP) | 0/6 | Not Started |
-| M21C: First Trust Scraper (FPE) | 0/4 | Not Started |
+| M21B: Invesco Scrapers (PGX/PGF/VRP) | 6/6 | Complete |
+| M21C: First Trust Scraper (FPE) | 4/4 | Complete |
 | M21D: SSGA Scraper (PSK) | 0/4 | Not Started |
 | M22: ETF Page | 4/6 | In Progress |
 | M23: Homepage | 0/11 | Not Started |
@@ -680,4 +697,4 @@ Go live on the internet.
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
 | M38: Deploy | 0/10 | Not Started |
-| **TOTAL** | **75/~305** | **~25% complete** |
+| **TOTAL** | **85/~305** | **~28% complete** |

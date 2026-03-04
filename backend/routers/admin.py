@@ -20,6 +20,7 @@ from database import get_db
 from jobs.fetch_etf_holdings import (
     ISHARES_ETF_SYMBOLS,
     INVESCO_ETF_SYMBOLS,
+    FIRST_TRUST_ETF_SYMBOLS,
     fetch_and_store_etf_holdings_snapshot,
 )
 from models.credit_rating import CreditRating
@@ -29,7 +30,7 @@ from models.security import Security
 logger = logging.getLogger(__name__)
 
 # All ETFs sourced from our own scrapers (no FMP key needed)
-SCRAPER_ETF_SYMBOLS: list[str] = sorted(ISHARES_ETF_SYMBOLS | INVESCO_ETF_SYMBOLS)
+SCRAPER_ETF_SYMBOLS: list[str] = sorted(ISHARES_ETF_SYMBOLS | INVESCO_ETF_SYMBOLS | FIRST_TRUST_ETF_SYMBOLS)
 
 # Track in-progress manual fetches to prevent duplicate concurrent runs
 _running_fetches: set[str] = set()
@@ -313,6 +314,8 @@ def _etf_source(symbol: str) -> str:
         return "ishares"
     if symbol in INVESCO_ETF_SYMBOLS:
         return "invesco"
+    if symbol in FIRST_TRUST_ETF_SYMBOLS:
+        return "first_trust"
     return "fmp"
 
 
