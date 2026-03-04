@@ -1,0 +1,567 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { apiGet, apiPut } from "@/lib/apiClient";
+
+const ADMIN_KEY_STORAGE_KEY = "pst_admin_api_key";
+
+type AdminSecurityResponse = {
+  symbol: string;
+  company_name: string;
+  common_stock_symbol: string | null;
+  cusip: string | null;
+  sector: string | null;
+  sic_classification: string | null;
+  gics_industry: string | null;
+  security_type: string | null;
+  rate_type: string | null;
+  fi_type: string | null;
+  exchange: string | null;
+  par: number | null;
+  coupon: number | null;
+  annual_amount: number | null;
+  frequency: number | null;
+  distribution_dates: string | null;
+  call_date: string | null;
+  maturity_date: string | null;
+  is_cumulative: boolean;
+  is_suspended: boolean;
+  issue_size: number | null;
+  market_cap: number | null;
+  seniority: string | null;
+  is_tax_deductible: boolean | null;
+  sp_rating: string | null;
+  sp_outlook: string | null;
+  sp_date: string | null;
+  moodys_rating: string | null;
+  moodys_outlook: string | null;
+  moodys_date: string | null;
+  fitch_rating: string | null;
+  fitch_outlook: string | null;
+  fitch_date: string | null;
+};
+
+type SecuritySearchResult = {
+  symbol: string;
+  company_name: string;
+};
+
+type SecurityForm = {
+  company_name: string;
+  common_stock_symbol: string;
+  cusip: string;
+  sector: string;
+  sic_classification: string;
+  gics_industry: string;
+  security_type: string;
+  rate_type: string;
+  fi_type: string;
+  exchange: string;
+  par: string;
+  coupon: string;
+  annual_amount: string;
+  frequency: string;
+  distribution_dates: string;
+  call_date: string;
+  maturity_date: string;
+  issue_size: string;
+  market_cap: string;
+  seniority: string;
+  is_cumulative: boolean;
+  is_suspended: boolean;
+  is_tax_deductible: boolean;
+};
+
+type RatingsForm = {
+  sp_rating: string;
+  sp_outlook: string;
+  sp_date: string;
+  moodys_rating: string;
+  moodys_outlook: string;
+  moodys_date: string;
+  fitch_rating: string;
+  fitch_outlook: string;
+  fitch_date: string;
+};
+
+const EMPTY_SECURITY_FORM: SecurityForm = {
+  company_name: "",
+  common_stock_symbol: "",
+  cusip: "",
+  sector: "",
+  sic_classification: "",
+  gics_industry: "",
+  security_type: "",
+  rate_type: "",
+  fi_type: "",
+  exchange: "",
+  par: "",
+  coupon: "",
+  annual_amount: "",
+  frequency: "",
+  distribution_dates: "",
+  call_date: "",
+  maturity_date: "",
+  issue_size: "",
+  market_cap: "",
+  seniority: "",
+  is_cumulative: false,
+  is_suspended: false,
+  is_tax_deductible: false,
+};
+
+const EMPTY_RATINGS_FORM: RatingsForm = {
+  sp_rating: "",
+  sp_outlook: "",
+  sp_date: "",
+  moodys_rating: "",
+  moodys_outlook: "",
+  moodys_date: "",
+  fitch_rating: "",
+  fitch_outlook: "",
+  fitch_date: "",
+};
+
+const stringOrNull = (value: string): string | null => {
+  const trimmed = value.trim();
+  return trimmed ? trimmed : null;
+};
+
+const numberOrNull = (value: string): number | null => {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+export default function AdminPage() {
+  const [adminKeyInput, setAdminKeyInput] = useState("");
+  const [adminKey, setAdminKey] = useState("");
+  const [symbolInput, setSymbolInput] = useState("");
+  const [searchResults, setSearchResults] = useState<SecuritySearchResult[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [activeSymbol, setActiveSymbol] = useState<string | null>(null);
+  const [securityForm, setSecurityForm] = useState<SecurityForm>(EMPTY_SECURITY_FORM);
+  const [ratingsForm, setRatingsForm] = useState<RatingsForm>(EMPTY_RATINGS_FORM);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [success, setSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    const saved = localStorage.getItem(ADMIN_KEY_STORAGE_KEY) ?? "";
+    setAdminKey(saved);
+    setAdminKeyInput(saved);
+  }, []);
+
+  useEffect(() => {
+    const query = symbolInput.trim();
+    if (!adminKey || query.length < 2) {
+      setSearchResults([]);
+      setSearchLoading(false);
+      return;
+    }
+
+    const timeoutId = setTimeout(async () => {
+      setSearchLoading(true);
+      try {
+        const results = await apiGet<SecuritySearchResult[]>(
+          `/api/admin/securities/search?q=${encodeURIComponent(query)}&limit=8`,
+          { headers: { "X-Admin-Key": adminKey } }
+        );
+        setSearchResults(results);
+      } catch {
+        setSearchResults([]);
+      } finally {
+        setSearchLoading(false);
+      }
+    }, 250);
+
+    return () => clearTimeout(timeoutId);
+  }, [symbolInput, adminKey]);
+
+  const authHeaders = adminKey ? { "X-Admin-Key": adminKey } : undefined;
+
+  const applyResponseToForms = (data: AdminSecurityResponse) => {
+    setActiveSymbol(data.symbol);
+    setSecurityForm({
+      company_name: data.company_name ?? "",
+      common_stock_symbol: data.common_stock_symbol ?? "",
+      cusip: data.cusip ?? "",
+      sector: data.sector ?? "",
+      sic_classification: data.sic_classification ?? "",
+      gics_industry: data.gics_industry ?? "",
+      security_type: data.security_type ?? "",
+      rate_type: data.rate_type ?? "",
+      fi_type: data.fi_type ?? "",
+      exchange: data.exchange ?? "",
+      par: data.par != null ? String(data.par) : "",
+      coupon: data.coupon != null ? String(data.coupon) : "",
+      annual_amount: data.annual_amount != null ? String(data.annual_amount) : "",
+      frequency: data.frequency != null ? String(data.frequency) : "",
+      distribution_dates: data.distribution_dates ?? "",
+      call_date: data.call_date ?? "",
+      maturity_date: data.maturity_date ?? "",
+      issue_size: data.issue_size != null ? String(data.issue_size) : "",
+      market_cap: data.market_cap != null ? String(data.market_cap) : "",
+      seniority: data.seniority ?? "",
+      is_cumulative: data.is_cumulative,
+      is_suspended: data.is_suspended,
+      is_tax_deductible: Boolean(data.is_tax_deductible),
+    });
+    setRatingsForm({
+      sp_rating: data.sp_rating ?? "",
+      sp_outlook: data.sp_outlook ?? "",
+      sp_date: data.sp_date ?? "",
+      moodys_rating: data.moodys_rating ?? "",
+      moodys_outlook: data.moodys_outlook ?? "",
+      moodys_date: data.moodys_date ?? "",
+      fitch_rating: data.fitch_rating ?? "",
+      fitch_outlook: data.fitch_outlook ?? "",
+      fitch_date: data.fitch_date ?? "",
+    });
+  };
+
+  const saveAdminKey = () => {
+    const next = adminKeyInput.trim();
+    localStorage.setItem(ADMIN_KEY_STORAGE_KEY, next);
+    setAdminKey(next);
+    setError(null);
+    setSuccess("Admin key saved locally.");
+  };
+
+  const loadSymbol = async () => {
+    const symbol = symbolInput.trim().toUpperCase();
+    if (!symbol) {
+      setError("Enter a symbol to load.");
+      return;
+    }
+    if (!adminKey) {
+      setError("Set your admin key first.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const data = await apiGet<AdminSecurityResponse>(
+        `/api/admin/securities/${encodeURIComponent(symbol)}`,
+        { headers: authHeaders }
+      );
+      applyResponseToForms(data);
+      setSuccess(`Loaded ${data.symbol}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to load symbol.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const saveSecurityFields = async () => {
+    if (!activeSymbol) {
+      setError("Load a symbol first.");
+      return;
+    }
+    if (!adminKey) {
+      setError("Set your admin key first.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const payload = {
+        company_name: stringOrNull(securityForm.company_name),
+        common_stock_symbol: stringOrNull(securityForm.common_stock_symbol),
+        cusip: stringOrNull(securityForm.cusip),
+        sector: stringOrNull(securityForm.sector),
+        sic_classification: stringOrNull(securityForm.sic_classification),
+        gics_industry: stringOrNull(securityForm.gics_industry),
+        security_type: stringOrNull(securityForm.security_type),
+        rate_type: stringOrNull(securityForm.rate_type),
+        fi_type: stringOrNull(securityForm.fi_type),
+        exchange: stringOrNull(securityForm.exchange),
+        par: numberOrNull(securityForm.par),
+        coupon: numberOrNull(securityForm.coupon),
+        annual_amount: numberOrNull(securityForm.annual_amount),
+        frequency: numberOrNull(securityForm.frequency),
+        distribution_dates: stringOrNull(securityForm.distribution_dates),
+        call_date: stringOrNull(securityForm.call_date),
+        maturity_date: stringOrNull(securityForm.maturity_date),
+        issue_size: numberOrNull(securityForm.issue_size),
+        market_cap: numberOrNull(securityForm.market_cap),
+        seniority: stringOrNull(securityForm.seniority),
+        is_cumulative: securityForm.is_cumulative,
+        is_suspended: securityForm.is_suspended,
+        is_tax_deductible: securityForm.is_tax_deductible,
+      };
+      const updated = await apiPut<AdminSecurityResponse, typeof payload>(
+        `/api/admin/securities/${encodeURIComponent(activeSymbol)}`,
+        payload,
+        { headers: authHeaders }
+      );
+      applyResponseToForms(updated);
+      setSuccess(`Updated security fields for ${updated.symbol}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save security fields.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const saveRatings = async () => {
+    if (!activeSymbol) {
+      setError("Load a symbol first.");
+      return;
+    }
+    if (!adminKey) {
+      setError("Set your admin key first.");
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      const payload = {
+        sp_rating: stringOrNull(ratingsForm.sp_rating),
+        sp_outlook: stringOrNull(ratingsForm.sp_outlook),
+        sp_date: stringOrNull(ratingsForm.sp_date),
+        moodys_rating: stringOrNull(ratingsForm.moodys_rating),
+        moodys_outlook: stringOrNull(ratingsForm.moodys_outlook),
+        moodys_date: stringOrNull(ratingsForm.moodys_date),
+        fitch_rating: stringOrNull(ratingsForm.fitch_rating),
+        fitch_outlook: stringOrNull(ratingsForm.fitch_outlook),
+        fitch_date: stringOrNull(ratingsForm.fitch_date),
+      };
+      const updated = await apiPut<AdminSecurityResponse, typeof payload>(
+        `/api/admin/credit-ratings/${encodeURIComponent(activeSymbol)}`,
+        payload,
+        { headers: authHeaders }
+      );
+      applyResponseToForms(updated);
+      setSuccess(`Updated credit ratings for ${updated.symbol}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save ratings.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <main className="mx-auto w-full max-w-7xl space-y-6 p-6">
+      <div>
+        <h1 className="text-2xl font-bold text-slate-100">Admin Panel</h1>
+        <p className="mt-1 text-sm text-slate-400">
+          Protected data correction workspace for manual edits.
+        </p>
+      </div>
+
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <h2 className="mb-3 text-lg font-semibold text-slate-100">Access</h2>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="min-w-[320px] flex-1">
+            <span className="mb-1 block text-sm text-slate-300">Admin API Key</span>
+            <input
+              type="password"
+              value={adminKeyInput}
+              onChange={(e) => setAdminKeyInput(e.target.value)}
+              className="w-full rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
+              placeholder="Enter X-Admin-Key value"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={saveAdminKey}
+            className="rounded bg-slate-700 px-4 py-2 text-sm font-medium text-slate-100 hover:bg-slate-600"
+          >
+            Save Key
+          </button>
+        </div>
+      </section>
+
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <h2 className="mb-3 text-lg font-semibold text-slate-100">Load Security</h2>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="min-w-[240px]">
+            <span className="mb-1 block text-sm text-slate-300">Symbol</span>
+            <input
+              type="text"
+              value={symbolInput}
+              onChange={(e) => setSymbolInput(e.target.value.toUpperCase())}
+              className="w-56 rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
+              placeholder="ABRPD"
+            />
+            {searchLoading ? (
+              <p className="mt-2 text-xs text-slate-400">Searching...</p>
+            ) : null}
+            {searchResults.length > 0 ? (
+              <div className="mt-2 max-h-48 overflow-y-auto rounded border border-slate-700 bg-slate-800">
+                {searchResults.map((item) => (
+                  <button
+                    key={item.symbol}
+                    type="button"
+                    className="block w-full border-b border-slate-700 px-3 py-2 text-left text-xs text-slate-200 last:border-b-0 hover:bg-slate-700"
+                    onClick={() => {
+                      setSymbolInput(item.symbol);
+                      setSearchResults([]);
+                    }}
+                  >
+                    <span className="font-semibold">{item.symbol}</span>{" "}
+                    <span className="text-slate-400">{item.company_name}</span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </label>
+          <button
+            type="button"
+            onClick={loadSymbol}
+            disabled={loading}
+            className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-60"
+          >
+            {loading ? "Loading..." : "Load"}
+          </button>
+          {activeSymbol ? (
+            <span className="text-sm text-slate-300">Active: {activeSymbol}</span>
+          ) : null}
+        </div>
+      </section>
+
+      {error ? <p className="text-sm text-red-400">{error}</p> : null}
+      {success ? <p className="text-sm text-green-400">{success}</p> : null}
+
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-slate-100">Security Field Corrections</h2>
+          <button
+            type="button"
+            onClick={saveSecurityFields}
+            disabled={!activeSymbol || loading}
+            className="rounded bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-60"
+          >
+            Save Security Fields
+          </button>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+          {(
+            [
+              ["company_name", "Company Name"],
+              ["common_stock_symbol", "Common Stock Symbol"],
+              ["cusip", "CUSIP"],
+              ["sector", "Sector"],
+              ["sic_classification", "SIC Classification"],
+              ["gics_industry", "GICS Industry"],
+              ["security_type", "Security Type"],
+              ["rate_type", "Rate Type"],
+              ["fi_type", "FI Type"],
+              ["exchange", "Exchange"],
+              ["par", "Par"],
+              ["coupon", "Coupon"],
+              ["annual_amount", "Annual Amount"],
+              ["frequency", "Frequency"],
+              ["distribution_dates", "Distribution Dates"],
+              ["call_date", "Call Date (YYYY-MM-DD)"],
+              ["maturity_date", "Maturity Date (YYYY-MM-DD)"],
+              ["issue_size", "Issue Size"],
+              ["market_cap", "Market Cap"],
+              ["seniority", "Seniority"],
+            ] as Array<[keyof SecurityForm, string]>
+          ).map(([key, label]) => (
+            <label key={key}>
+              <span className="mb-1 block text-sm text-slate-300">{label}</span>
+              <input
+                type="text"
+                value={String(securityForm[key])}
+                onChange={(e) =>
+                  setSecurityForm((prev) => ({ ...prev, [key]: e.target.value }))
+                }
+                className="w-full rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
+                disabled={!activeSymbol}
+              />
+            </label>
+          ))}
+          <label className="flex items-center gap-2 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={securityForm.is_cumulative}
+              onChange={(e) =>
+                setSecurityForm((prev) => ({ ...prev, is_cumulative: e.target.checked }))
+              }
+              disabled={!activeSymbol}
+            />
+            Is Cumulative
+          </label>
+          <label className="flex items-center gap-2 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={securityForm.is_suspended}
+              onChange={(e) =>
+                setSecurityForm((prev) => ({ ...prev, is_suspended: e.target.checked }))
+              }
+              disabled={!activeSymbol}
+            />
+            Is Suspended
+          </label>
+          <label className="flex items-center gap-2 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={securityForm.is_tax_deductible}
+              onChange={(e) =>
+                setSecurityForm((prev) => ({
+                  ...prev,
+                  is_tax_deductible: e.target.checked,
+                }))
+              }
+              disabled={!activeSymbol}
+            />
+            Is Tax Deductible
+          </label>
+        </div>
+      </section>
+
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-slate-100">Credit Ratings</h2>
+          <button
+            type="button"
+            onClick={saveRatings}
+            disabled={!activeSymbol || loading}
+            className="rounded bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-60"
+          >
+            Save Credit Ratings
+          </button>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+          {(
+            [
+              ["sp_rating", "S&P Rating"],
+              ["sp_outlook", "S&P Outlook"],
+              ["sp_date", "S&P Date (YYYY-MM-DD)"],
+              ["moodys_rating", "Moody's Rating"],
+              ["moodys_outlook", "Moody's Outlook"],
+              ["moodys_date", "Moody's Date (YYYY-MM-DD)"],
+              ["fitch_rating", "Fitch Rating"],
+              ["fitch_outlook", "Fitch Outlook"],
+              ["fitch_date", "Fitch Date (YYYY-MM-DD)"],
+            ] as Array<[keyof RatingsForm, string]>
+          ).map(([key, label]) => (
+            <label key={key}>
+              <span className="mb-1 block text-sm text-slate-300">{label}</span>
+              <input
+                type="text"
+                value={ratingsForm[key]}
+                onChange={(e) =>
+                  setRatingsForm((prev) => ({ ...prev, [key]: e.target.value }))
+                }
+                className="w-full rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
+                disabled={!activeSymbol}
+              />
+            </label>
+          ))}
+        </div>
+      </section>
+    </main>
+  );
+}

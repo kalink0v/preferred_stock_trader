@@ -14,6 +14,7 @@ const navigationLinks = [
   { href: "/groups", label: "Groups" },
   { href: "/yield-calculator", label: "Yield Calculator" },
   { href: "/portfolio", label: "Portfolio" },
+  { href: "/admin", label: "Admin" },
 ];
 
 export default function Header() {

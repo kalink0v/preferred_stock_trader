@@ -336,8 +336,8 @@ ETF holdings from FMP ETF & Fund Holdings endpoints.
 
 Dedicated page for exploring ETF composition.
 
-- [ ] **22.1** Create ETF Holdings page layout -- dropdown for 14 ETFs
-- [ ] **22.2** Display holdings table (symbol, shares, weight, delta, change)
+- [x] **22.1** Create ETF Holdings page layout -- dropdown for 14 ETFs
+- [x] **22.2** Display holdings table (symbol, shares, weight, delta, change)
 - [ ] **22.3** Add date selector for historical snapshots
 - [ ] **22.4** Add delta highlighting (green = increase, red = decrease)
 - [ ] **22.5** Add date-range comparison (pick two dates)
@@ -520,10 +520,10 @@ Search EDGAR filings.
 
 Manual data entry for ratings, corrections, new securities.
 
-- [ ] **34.1** Create `/admin` route protected by admin role
-- [ ] **34.2** Credit Ratings entry form (S&P, Moody's, Fitch + outlook + date)
+- [x] **34.1** Create `/admin` route protected by admin role
+- [x] **34.2** Credit Ratings entry form (S&P, Moody's, Fitch + outlook + date)
 - [ ] **34.3** Bulk CSV upload for ratings
-- [ ] **34.4** Security data correction form (edit any field)
+- [x] **34.4** Security data correction form (edit any field)
 - [ ] **34.5** New security entry form
 - [ ] **34.6** Data quality dashboard (missing ratings, dividends, etc.)
 
@@ -628,7 +628,7 @@ Go live on the internet.
 | M31: Auth | 0/8 | Not Started |
 | M32: Portfolio | 0/10 | Not Started |
 | M33: SEC Filings | 0/5 | Not Started |
-| M34: Admin | 0/6 | Not Started |
+| M34: Admin | 3/6 | In Progress |
 | M35: Redis | 0/6 | Not Started |
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
