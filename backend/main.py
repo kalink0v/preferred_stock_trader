@@ -4,6 +4,9 @@ from datetime import datetime, timezone
 import logging
 from logging.config import dictConfig
 
+from dotenv import load_dotenv
+load_dotenv()  # Load .env before any os.getenv() calls
+
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select, text
