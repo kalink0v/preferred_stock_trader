@@ -393,7 +393,7 @@ Dedicated page for exploring ETF composition.
 - [x] **22.3** Date selector for historical snapshots
 - [x] **22.4** Unmatched holdings shown with raw ticker/name and `matched=false` flag
 - [x] **22.5** Add delta highlighting: when multiple dates exist, color-code share changes (green = increase, red = decrease)
-- [ ] **22.6** Add date-range comparison (pick two dates, see what changed)
+- [x] **22.6** Add date-range comparison (pick two dates, see what changed)
 
 ---
 
