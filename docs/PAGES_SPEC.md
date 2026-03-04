@@ -215,18 +215,18 @@ separate document when Milestone 34 (Stripe Subscriptions) is reached.
 
 | Section | API Endpoint |
 |---------|-------------|
-| PFF Chart | FMP API: `GET /api/stocks/PFF` (price + sparkline data) |
-| SPY Chart | FMP API: `GET /api/stocks/SPY` (price + sparkline data) |
-| TLT Chart | FMP API: `GET /api/stocks/TLT` (price + sparkline data) |
-| Market Breadth | `GET /api/securities/breadth` (new endpoint) |
-| Top Gainers | `GET /api/securities/top?category=gainers&limit=10` |
-| Top Losers | `GET /api/securities/top?category=losers&limit=10` |
-| Unusual Volume | `GET /api/securities/top?category=unusual_volume&limit=10` |
-| Nearest Ex-Dividend | `GET /api/dividends/upcoming?days_ahead=30&limit=10` |
-| Nearest Earnings | `GET /api/calendar/earnings?year={current}&month={current}` (next 10 events) |
-| Economic Calendar | `GET /api/economic-calendar` (new endpoint, proxies external source) |
+| PFF Chart | `GET /api/stocks/PFF` (FMP historical OHLC, 3 months of daily candles) |
+| SPY Chart | `GET /api/stocks/SPY` (FMP historical OHLC, 3 months of daily candles) |
+| TLT Chart | `GET /api/stocks/TLT` (FMP historical OHLC, 3 months of daily candles) |
+| Market Breadth | `GET /api/securities/breadth` (new endpoint, DB tickers only) |
+| Top Gainers | `GET /api/securities/top?category=gainers&limit=10` (DB tickers only) |
+| Top Losers | `GET /api/securities/top?category=losers&limit=10` (DB tickers only) |
+| Unusual Volume | `GET /api/securities/top?category=unusual_volume&limit=10` (DB tickers only) |
+| Nearest Ex-Dividend | `GET /api/dividends/upcoming?days_ahead=30&limit=10` (DB tickers only) |
+| Nearest Earnings | `GET /api/calendar/earnings?limit=10` (DB parent company commons only) |
+| Economic Calendar | `GET /api/economic-calendar` (new endpoint, proxies FMP) |
 | Benchmark Rates | `GET /api/benchmarks` |
-| Latest News | `GET /api/news?limit=10` |
+| Latest News | `GET /api/news?limit=10` (DB parent company commons only) |
 
 ### Row 1: Benchmark Charts (PFF, SPY, TLT)
 
@@ -241,21 +241,21 @@ Three equal-width cards displayed side-by-side, each showing a key market benchm
 Each card displays:
 - **Ticker symbol** (bold) and **ETF name** (muted, abbreviated)
 - **Current price** and **daily change%** (green/red colored)
-- **Sparkline chart**: A compact line chart (~100px tall) showing the last 30 trading days of
-  closing prices. Uses the Recharts `<Sparklines>` component or a lightweight SVG sparkline.
-  The line color matches the daily change direction (green if up, red if down).
-
-The sparkline is not interactive (no tooltips, no click behavior). It provides an at-a-glance
-trend visualization.
+- **Candlestick chart**: A full OHLC candlestick chart showing the last **3 months** of daily
+  bars (approximately 65 trading days). Rendered via a pure SVG candlestick component.
+  Green candles for up days, red candles for down days. The chart is ~150px tall, compact
+  but readable. Optional hover tooltip showing date, O/H/L/C.
 
 Data for these cards comes from FMP API via `GET /api/stocks/{symbol}`, which returns
-current price, change, and recent price history for any stock/ETF ticker.
+current price, change, and 3-month OHLC history for any stock/ETF ticker. The endpoint
+fetches from FMP's `/stable/historical-price-eod/full` and returns the last 65 trading days.
 
 ### Row 2: Market Breadth Indicators
 
 Four horizontal 100% stacked bar charts (segmented progress bar style) displayed vertically,
 one per line. Each bar spans the full width of the content area. These provide a quick
-health check of the entire preferred stock universe (~700 tickers).
+health check of the preferred stock universe **from our database only** (all tickers stored
+in our `securities` table -- preferred stocks, ETDs, and convertibles).
 
 | Indicator | Left Segment (green) | Right Segment (red) | Calculation |
 |-----------|---------------------|---------------------|-------------|
@@ -289,7 +289,9 @@ the bar (or shown as a thin gray sliver in the center).
 
 ### Row 3: Top Movers
 
-Three equal-width widget cards displayed side-by-side.
+Three equal-width widget cards displayed side-by-side. **All data is sourced exclusively from
+tickers in our `securities` database** (preferred stocks, ETDs, convertibles -- no external
+symbols).
 
 | Widget | Items | Columns per Row | Sort |
 |--------|-------|----------------|------|
@@ -313,7 +315,9 @@ Two equal-width cards displayed side-by-side.
 
 #### Nearest Ex-Dividend (Left Card)
 
-Shows the next 10 upcoming ex-dividend events across all securities.
+Shows the next 10 upcoming ex-dividend events. **Data is sourced exclusively from tickers
+in our `securities` database** -- only preferred stocks, ETDs, and convertibles that exist
+in our `dividends` table are included.
 
 | Column | Description |
 |--------|-------------|
@@ -327,7 +331,12 @@ Shows the next 10 upcoming ex-dividend events across all securities.
 
 #### Nearest Earnings (Right Card)
 
-Shows the next 10 upcoming parent company earnings announcements.
+Shows the next 10 upcoming parent company earnings announcements. **Only parent companies
+(common stocks) whose preferred/ETD/convertible issues exist in our `securities` database
+are shown** -- no arbitrary common stocks from external sources.
+
+The `common_stock_symbol` field on `securities` rows is used to identify which parent
+companies are relevant. Earnings data is fetched from FMP API for those parent tickers.
 
 | Column | Description |
 |--------|-------------|
@@ -380,7 +389,10 @@ Data from `GET /api/benchmarks`. Sorted in the order: SOFR, SOFR3M, T5Y, T10Y, P
 
 ### Row 6: Latest News
 
-A full-width section at the bottom showing the 10 most recent news headlines.
+A full-width section at the bottom showing the 10 most recent news headlines. **News is
+fetched only for common stock symbols whose issues exist in our `securities` database.**
+The backend derives the list of relevant common stock tickers from distinct `common_stock_symbol`
+values in the `securities` table and queries FMP news for those symbols only.
 
 Each headline row shows:
 - **Headline text** (truncated to 1 line, full text on hover tooltip)

@@ -401,17 +401,17 @@ Dedicated page for exploring ETF composition.
 
 Dashboard with benchmark charts, breadth indicators, top movers, upcoming events, economic calendar, and news.
 
-- [ ] **23.1** Row 1: PFF, SPY, TLT benchmark chart cards with sparklines (via `GET /api/stocks/{symbol}`)
-- [ ] **23.2** Row 2: Market breadth indicators -- 4 stacked bars (Advance/Decline, Highs/Lows, SMA20, SMA200) via `GET /api/securities/breadth`
-- [ ] **23.3** Row 3: "Top Gainers" widget (top 10 by daily change%)
-- [ ] **23.4** Row 3: "Top Losers" widget (top 10)
-- [ ] **23.5** Row 3: "Unusual Volume" widget (top 10, volume > 3x average)
-- [ ] **23.6** Row 4: "Nearest Ex-Dividend" widget (next 10 upcoming)
-- [ ] **23.7** Row 4: "Nearest Earnings" widget (next 10 parent company earnings)
-- [ ] **23.8** Row 5: Economic Calendar card (upcoming FOMC, CPI, jobs via `GET /api/economic-calendar`)
-- [ ] **23.9** Row 5: Benchmark Rates card (SOFR, SOFR3M, T5Y, T10Y, PRIME)
-- [ ] **23.10** Row 6: Latest News section (10 headlines from `GET /api/news?limit=10`)
-- [ ] **23.11** Style: polished cards, colors, spacing, dark theme
+- [x] **23.1** Row 1: PFF, SPY, TLT benchmark chart cards with **candlestick OHLC charts** (3 months of daily bars) via `GET /api/stocks/{symbol}`
+- [x] **23.2** Row 2: Market breadth indicators -- 4 stacked bars (Advance/Decline, Highs/Lows, SMA20, SMA200) via `GET /api/securities/breadth` (**DB tickers only**)
+- [x] **23.3** Row 3: "Top Gainers" widget (top 10 by daily change%, **DB tickers only**)
+- [x] **23.4** Row 3: "Top Losers" widget (top 10, **DB tickers only**)
+- [x] **23.5** Row 3: "Unusual Volume" widget (top 10, volume > 3x average, **DB tickers only**)
+- [x] **23.6** Row 4: "Nearest Ex-Dividend" widget (next 10 upcoming, **DB tickers only**)
+- [x] **23.7** Row 4: "Nearest Earnings" widget (next 10 parent company earnings, **commons from DB only**)
+- [x] **23.8** Row 5: Economic Calendar card (upcoming FOMC, CPI, jobs via `GET /api/economic-calendar`)
+- [x] **23.9** Row 5: Benchmark Rates card (SOFR, SOFR3M, T5Y, T10Y, PRIME)
+- [x] **23.10** Row 6: Latest News section (10 headlines via `GET /api/news?limit=10`, **commons from DB only**)
+- [x] **23.11** Style: polished cards, colors, spacing, dark theme
 
 ---
 
@@ -681,7 +681,7 @@ Go live on the internet.
 | M21C: First Trust Scraper (FPE) | 4/4 | Complete |
 | M21D: SSGA Scraper (PSK) | 0/4 | Not Started |
 | M22: ETF Page | 4/6 | In Progress |
-| M23: Homepage | 0/11 | Not Started |
+| M23: Homepage | 11/11 | Complete |
 | M24: News | 0/8 | Not Started |
 | M25: Calendar | 0/7 | Not Started |
 | M26: Maps | 0/9 | Not Started |
@@ -697,4 +697,4 @@ Go live on the internet.
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
 | M38: Deploy | 0/10 | Not Started |
-| **TOTAL** | **85/~305** | **~28% complete** |
+| **TOTAL** | **96/~305** | **~31% complete** |
