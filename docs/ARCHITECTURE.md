@@ -187,7 +187,7 @@ Preferred_Stock_Trader_WEBAPP/
 │   │   ├── calculations.py       # POST /api/calculations/run
 │   │   ├── etf_holdings.py       # GET /api/etf-holdings/{etf_symbol}
 │   │   ├── news.py               # GET /api/news
-│   │   ├── calendar.py           # GET /api/calendar/dividends, /api/calendar/earnings, /api/economic-calendar
+│   │   ├── calendar.py           # GET /api/calendar/dividends, /api/calendar/earnings, /api/economic-calendar (NOTE: calendar endpoints migrated to dashboard.py in M25)
 │   │   ├── portfolio.py          # CRUD /api/portfolios
 │   │   ├── auth.py               # POST /api/auth/login, /api/auth/register
 │   │   ├── admin.py              # Admin-only routes (X-Admin-Key): securities, credit-ratings, ETF holdings status/fetch, news/fetch, news-publisher-audit
@@ -222,6 +222,7 @@ Preferred_Stock_Trader_WEBAPP/
 │   │   ├── scheduler.py          # APScheduler configuration
 │   │   ├── fetch_prices.py       # Every 1-5 min during market hours
 │   │   ├── fetch_benchmarks.py   # Daily at 7 AM ET
+│   │   ├── fetch_earnings.py     # Daily at 7:00 AM ET — upcoming earnings calendar + eps back-fill (M25.7)
 │   │   ├── fetch_dividends.py    # Daily at 7:30 AM ET
 │   │   ├── fetch_etf_holdings.py # Daily at 6 AM ET (PFF via iShares scraper; others via Invesco/FT/SSGA scrapers)
 │   │   ├── fetch_news.py         # Every 5 min, 7 days/week
@@ -302,7 +303,7 @@ graph TB
   FastAPI --> CalcEngine
   CalcEngine -->|"Read prices, dividends<br/>Write calculated_metrics"| Postgres
 
-  Scheduler -->|"Every 5 min: prices<br/>Every 5 min (7d): news<br/>3x/day weekdays: scout publishers<br/>Daily: dividends"| FMP
+  Scheduler -->|"Every 5 min: prices<br/>Every 5 min (7d): news<br/>3x/day weekdays: scout publishers<br/>Daily 7:00AM: earnings<br/>Daily 7:30AM: dividends"| FMP
   Scheduler -->|"Daily 6AM ET: ETF holdings"| Scrapers
   Scheduler -->|"Daily"| FRED
   Scheduler -->|"Weekly"| EDGAR

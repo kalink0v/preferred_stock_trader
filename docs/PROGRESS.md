@@ -445,8 +445,8 @@ Backend endpoints live in `backend/routers/dashboard.py` (shared with dashboard 
 - [x] **25.3** Add month navigation (previous/next month arrows)
 - [x] **25.4** Color signals already implemented in 25.2 (today/tomorrow/past/future)
 - [x] **25.5** Yellow highlight for events within 5 days — "In X days" amber badge + subtle amber tint for days 2–5 from today
-- [ ] **25.6** Earnings Calendar tab -- same accordion layout, parent company earnings with EPS estimates and preferred-symbol badges
-- [ ] **25.7** Fetch earnings dates from FMP API
+- [x] **25.6** Earnings Calendar tab -- same accordion layout, parent company earnings with EPS estimates and preferred-symbol badges
+- [x] **25.7** Fetch earnings dates from FMP API
 
 ---
 
@@ -701,7 +701,7 @@ Go live on the internet.
 | M22: ETF Page | 4/6 | In Progress |
 | M23: Homepage | 11/11 | Complete |
 | M24: News | 0/9 | Not Started |
-| M25: Calendar | 5/7 | In Progress |
+| M25: Calendar | 7/7 | Complete |
 | M26: Maps | 0/9 | Not Started |
 | M27: Groups | 0/8 | Not Started |
 | M28: Yield Calc | 0/8 | Not Started |

@@ -779,13 +779,26 @@ Parent company earnings events within a calendar month. Powers the Earnings Cale
       {
         "common_stock_symbol": "ABR",
         "company_name": "Arbor Realty Trust",
+        "sector": "MORTGAGE",
+        "gics_industry": "Mortgage Real Estate Investment Trusts (REITs)",
         "next_eps_estimated": 0.42,
+        "last_eps": 0.38,
+        "eps_surprise": -3.21,
+        "preferred_count": 3,
         "preferred_symbols": ["ABRpD", "ABRpE", "ABRpF"]
       }
     ]
   }
 }
 ```
+
+Notes:
+- `company_name` is cleaned of preferred-stock suffixes (e.g. "9.00% Series A Cumulative Redeemable...") via regex.
+- `sector` and `gics_industry` come from the `securities` table; may be `null` if not populated.
+- `last_eps` / `eps_surprise` come from `securities.eps` / `securities.eps_surprise`; `null` if not available.
+- `eps_surprise` is expressed as a percentage: `((actual − estimated) / |estimated|) × 100`.
+- `preferred_count` is the number of preferred/ETD issues in our DB for this common stock.
+- Only dates with at least one event appear as keys.
 
 ---
 

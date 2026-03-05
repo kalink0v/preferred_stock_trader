@@ -4,6 +4,7 @@ Background scheduler for recurring jobs.
 Step 17.8: schedule price fetch every 5 minutes during market hours.
 Step 24.5: add news fetch every 5 min (7 days/week) and publisher scout
            at 09:00/13:00/17:00 ET weekdays.
+Step 25.7: add earnings calendar fetch daily at 7:00 AM ET weekdays.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
+from jobs.fetch_earnings import fetch_and_store_earnings
 from jobs.fetch_etf_holdings import fetch_and_store_all_tracked_etf_holdings
 from jobs.fetch_news import fetch_and_store_news
 from jobs.fetch_prices import fetch_and_store_prices_for_universe
@@ -130,6 +132,30 @@ async def run_scheduled_etf_holdings_fetch() -> None:
     logger.debug("Scheduled ETF holdings fetch full result: %s", asdict(result))
 
 
+async def run_scheduled_earnings_fetch() -> None:
+    """Fetch upcoming earnings calendar from FMP and update next_report_date / eps fields."""
+    if not _has_fmp_api_key():
+        logger.warning("Skipping scheduled earnings fetch: FMP_API_KEY is not configured.")
+        return
+
+    result = await fetch_and_store_earnings()
+    logger.info(
+        "Scheduled earnings fetch completed: calendar_rows=%s symbols_matched=%s "
+        "securities_updated=%s eps_backfilled=%s errors=%s",
+        result.calendar_rows_fetched,
+        result.symbols_matched,
+        result.securities_updated,
+        result.eps_backfilled,
+        len(result.errors),
+    )
+    if result.errors:
+        logger.warning(
+            "Scheduled earnings fetch had %s errors (sample=%s)",
+            len(result.errors),
+            result.errors[:5],
+        )
+
+
 async def run_scheduled_news_fetch() -> None:
     """Fetch latest FMP stock news for all DB symbols and upsert to news_articles."""
     if not _has_fmp_api_key():
@@ -209,6 +235,15 @@ def start_scheduler() -> None:
             misfire_grace_time=120,
         )
         _scheduler.add_job(
+            run_scheduled_earnings_fetch,
+            trigger=CronTrigger(day_of_week="mon-fri", hour=7, minute=0, timezone=EASTERN_TZ),
+            id="fetch_earnings_daily",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=600,
+        )
+        _scheduler.add_job(
             run_scheduled_dividend_fetch,
             trigger=CronTrigger(day_of_week="mon-fri", hour=7, minute=30, timezone=EASTERN_TZ),
             id="fetch_dividends_daily",
@@ -240,11 +275,12 @@ def start_scheduler() -> None:
     else:
         logger.warning(
             "APScheduler startup: FMP_API_KEY is not configured; "
-            "price, dividend, news fetch, and news scout jobs are not scheduled."
+            "earnings, price, dividend, news fetch, and news scout jobs are not scheduled."
         )
 
     _scheduler.start()
     fmp_jobs = (
+        "fetch_earnings_daily at 7:00 AM ET weekdays, "
         "fetch_prices_market_hours every 5 min (market-hours guarded), "
         "fetch_dividends_daily at 7:30 AM ET weekdays, "
         "fetch_news_5min every 5 min (7 days/week), "

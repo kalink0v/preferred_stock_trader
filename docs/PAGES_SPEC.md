@@ -1179,67 +1179,91 @@ Full-section view: Previous, Next, "X–Y of Z articles", page indicator. 20 art
 │  │  [Dividend Calendar]  [Earnings Calendar]                         │     │
 │  └───────────────────────────────────────────────────────────────────┘     │
 │                                                                              │
-│  ┌─── Month Navigation ─────────────────────────────────────────────┐     │
-│  │  [◄ Jan 2026]   February 2026   [Mar 2026 ►]                     │     │
+│  ┌─── Month Header ──────────────────────────────────────────────────┐     │
+│  │  March 2026                            201 ex-dividend events     │     │
 │  └───────────────────────────────────────────────────────────────────┘     │
+│  (month navigation arrows added in step 25.3)                              │
 │                                                                              │
-│  ┌─── Week: Feb 24 – Feb 28 ────────────────────────────────────────┐     │
-│  │                                                                    │     │
-│  │  Feb 25 (Tue)                                                     │     │
-│  │    ABRpD  │ $0.3984  │ CY 9.13%  │ Quarterly                     │     │
-│  │    XYZpA  │ $0.5000  │ CY 7.20%  │ Quarterly                     │     │
-│  │                                                                    │     │
-│  │  Feb 27 (Thu)                                                     │     │
-│  │    DEFpB  │ $0.2500  │ CY 6.00%  │ Monthly                       │     │
-│  │                                                                    │     │
+│  ┌─── Day accordion row (collapsed) ────────────────────────────────┐     │
+│  │  ▸  Friday, March 13      [Today]          54 securities   ▾     │     │
 │  └───────────────────────────────────────────────────────────────────┘     │
-│                                                                              │
-│  ┌─── Week: Mar 3 – Mar 7 ──────────────────────────────────────────┐     │
-│  │  ...                                                               │     │
+│  ┌─── Day accordion row (expanded) ─────────────────────────────────┐     │
+│  │  ▾  Monday, March 16                       33 securities   ▴     │     │
+│  │  ┌─ Symbol ─┬─ Amount ──┬─ CY ────┬─ Frequency ──────────────┐  │     │
+│  │  │ ABRpD    │ $0.3984   │  9.13%  │ Quarterly                │  │     │
+│  │  │ ABRpE    │ $0.3906   │  9.00%  │ Quarterly                │  │     │
+│  │  │ ...      │           │         │                           │  │     │
+│  │  └──────────┴───────────┴─────────┴──────────────────────────┘  │     │
 │  └───────────────────────────────────────────────────────────────────┘     │
 │                                                                              │
 │  [Footer]                                                                    │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
+### Design rationale
+
+Some months have 200+ ex-dividend events, with single days containing 30–54 securities.
+A flat list or a 5-column week grid would produce extremely tall pages. The accordion
+pattern solves this: the page is always compact (one row per active day), and users
+expand only the day(s) they care about.
+
 ### Data Sources
 
 | Tab | API Endpoint |
 |-----|-------------|
-| Dividend Calendar | `GET /api/calendar/dividends?year=2026&month=2` |
-| Earnings Calendar | `GET /api/calendar/earnings?year=2026&month=2` |
+| Dividend Calendar | `GET /api/calendar/dividends?year=2026&month=3` |
+| Earnings Calendar | `GET /api/calendar/earnings/month?year=2026&month=3` |
 
 ### Dividend Calendar Tab
 
-A chronological list view grouped by week, then by date within each week.
+A collapsible accordion list — one row per day that has events.
+Days with zero events are hidden entirely.
+**Today and tomorrow auto-expand** on load; all other days start collapsed.
 
-Each event row shows:
-- **Date** (with day of week)
-- **Symbol** (clickable → `/security/{symbol}`)
-- **Dividend amount** per share
-- **CY** of that security
-- **Frequency** (Monthly, Quarterly, Semi-Annual, Annual)
+Each **accordion header** (always visible) shows:
+- Full date with weekday (e.g. "Friday, March 13")
+- Color badge for today / tomorrow
+- Event count ("54 securities")
+- Chevron toggle
+
+When **expanded**, a dense table appears under the header with columns:
+
+| Symbol | Amount | CY | Frequency |
+|--------|--------|----|-----------|
+| ABRpD  | $0.3984 | 9.13% | Quarterly |
+
+**Symbol** is a link → `/security/{symbol}`.
 
 **Color signals**:
-- Events happening today or tomorrow: highlighted background (yellow/amber)
-- Events in the past (already happened this month): muted/grayed out
-- Events in the future: normal styling
+- **Today**: amber left border + "Today" badge, amber-tinted header row.
+- **Tomorrow**: lighter amber treatment + "Tomorrow" badge.
+- **Past dates**: muted header (reduced opacity, gray border accent).
+- **Future dates**: sky-blue left border accent, normal text.
 
-**Month navigation**: Arrow buttons to go to previous/next month. The current month is shown
-in the header.
+**Month navigation**: Arrow buttons to go to previous/next month (step 25.3).
+The current month and total event count are shown in the header row.
 
 ### Earnings Calendar Tab
 
-Same list/timeline layout but for parent company earnings announcements.
+Same accordion layout but for parent company earnings announcements (step 25.6). Data is fetched
+daily from FMP's earnings calendar API and stored in `securities.next_report_date` /
+`securities.next_eps_estimated` (step 25.7).
 
-Each event row shows:
-- **Date** (expected report date)
-- **Common Stock Symbol** (e.g., "ABR")
-- **Company Name**
-- **Next EPS Estimate** (if available)
-- **Preferred symbols affected**: List of preferred tickers for this company (clickable badges)
+Each **accordion header** shows:
+- Report date with weekday
+- Number of issuers reporting that day
 
-Clicking a preferred symbol badge → `/security/{symbol}`.
+When **expanded**, each issuer card shows:
+- **Common Stock Symbol** + **Company Name** (cleaned of preferred-stock suffixes) + **Sector badge**
+- **GICS Industry** and preferred issue count (e.g., "3 preferred issues")
+- **EPS Estimate** / **Last EPS** / **EPS Surprise** (color-coded green/red)
+- **Preferred symbol badges**: clickable → `/security/{symbol}`
+
+**Color signals** (same day-tier system as Dividend Calendar):
+- Amber background — today or tomorrow
+- Subtle amber tint — within 5 days
+- Muted gray — past dates
+- Default white/neutral — future dates beyond 5 days
 
 ---
 

@@ -113,6 +113,39 @@ class EarningsItem(BaseModel):
     sector: str | None
 
 
+# Calendar page (Milestone 25): monthly events by date
+class CalendarDividendEvent(BaseModel):
+    symbol: str
+    amount: float | None
+    cy: float | None
+    frequency: str | None  # e.g. "Quarterly", "Monthly"
+    payment_date: str | None  # ISO "YYYY-MM-DD" or null
+
+
+class CalendarDividendsResponse(BaseModel):
+    year: int
+    month: int
+    events: dict[str, list[CalendarDividendEvent]]  # date "YYYY-MM-DD" -> list
+
+
+class CalendarEarningsEvent(BaseModel):
+    common_stock_symbol: str
+    company_name: str | None          # cleaned (coupon/series suffix stripped)
+    sector: str | None
+    gics_industry: str | None
+    next_eps_estimated: float | None
+    last_eps: float | None            # most recent actual EPS
+    eps_surprise: float | None        # last quarter's surprise %
+    preferred_count: int
+    preferred_symbols: list[str]
+
+
+class CalendarEarningsResponse(BaseModel):
+    year: int
+    month: int
+    events: dict[str, list[CalendarEarningsEvent]]  # date "YYYY-MM-DD" -> list
+
+
 class BenchmarkRateItem(BaseModel):
     benchmark: str
     rate: float | None
@@ -440,7 +473,70 @@ async def get_upcoming_dividends(
 
 
 # ---------------------------------------------------------------------------
-# GET /api/calendar/earnings  — nearest earnings, DB parent companies only
+# GET /api/calendar/dividends  — ex-dividend events for a calendar month (Milestone 25)
+# ---------------------------------------------------------------------------
+
+def _frequency_label(freq: int | None) -> str | None:
+    if freq is None:
+        return None
+    return {1: "Annual", 2: "Semi-Annual", 4: "Quarterly", 12: "Monthly"}.get(freq, str(freq))
+
+
+@router.get("/calendar/dividends", response_model=CalendarDividendsResponse)
+async def get_calendar_dividends(
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+    db: AsyncSession = Depends(get_db),
+) -> CalendarDividendsResponse:
+    """
+    Returns all ex-dividend events in the given calendar month, keyed by date.
+    Powers the Calendar page Dividend Calendar tab.
+    """
+    from calendar import monthrange
+    first_day = date(year, month, 1)
+    _, last_day_num = monthrange(year, month)
+    last_day = date(year, month, last_day_num)
+
+    stmt = (
+        select(
+            Dividend.ex_date,
+            Dividend.payment_date,
+            Security.symbol,
+            Dividend.amount,
+            CalculatedMetric.cy,
+            Dividend.frequency,
+        )
+        .join(Security, Security.id == Dividend.security_id)
+        .outerjoin(CalculatedMetric, (CalculatedMetric.security_id == Security.id))
+        .where(
+            Dividend.ex_date >= first_day,
+            Dividend.ex_date <= last_day,
+        )
+        .order_by(Dividend.ex_date.asc(), Security.symbol.asc())
+    )
+    result = await db.execute(stmt)
+    rows = result.all()
+
+    events: dict[str, list[CalendarDividendEvent]] = {}
+    for row in rows:
+        d = row.ex_date.isoformat()
+        if d not in events:
+            events[d] = []
+        events[d].append(
+            CalendarDividendEvent(
+                symbol=row.symbol,
+                amount=float(row.amount) if row.amount is not None else None,
+                cy=float(row.cy) if row.cy is not None else None,
+                frequency=_frequency_label(row.frequency),
+                payment_date=row.payment_date.isoformat() if row.payment_date is not None else None,
+            )
+        )
+
+    return CalendarDividendsResponse(year=year, month=month, events=events)
+
+
+# ---------------------------------------------------------------------------
+# GET /api/calendar/earnings  — nearest earnings, DB parent companies only (dashboard)
 # ---------------------------------------------------------------------------
 
 @router.get("/calendar/earnings", response_model=list[EarningsItem])
@@ -493,6 +589,106 @@ async def get_upcoming_earnings(
             )
         )
     return items
+
+
+# ---------------------------------------------------------------------------
+# GET /api/calendar/earnings/month  — earnings by date for a calendar month (Milestone 25)
+# ---------------------------------------------------------------------------
+
+import re as _re
+
+_COUPON_SUFFIX_RE = _re.compile(
+    r"\s+\d[\d.]*\s*%.*$"          # " 9.00% Series A..."
+    r"|\s+\d[\d.]*\s*\s.*(?:Senior|Subordinated|Notes|Series|Preferred|Mandatory|Units).*$",
+    _re.IGNORECASE,
+)
+
+
+def _clean_company_name(raw: str | None) -> str | None:
+    """Strip the coupon / series description appended to preferred stock company names."""
+    if not raw:
+        return raw
+    cleaned = _COUPON_SUFFIX_RE.sub("", raw).strip().rstrip(",").strip()
+    return cleaned or raw
+
+
+@router.get("/calendar/earnings/month", response_model=CalendarEarningsResponse)
+async def get_calendar_earnings_month(
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+    db: AsyncSession = Depends(get_db),
+) -> CalendarEarningsResponse:
+    """
+    Returns earnings events in the given calendar month, keyed by report date.
+    Powers the Calendar page Earnings Calendar tab.
+    """
+    from calendar import monthrange
+    first_day = date(year, month, 1)
+    _, last_day_num = monthrange(year, month)
+    last_day = date(year, month, last_day_num)
+
+    stmt = (
+        select(
+            Security.symbol,
+            Security.company_name,
+            Security.common_stock_symbol,
+            Security.next_report_date,
+            Security.next_eps_estimated,
+            Security.eps,
+            Security.eps_surprise,
+            Security.sector,
+            Security.gics_industry,
+        )
+        .where(
+            Security.common_stock_symbol.isnot(None),
+            Security.next_report_date.isnot(None),
+            Security.next_report_date >= first_day,
+            Security.next_report_date <= last_day,
+        )
+        .order_by(Security.next_report_date.asc(), Security.common_stock_symbol.asc(), Security.symbol.asc())
+    )
+    result = await db.execute(stmt)
+    rows = result.all()
+
+    # Group by (report_date, common_stock_symbol)
+    # key → {"company_name", "sector", "gics_industry", "next_eps_estimated",
+    #         "last_eps", "eps_surprise", "symbols": [...]}
+    groups: dict[tuple[date, str], dict] = {}
+
+    for row in rows:
+        key = (row.next_report_date, row.common_stock_symbol)
+        if key not in groups:
+            groups[key] = {
+                "company_name": _clean_company_name(row.company_name),
+                "sector": row.sector,
+                "gics_industry": row.gics_industry,
+                "next_eps_estimated": float(row.next_eps_estimated) if row.next_eps_estimated is not None else None,
+                "last_eps": float(row.eps) if row.eps is not None else None,
+                "eps_surprise": float(row.eps_surprise) if row.eps_surprise is not None else None,
+                "symbols": [],
+            }
+        groups[key]["symbols"].append(row.symbol)
+
+    events_by_date: dict[str, list[CalendarEarningsEvent]] = {}
+    for (report_date, common_sym), g in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1])):
+        date_str = report_date.isoformat()
+        if date_str not in events_by_date:
+            events_by_date[date_str] = []
+        events_by_date[date_str].append(
+            CalendarEarningsEvent(
+                common_stock_symbol=common_sym,
+                company_name=g["company_name"],
+                sector=g["sector"],
+                gics_industry=g["gics_industry"],
+                next_eps_estimated=g["next_eps_estimated"],
+                last_eps=g["last_eps"],
+                eps_surprise=g["eps_surprise"],
+                preferred_count=len(g["symbols"]),
+                preferred_symbols=g["symbols"],
+            )
+        )
+
+    return CalendarEarningsResponse(year=year, month=month, events=events_by_date)
 
 
 # ---------------------------------------------------------------------------
