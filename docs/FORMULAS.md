@@ -140,7 +140,7 @@ distributed dividend amount. `Frequency` is dividends per year (4 for quarterly,
 ### CY FLOAT
 
 ```
-CY_FLOAT = (Current Benchmark Rate + Fixed Spread) × Par / Last Price
+CY_FLOAT = (Current Benchmark Rate + Fixed Rate) × Par / Last Price
 ```
 
 Note: This uses the raw benchmark + spread (not clamped, not including ARRC) divided by price.
@@ -178,7 +178,7 @@ current effective annual rate.
 ### Formula
 
 ```
-Raw Rate = Current Benchmark Rate + Fixed Spread + ARRC (if applicable)
+Raw Rate = Current Benchmark Rate + Fixed Rate + ARRC (if applicable)
 Effective Rate = clamp(Raw Rate, Min Rate, Max Rate)
 ```
 
@@ -187,7 +187,7 @@ Effective Rate = clamp(Raw Rate, Min Rate, Max Rate)
 | Variable | Definition | Source |
 |----------|-----------|--------|
 | `Current Benchmark Rate` | Today's value of the benchmark | `benchmark_rates` table (from FRED API) |
-| `Fixed Spread` | The spread (%) added to the benchmark after conversion to floating. Distinct from `fixed_rate` (the coupon during the initial fixed phase). | `floating_rate_params.fixed_spread` |
+| `Fixed Rate` | The spread (%) added to the benchmark after conversion to floating. Matches the "Fixed Rate" column in Sentian CSV exports. | `floating_rate_params.fixed_rate` |
 | `ARRC` | ARRC transition spread of 0.26161% | `floating_rate_params.arrc_value` (0 if not applicable) |
 | `Min Rate` | Floor rate from prospectus | `floating_rate_params.min_rate` (null if none) |
 | `Max Rate` | Cap rate from prospectus | `floating_rate_params.max_rate` (null if none) |
@@ -212,9 +212,8 @@ LIBOR-based. Stored as `floating_rate_params.arrc_value`.
 ### Per-Issue Storage
 
 Each floating-rate security stores (in `floating_rate_params` table):
-- `benchmark_type`: e.g., SOFR3M, SOFR1M, Treasury10Y
-- `fixed_rate`: the coupon rate during the initial fixed period (before conversion to floating). For ABRpF: `5.442`. Equals `coupon` for pure floaters.
-- `fixed_spread`: the spread (%) added to the benchmark after conversion to floating. For ABRpF: `3.6668`. This is the key input for floating yield calculations. Equals the stated coupon for pure floaters.
+- `benchmark_type`: e.g., `SOFR3M`, `SOFR`, `TY5Y`, `TY10Y`, `TB3M`
+- `fixed_rate`: the spread (%) added to the benchmark after conversion to floating. For ABRpF: `5.442`. This is the key input for floating-rate yield calculations. Matches the "Fixed Rate" column in Sentian CSV exports.
 - `arrc_value`: 0 if not applicable, 0.26161 if LIBOR transition
 - `min_rate`: floor (null if none)
 - `max_rate`: cap (null if none)
@@ -223,11 +222,11 @@ Each floating-rate security stores (in `floating_rate_params` table):
 
 ### Example
 
-ABRpF: SOFR3M benchmark, fixed spread = 3.6668%, ARRC = true (0.26161%), no floor, no cap.
-If current SOFR3M = 4.31%:
+ABRpF: SOFR3M benchmark, fixed rate = 5.442%, ARRC = true (0.26161%), floor = 6.125%, no cap.
+If current SOFR3M = 3.71%:
 ```
-Raw Rate = 4.31 + 3.6668 + 0.26161 = 8.23841%
-Effective Rate = 8.23841% (no floor/cap)
+Raw Rate = 3.71 + 5.442 + 0.26161 = 9.41361%
+Effective Rate = clamp(9.41361%, 6.125%, ∞) = 9.41361% (above floor)
 ```
 
 ---
@@ -257,7 +256,7 @@ Where `Effective Rate` is computed per Section 6.
 After `call_date`, reset-rate issues use:
 
 ```
-Reset Rate = T5Y + fixed_rate
+Reset Rate = TY5Y + fixed_rate
 Current Annual Amount = Reset Rate × Par
 ```
 
@@ -336,7 +335,7 @@ After float start:  Per_Period_Amount = (Effective Rate × Par) / Frequency
 
 ```
 Before call_date: Per_Period_Amount = fixed annual amount / Frequency
-After call_date:  Per_Period_Amount = ((T5Y + fixed_rate) × Par) / Frequency
+After call_date:  Per_Period_Amount = ((TY5Y + fixed_rate) × Par) / Frequency
 ```
 
 For horizons that cross `call_date` (e.g., maturity beyond call), projection is split:

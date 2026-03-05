@@ -24,8 +24,9 @@ class FloatingRateParam(Base):
     )
     benchmark_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
     benchmark_rate: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
+    # fixed_rate: the spread (%) added to the benchmark after conversion to floating.
+    # Matches the "Fixed Rate" column in Sentian CSV exports.
     fixed_rate: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
-    fixed_spread: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
     arrc_value: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
     min_rate: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
     max_rate: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)

@@ -146,7 +146,7 @@ def cy_div(
 
 def cy_float(
     benchmark_rate: Optional[float],
-    fixed_spread: Optional[float],
+    fixed_rate: Optional[float],
     par: Optional[float],
     last_price: Optional[float],
 ) -> Optional[float]:
@@ -154,7 +154,7 @@ def cy_float(
     Compute Current Yield (FLOAT) for floating-rate securities.
 
     Formula (FORMULAS.md Section 4):
-        CY_FLOAT = (Current Benchmark Rate + Fixed Spread) * Par / Last Price
+        CY_FLOAT = (Current Benchmark Rate + Fixed Rate) * Par / Last Price
 
     Notes:
     - This intentionally uses raw benchmark + spread (no clamp, no ARRC).
@@ -162,7 +162,7 @@ def cy_float(
     """
     if (
         benchmark_rate is None
-        or fixed_spread is None
+        or fixed_rate is None
         or par is None
         or last_price is None
     ):
@@ -171,7 +171,7 @@ def cy_float(
         return None
 
     rate_decimal = (
-        Decimal(str(benchmark_rate)) + Decimal(str(fixed_spread))
+        Decimal(str(benchmark_rate)) + Decimal(str(fixed_rate))
     ) / Decimal("100")
     annual_cash = rate_decimal * Decimal(str(par))
     return round(float(annual_cash / Decimal(str(last_price)) * 100), 4)

@@ -144,11 +144,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(dashboard.router)   # must come before securities to avoid {symbol} wildcard swallowing static paths
 app.include_router(securities.router)
 app.include_router(calculations.router)
 app.include_router(etf_holdings.router)
 app.include_router(admin.router)
-app.include_router(dashboard.router)
 app.include_router(news.router)
 
 

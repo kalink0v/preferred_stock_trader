@@ -496,26 +496,31 @@ Interactive yield calculator page.
 
 ---
 
-## Milestone 29: Security Detail Page (10 steps)
+## Milestone 29: Security Detail Page (14 steps)
 
 Full profile page for a single preferred stock or baby bond.
 
-- [ ] **29.1** Create `/security/{symbol}` page with hero section (symbol, name, price, change, badges)
-- [ ] **29.2** Add TradingView Lightweight Charts price chart with time range buttons (1D to All)
-- [ ] **29.3** Add Key Stats grid and Yield Breakdown card (all yield variants with active/selected indicators)
-- [ ] **29.4** Add Dividend section (accumulated dividend, next expected ex-date, history table)
-- [ ] **29.5** Add Floating Rate section (only shown for floaters: benchmark, spread, ARRC, effective rate)
+- [x] **29.1** Create `/security/{symbol}` page with hero section (symbol, name, price, change, badges)
+- [x] **29.2** Add TradingView Lightweight Charts price chart with time range buttons (1D to All)
+- [x] **29.3** Add Key Stats grid and Yield Breakdown card (all yield variants with active/selected indicators)
+- [x] **29.4** Add Dividend section (accumulated dividend, next expected ex-date, history table)
+- [x] **29.5** Add Floating Rate section (only shown for floaters: benchmark, spread, ARRC, effective rate)
+  - **Post-29.5 data fixes**: Imported `Sentian_Floater-FIX-2026-03-06.csv` to populate `floating_rate_params.fixed_rate` (spread after conversion) for all 112 floaters. Added `SOFR3M` (`SOFR90DAYAVG`) and `TB3M` (`DTB3`) to FRED daily fetch job. Renamed `fixed_spread`→`fixed_rate` throughout codebase (DB column, model, calculations, routers, frontend). Renamed `T5Y`→`TY5Y`, `T10Y`→`TY10Y` in `benchmark_rates` and `floating_rate_params` tables, FRED service, batch calculations, and frontend — now matching CSV naming convention. Fixed route collision: `dashboard.router` moved before `securities.router` in `main.py` so static paths (`/securities/breadth`, `/securities/top`, `/dividends/upcoming`) are not captured by `{symbol}` wildcard. Script: `backend/scripts/fix_floater_params.py`.
 - [ ] **29.6** Add Credit Ratings card (S&P, Moody's, Fitch with outlook and dates)
 - [ ] **29.7** Add Technical Indicators card (RSI, 52W HL%, VWAP 30, Spread)
 - [ ] **29.8** Add ETF Exposure table (ETFs holding this security, with shares, weight, MV, deltas)
 - [ ] **29.9** Add Related Securities section (other preferreds from same parent company)
 - [ ] **29.10** Add Action buttons (View SEC Filings, Open in Yield Calculator)
+- [ ] **29.11** Create `comments` and `comment_votes` database tables
+- [ ] **29.12** Create comment API endpoints (list, create, vote, delete)
+- [ ] **29.13** Add Comments section to Security Detail page (threaded, votable, sorted by newest/top)
+- [ ] **29.14** Add comment moderation (users delete own, admins delete any)
 
 ---
 
-## Milestone 30: Common Stock Page and Comments (10 steps)
+## Milestone 30: Common Stock Page (6 steps)
 
-Parent company page and user comments feature.
+Parent company page.
 
 - [ ] **30.1** Create `/stock/{symbol}` page with hero section (common stock symbol, name, price, change)
 - [ ] **30.2** Add Lightweight Charts price chart (same as security detail)
@@ -523,10 +528,6 @@ Parent company page and user comments feature.
 - [ ] **30.4** Create `GET /api/stocks/{symbol}` backend endpoint (proxy FMP API for common stock data)
 - [ ] **30.5** Add Preferred Issues table (list all preferreds sharing this common stock)
 - [ ] **30.6** Add `common_stock` query param to `GET /api/securities` for filtering by parent company
-- [ ] **30.7** Create `comments` and `comment_votes` database tables
-- [ ] **30.8** Create comment API endpoints (list, create, vote, delete)
-- [ ] **30.9** Add Comments section to Security Detail page (threaded, votable, sorted by newest/top)
-- [ ] **30.10** Add comment moderation (users delete own, admins delete any)
 
 ---
 
@@ -705,8 +706,8 @@ Go live on the internet.
 | M26: Maps | 0/9 | Not Started |
 | M27: Groups | 0/8 | Not Started |
 | M28: Yield Calc | 0/8 | Not Started |
-| M29: Security Detail | 0/10 | Not Started |
-| M30: Common Stock + Comments | 0/10 | Not Started |
+| M29: Security Detail | 5/14 | In Progress |
+| M30: Common Stock | 0/6 | Not Started |
 | M31: Auth | 0/8 | Not Started |
 | M32: Portfolio | 0/10 | Not Started |
 | M33: SEC Filings | 0/5 | Not Started |
@@ -715,4 +716,4 @@ Go live on the internet.
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
 | M38: Deploy | 0/10 | Not Started |
-| **TOTAL** | **103/~312** | **~33% complete** |
+| **TOTAL** | **108/~312** | **~35% complete** |

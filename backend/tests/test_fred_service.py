@@ -59,7 +59,7 @@ def test_fetch_latest_treasury_5y_success() -> None:
     with patch("services.fred_service.urlopen", return_value=_FakeHTTPResponse(payload)):
         result = service.fetch_latest_treasury_5y()
 
-    assert result.benchmark_type == "T5Y"
+    assert result.benchmark_type == "TY5Y"
     assert result.series_id == "DGS5"
     assert result.rate_date == date(2026, 3, 2)
     assert result.rate_value == pytest.approx(3.95)
@@ -79,7 +79,7 @@ def test_fetch_latest_treasury_10y_success() -> None:
     with patch("services.fred_service.urlopen", return_value=_FakeHTTPResponse(payload)):
         result = service.fetch_latest_treasury_10y()
 
-    assert result.benchmark_type == "T10Y"
+    assert result.benchmark_type == "TY10Y"
     assert result.series_id == "DGS10"
     assert result.rate_date == date(2026, 3, 2)
     assert result.rate_value == pytest.approx(4.15)

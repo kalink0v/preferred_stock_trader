@@ -195,7 +195,7 @@ const ALL_COLUMNS: { field: string; headerName: string }[] = [
   { field: "benchmark_type", headerName: "Benchmark" },
   { field: "benchmark_rate", headerName: "Benchmark Rate" },
   { field: "fixed_rate", headerName: "Fixed Rate" },
-  { field: "fixed_spread", headerName: "Spread" },
+  { field: "fixed_rate", headerName: "Fixed Rate" },
   { field: "arrc_value", headerName: "ARRC" },
   { field: "min_rate", headerName: "Min Rate" },
   { field: "max_rate", headerName: "Max Rate" },
@@ -332,7 +332,7 @@ type Security = {
   benchmark_type: string | null;
   benchmark_rate: number | null;
   fixed_rate: number | null;
-  fixed_spread: number | null;
+  fixed_rate: number | null;
   arrc_value: number | null;
   min_rate: number | null;
   max_rate: number | null;
@@ -914,7 +914,7 @@ const COLUMN_DEFS = [
         colId: "benchmark_type",
         field: "benchmark_type" as const,
         headerName: "Benchmark",
-        headerTooltip: "Floating rate benchmark (e.g. SOFR3M, SOFR, T5Y, T10Y, PRIME).",
+        headerTooltip: "Floating rate benchmark (e.g. SOFR3M, SOFR, TY5Y, TY10Y, PRIME).",
         flex: 1,
         minWidth: 90,
       },
@@ -939,10 +939,10 @@ const COLUMN_DEFS = [
           p.value != null ? `${p.value.toFixed(2)}%` : "—",
       },
       {
-        colId: "fixed_spread",
-        field: "fixed_spread" as const,
-        headerName: "Spread",
-        headerTooltip: "Spread (%) added to benchmark for floating period.",
+        colId: "fixed_rate",
+        field: "fixed_rate" as const,
+        headerName: "Fixed Rate",
+        headerTooltip: "Fixed Rate (%) added to benchmark for the floating period.",
         flex: 1,
         minWidth: 90,
         valueFormatter: (p: { value: number | null }) =>

@@ -1444,7 +1444,7 @@ export default function AdminPage() {
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Benchmark Rates Fetch</h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Fetch SOFR, T5Y, and T10Y rates from FRED and upsert into{" "}
+              Fetch SOFR, SOFR3M, TY5Y, and TY10Y rates from FRED and upsert into{" "}
               <code className="rounded bg-slate-800 px-1 text-slate-300">benchmark_rates</code>.
               Triggers CY recalculation for all floating-rate securities.
             </p>

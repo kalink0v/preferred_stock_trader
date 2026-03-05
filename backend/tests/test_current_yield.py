@@ -94,7 +94,7 @@ def test_cy_float_formula_reference():
     """CY_FLOAT = (benchmark + spread) * par / last."""
     result = cy_float(
         benchmark_rate=4.31,
-        fixed_spread=3.6668,
+        fixed_rate=3.6668,
         par=25.0,
         last_price=22.18,
     )
@@ -230,7 +230,7 @@ def test_classify_rate_regime_fix_reset_post_call():
         classify_rate_regime(
             rate_type="Fix-Reset",
             fi_type="Fixed",
-            benchmark_type="T5Y",
+            benchmark_type="TY5Y",
             call_date=past_call,
             as_of_date=date.today(),
         )

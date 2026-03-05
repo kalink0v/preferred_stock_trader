@@ -41,7 +41,7 @@ def clamp_rate(
 
 def effective_floating_rate(
     benchmark_rate: Optional[float],
-    fixed_spread: Optional[float],
+    fixed_rate: Optional[float],
     arrc_value: Optional[float] = None,
     min_rate: Optional[float] = None,
     max_rate: Optional[float] = None,
@@ -50,7 +50,7 @@ def effective_floating_rate(
     Compute effective floating coupon rate.
 
     Formula:
-        Raw Rate = Benchmark Rate + Fixed Spread + ARRC
+        Raw Rate = Benchmark Rate + Fixed Rate + ARRC
         Effective Rate = clamp(Raw Rate, Min Rate, Max Rate)
 
     Notes:
@@ -59,14 +59,14 @@ def effective_floating_rate(
 
     Returns:
         Effective annual coupon rate as a percentage, or None when required
-        inputs (benchmark_rate, fixed_spread) are missing.
+        inputs (benchmark_rate, fixed_rate) are missing.
     """
-    if benchmark_rate is None or fixed_spread is None:
+    if benchmark_rate is None or fixed_rate is None:
         return None
 
     arrc = arrc_value if arrc_value is not None else 0.0
     raw_rate = float(
-        Decimal(str(benchmark_rate)) + Decimal(str(fixed_spread)) + Decimal(str(arrc))
+        Decimal(str(benchmark_rate)) + Decimal(str(fixed_rate)) + Decimal(str(arrc))
     )
     return clamp_rate(raw_rate, min_rate=min_rate, max_rate=max_rate)
 

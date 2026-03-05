@@ -276,12 +276,12 @@ async def run_cy_batch(
         )
         if benchmark_rate_live is None and frp and frp.benchmark_rate is not None:
             benchmark_rate_live = float(frp.benchmark_rate)
-        t5y_rate_live = latest_benchmark_by_type.get("T5Y")
+        t5y_rate_live = latest_benchmark_by_type.get("TY5Y")
         if (
             t5y_rate_live is None
             and frp
             and frp.benchmark_rate is not None
-            and frp.benchmark_type == "T5Y"
+            and frp.benchmark_type == "TY5Y"
         ):
             t5y_rate_live = float(frp.benchmark_rate)
 
@@ -304,8 +304,8 @@ async def run_cy_batch(
                 float(rule.spread_pct)
                 if rule is not None and rule.spread_pct is not None
                 else (
-                    float(frp.fixed_spread)
-                    if frp and frp.fixed_spread is not None
+                    float(frp.fixed_rate)
+                    if frp and frp.fixed_rate is not None
                     else None
                 )
             )
@@ -319,14 +319,14 @@ async def run_cy_batch(
             cy_benchmark_type, cy_spread = _floating_inputs_for_date(today)
             cy_float_val = cy_float(
                 benchmark_rate=_resolve_benchmark_rate(cy_benchmark_type),
-                fixed_spread=cy_spread,
+                fixed_rate=cy_spread,
                 par=float(sec.par) if sec.par is not None else None,
                 last_price=float(last_price),
             )
         elif regime_today == RATE_REGIME_RESET_5Y:
             cy_float_val = cy_float(
                 benchmark_rate=t5y_rate_live,
-                fixed_spread=float(frp.fixed_rate)
+                fixed_rate=float(frp.fixed_rate)
                 if frp and frp.fixed_rate is not None
                 else None,
                 par=float(sec.par) if sec.par is not None else None,
@@ -347,7 +347,7 @@ async def run_cy_batch(
             amt_benchmark_type, amt_spread = _floating_inputs_for_date(today)
             effective_rate = effective_floating_rate(
                 benchmark_rate=_resolve_benchmark_rate(amt_benchmark_type),
-                fixed_spread=amt_spread,
+                fixed_rate=amt_spread,
                 arrc_value=float(frp.arrc_value) if frp.arrc_value is not None else None,
                 min_rate=float(frp.min_rate) if frp.min_rate is not None else None,
                 max_rate=float(frp.max_rate) if frp.max_rate is not None else None,
@@ -443,7 +443,7 @@ async def run_cy_batch(
                 proj_benchmark_type, proj_spread = _floating_inputs_for_date(dt)
                 proj_effective_rate = effective_floating_rate(
                     benchmark_rate=_resolve_benchmark_rate(proj_benchmark_type),
-                    fixed_spread=proj_spread,
+                    fixed_rate=proj_spread,
                     arrc_value=float(frp.arrc_value) if frp.arrc_value is not None else None,
                     min_rate=float(frp.min_rate) if frp.min_rate is not None else None,
                     max_rate=float(frp.max_rate) if frp.max_rate is not None else None,

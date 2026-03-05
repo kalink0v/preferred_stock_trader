@@ -68,7 +68,7 @@ importer (`backend/scripts/import_csv.py`).
 | Benchmark | floating_rate_params | benchmark_type |
 | Benchmark Rate | floating_rate_params | benchmark_rate |
 | Fixed Rate | floating_rate_params | fixed_rate |
-| Fixed Spread | floating_rate_params | fixed_spread |
+| Fixed Rate | floating_rate_params | fixed_rate |
 | Min Rate | floating_rate_params | min_rate |
 | Max Rate | floating_rate_params | max_rate |
 | ARRC | floating_rate_params | arrc_value |
@@ -199,10 +199,9 @@ Most often populated for symbols where `securities.rate_type IN ('Float', 'Fix-F
 |--------|------|----------|------------|-------------|
 | `id` | INTEGER | NO | — | Auto-increment primary key |
 | `security_id` | INTEGER | NO | — | Foreign key to `securities.id` |
-| `benchmark_type` | VARCHAR(20) | YES | Benchmark | The floating rate benchmark. Values: `"SOFR3M"` (3-month SOFR), `"SOFR"` (overnight SOFR), `"LIBOR3M"` (legacy, being phased out), `"T5Y"` (5-year Treasury), `"T10Y"` (10-year Treasury), `"PRIME"`. |
+| `benchmark_type` | VARCHAR(20) | YES | Benchmark | The floating rate benchmark. Values: `"SOFR3M"` (90-day avg SOFR, `SOFR90DAYAVG` on FRED), `"SOFR"` (overnight SOFR), `"TY5Y"` (5-year Treasury, `DGS5` on FRED), `"TY10Y"` (10-year Treasury, `DGS10` on FRED), `"TB3M"` (3-month T-bill, `DTB3` on FRED), `"LIBOR3M"` (legacy). |
 | `benchmark_rate` | DECIMAL(8,4) | YES | Benchmark Rate | Most recently fetched value of the benchmark rate (%). Populated from `benchmark_rates` table. Shown in screener for reference. |
-| `fixed_rate` | DECIMAL(8,4) | YES | Fixed Rate | The fixed coupon component. For `Fix-Float`, this is the pre-conversion fixed coupon. For `Fix-Reset`, this is the reset spread/add-on used after `call_date` with `T5Y` (post-call reset rate = `T5Y + fixed_rate`). |
-| `fixed_spread` | DECIMAL(8,4) | YES | Fixed Spread | The spread (%) added to the benchmark rate after the security converts to floating. For ABRpF: `3.6668`. This is the key input for floating-rate yield calculations: `Effective Rate = Benchmark + Fixed Spread + ARRC`. For pure floaters, this equals the stated coupon. Distinct from `fixed_rate` which is the pre-conversion coupon. |
+| `fixed_rate` | DECIMAL(8,4) | YES | Fixed Rate | The spread (%) added to the benchmark rate after the security converts to floating. This is the key input for floating-rate yield calculations: `Effective Rate = Benchmark + Fixed Rate + ARRC`. Matches the "Fixed Rate" column in Sentian CSV exports. For `Fix-Float`: the spread used post-call date. For `Fix-Reset`: the spread added to benchmark at each reset (post-call reset rate = `TY5Y + fixed_rate`). |
 | `arrc_value` | DECIMAL(8,4) | YES | ARRC | ARRC adjustment spread (%). Added to SOFR benchmarks as part of the LIBOR transition. Typically small (e.g., `0.26161` for 3-month SOFR). `0` if not applicable. |
 | `min_rate` | DECIMAL(8,4) | YES | Min Rate | Floor coupon rate (%). The effective rate will never fall below this. `NULL` if no floor. |
 | `max_rate` | DECIMAL(8,4) | YES | Max Rate | Cap coupon rate (%). The effective rate will never exceed this. `NULL` if no cap. |
@@ -281,7 +280,7 @@ One row per benchmark per date.
 | Column | Type | Nullable | Description |
 |--------|------|----------|-------------|
 | `id` | INTEGER | NO | Auto-increment primary key |
-| `benchmark_type` | VARCHAR(20) | NO | Benchmark identifier. Values: `"SOFR3M"`, `"SOFR"`, `"LIBOR3M"`, `"T5Y"`, `"T10Y"`, `"PRIME"`. Must match values used in `floating_rate_params.benchmark_type`. |
+| `benchmark_type` | VARCHAR(20) | NO | Benchmark identifier. Values: `"SOFR3M"`, `"SOFR"`, `"TY5Y"`, `"TY10Y"`, `"TB3M"`, `"PRIME"`. Must match values used in `floating_rate_params.benchmark_type`. Fetched daily from FRED: SOFR (`SOFR`), SOFR3M (`SOFR90DAYAVG`), TY5Y (`DGS5`), TY10Y (`DGS10`), TB3M (`DTB3`). |
 | `rate_date` | DATE | NO | The date this rate value was in effect. |
 | `rate_value` | DECIMAL(8,4) | NO | The benchmark rate as a percentage (e.g., `4.3168` means 4.3168%). Fetched from FRED API. |
 | `source` | VARCHAR(20) | YES | Data source: `"fred"` or `"manual"`. |
@@ -434,9 +433,9 @@ See `FORMULAS.md` for the exact formulas behind each of these fields.
 | `cy` | DECIMAL(8,4) | YES | CY | Current Yield. Selected from CY FIXED, CY DIV, or CY FLOAT based on active phase regime (`rate_type` + `call_date`, with `fi_type` fallback) and whether a dividend has been declared. |
 | `cy_fixed` | DECIMAL(8,4) | YES | — | CY computed from stated annual amount: `annual_amount / last × 100`. |
 | `cy_div` | DECIMAL(8,4) | YES | CY DIV | CY computed from most recently declared dividend: `(dividend × frequency) / last × 100`. Used for floaters with a known declared amount. |
-| `cy_float` | DECIMAL(8,4) | YES | — | CY computed from variable-rate formula path: `(benchmark + spread) × par / last × 100`. For floating issues uses `benchmark_type + fixed_spread`; for post-call Fix-Reset uses `T5Y + fixed_rate`. Does NOT include ARRC in CY_FLOAT path (per FORMULAS.md). |
+| `cy_float` | DECIMAL(8,4) | YES | — | CY computed from variable-rate formula path: `(benchmark + spread) × par / last × 100`. For floating issues uses `benchmark_type + fixed_rate`; for post-call Fix-Reset uses `TY5Y + fixed_rate`. Does NOT include ARRC in CY_FLOAT path (per FORMULAS.md). |
 | `cy_stripped` | DECIMAL(8,4) | YES | CY Stripped | `(annual_distribution - accumulated_dividend) / last_stripped × 100`. For fixed-rate: `annual_distribution = annual_amount`. For floating-rate: `annual_distribution = dividend × frequency` (last declared dividend annualized). |
-| `current_annual_amount` | DECIMAL(10,4) | YES | Current Annual Amount | Effective annual dividend based on active phase. Fixed phase uses `annual_amount`; floating phase uses `effective_floating_rate × par`; reset phase uses `(T5Y + fixed_rate) × par` (with floor/cap when provided). |
+| `current_annual_amount` | DECIMAL(10,4) | YES | Current Annual Amount | Effective annual dividend based on active phase. Fixed phase uses `annual_amount`; floating phase uses `effective_floating_rate × par`; reset phase uses `(TY5Y + fixed_rate) × par` (with floor/cap when provided). |
 | `ytc_simple` | DECIMAL(8,4) | YES | YTC Simple | Simple (non-XIRR) Yield to Call: `((par - last + dividends_until_call) / years_until_call) / last × 100`. |
 | `ytc_xirr` | DECIMAL(8,4) | YES | YTC | Yield to Call using XIRR (internal rate of return on cash flows). More accurate than simple. |
 | `ytc30` | DECIMAL(8,4) | YES | YTC30 | Non-annualized 30-day raw return (%): assumes redemption at par in 30 days and includes projected dividends/accrual to that date. |

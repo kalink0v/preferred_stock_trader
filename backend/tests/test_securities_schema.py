@@ -31,7 +31,7 @@ def test_security_response_includes_float_columns():
     assert "benchmark_type" in SecurityResponse.model_fields
     assert "benchmark_rate" in SecurityResponse.model_fields
     assert "fixed_rate" in SecurityResponse.model_fields
-    assert "fixed_spread" in SecurityResponse.model_fields
+    assert "fixed_rate" in SecurityResponse.model_fields
     assert "arrc_value" in SecurityResponse.model_fields
     assert "min_rate" in SecurityResponse.model_fields
     assert "max_rate" in SecurityResponse.model_fields

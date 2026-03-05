@@ -796,7 +796,7 @@ async def trigger_benchmarks_fetch(
     _: None = Depends(require_admin),
 ) -> BenchmarksFetchResponse:
     """
-    Fetch SOFR, T5Y, and T10Y rates from FRED and upsert into benchmark_rates.
+    Fetch SOFR, SOFR3M, TY5Y, and TY10Y rates from FRED and upsert into benchmark_rates.
     Also triggers CY recalculation for all floating-rate securities.
     Blocks until complete; 409 if already running.
     """

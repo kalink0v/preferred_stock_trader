@@ -45,16 +45,24 @@ class FredService:
         self.timeout_seconds = timeout_seconds
 
     def fetch_latest_sofr(self) -> FredRateObservation:
-        """Fetch latest SOFR observation and normalize for benchmark_rates."""
+        """Fetch latest SOFR (overnight) observation."""
         return self.fetch_latest_series(series_id="SOFR", benchmark_type="SOFR")
+
+    def fetch_latest_sofr3m(self) -> FredRateObservation:
+        """Fetch latest 90-day average SOFR (SOFR3M / SOFR90DAYAVG on FRED)."""
+        return self.fetch_latest_series(series_id="SOFR90DAYAVG", benchmark_type="SOFR3M")
 
     def fetch_latest_treasury_5y(self) -> FredRateObservation:
         """Fetch latest 5-year Treasury constant maturity rate."""
-        return self.fetch_latest_series(series_id="DGS5", benchmark_type="T5Y")
+        return self.fetch_latest_series(series_id="DGS5", benchmark_type="TY5Y")
 
     def fetch_latest_treasury_10y(self) -> FredRateObservation:
         """Fetch latest 10-year Treasury constant maturity rate."""
-        return self.fetch_latest_series(series_id="DGS10", benchmark_type="T10Y")
+        return self.fetch_latest_series(series_id="DGS10", benchmark_type="TY10Y")
+
+    def fetch_latest_tbill_3m(self) -> FredRateObservation:
+        """Fetch latest 3-month Treasury bill rate (TB3M / DTB3 on FRED)."""
+        return self.fetch_latest_series(series_id="DTB3", benchmark_type="TB3M")
 
     def fetch_latest_series(
         self,
@@ -67,7 +75,7 @@ class FredService:
 
         Args:
             series_id: FRED series identifier (e.g. SOFR, DGS5, DGS10).
-            benchmark_type: Internal benchmark name (e.g. SOFR, T5Y, T10Y).
+            benchmark_type: Internal benchmark name (e.g. SOFR, TY5Y, TY10Y).
         """
         params = urlencode(
             {

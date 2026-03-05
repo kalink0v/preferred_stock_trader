@@ -7,7 +7,7 @@ Provides all endpoints needed by the homepage dashboard:
   GET /api/securities/top           — gainers / losers / unusual-volume (DB tickers only)
   GET /api/dividends/upcoming       — nearest ex-dividend events (DB tickers only)
   GET /api/calendar/earnings        — nearest earnings for DB parent companies
-  GET /api/benchmarks               — current SOFR, SOFR3M, T5Y, T10Y, PRIME rates
+  GET /api/benchmarks               — current SOFR, SOFR3M, TY5Y, TY10Y, PRIME rates
   GET /api/economic-calendar        — upcoming macro events via FMP
 """
 
@@ -35,7 +35,7 @@ from services.fmp_service import FMPService, FMPServiceError
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["dashboard"])
 
-BENCHMARK_ORDER = ["SOFR", "SOFR3M", "T5Y", "T10Y", "PRIME"]
+BENCHMARK_ORDER = ["SOFR", "SOFR3M", "TY5Y", "TY10Y", "PRIME"]
 
 # ---------------------------------------------------------------------------
 # Helpers

@@ -114,7 +114,6 @@ CSV_TO_FLOATING_RATE: dict[str, str] = {
     "Benchmark": "benchmark_type",
     "Benchmark Rate": "benchmark_rate",
     "Fixed Rate": "fixed_rate",
-    "Fixed Spread": "fixed_spread",
     "Min Rate": "min_rate",
     "Max Rate": "max_rate",
     "ARRC": "arrc_value",

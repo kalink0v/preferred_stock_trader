@@ -214,10 +214,10 @@ async def main() -> None:
                 and float(price.last) > 0
                 and sec.par is not None
                 and frp.benchmark_rate is not None
-                and frp.fixed_spread is not None
+                and frp.fixed_rate is not None
             ):
                 formula_cy_float = (
-                    ((float(frp.benchmark_rate) + float(frp.fixed_spread)) / 100.0)
+                    ((float(frp.benchmark_rate) + float(frp.fixed_rate)) / 100.0)
                     * float(sec.par)
                     / float(price.last)
                     * 100.0

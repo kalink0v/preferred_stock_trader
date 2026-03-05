@@ -75,9 +75,11 @@ async def fetch_and_store_benchmark_rates(
     result = BenchmarkFetchResult()
 
     planned_fetches = [
-        ("SOFR", service.fetch_latest_sofr),
-        ("T5Y", service.fetch_latest_treasury_5y),
-        ("T10Y", service.fetch_latest_treasury_10y),
+        ("SOFR",   service.fetch_latest_sofr),
+        ("SOFR3M", service.fetch_latest_sofr3m),
+        ("TY5Y",   service.fetch_latest_treasury_5y),
+        ("TY10Y",  service.fetch_latest_treasury_10y),
+        ("TB3M",   service.fetch_latest_tbill_3m),
     ]
 
     observations: list[FredRateObservation] = []

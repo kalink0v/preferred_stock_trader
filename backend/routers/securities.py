@@ -4,12 +4,16 @@ Securities API router.
 Step 7.1: GET /api/securities - returns securities from the database.
 Step 9.9: Pagination (page, limit, sort, order, search).
 Step 10.7: Server-side filtering via filter param (AG Grid filter model JSON).
+Step 29.1: GET /api/securities/{symbol} - single security detail.
+Step 29.2: GET /api/securities/{symbol}/chart - OHLC price chart data with range param.
 """
 
 import json
-from datetime import date
+import logging
+import os
+from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,9 +23,12 @@ from models.calculated_metric import CalculatedMetric
 from models.credit_rating import CreditRating
 from models.dividend import Dividend
 from models.etf_holding import EtfHolding
+from models.benchmark_rate import BenchmarkRate
 from models.floating_rate_param import FloatingRateParam
 from models.price import Price
+from models.price_history import PriceHistory
 from models.security import Security
+from services.fmp_service import FMPService, FMPServiceError
 
 # Step 20.6: 14 ETFs for ETF Holdings columns (shares)
 ETF_SYMBOLS = [
@@ -61,7 +68,6 @@ FLOAT_COLUMNS = {
     "benchmark_type",
     "benchmark_rate",
     "fixed_rate",
-    "fixed_spread",
     "arrc_value",
     "min_rate",
     "max_rate",
@@ -80,7 +86,27 @@ RATING_COLUMNS = {
     "fitch_date",
 }
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["securities"])
+
+
+def _get_fmp() -> "FMPService | None":
+    try:
+        return FMPService()
+    except FMPServiceError:
+        return None
+
+
+async def _fetch_latest_benchmark_rates(db: AsyncSession) -> dict[str, float]:
+    """Return the latest rate_value per benchmark_type from the benchmark_rates table."""
+    result = await db.execute(
+        select(BenchmarkRate).order_by(BenchmarkRate.rate_date.desc())
+    )
+    latest: dict[str, float] = {}
+    for row in result.scalars().all():
+        if row.benchmark_type not in latest:
+            latest[row.benchmark_type] = float(row.rate_value)
+    return latest
 
 
 def _compute_etf_volume_pct(
@@ -230,6 +256,7 @@ class SecurityResponse(BaseModel):
     id: int
     symbol: str
     company_name: str
+    common_stock_symbol: str | None = None
     cusip: str | None = None
     sedol: str | None = None
     figi: str | None = None
@@ -243,6 +270,7 @@ class SecurityResponse(BaseModel):
     sic_classification: str | None = None  # Step 20.1: Classification
     gics_industry: str | None = None  # Step 20.1: Classification
     is_cumulative: bool
+    is_suspended: bool = False
     frequency: int | None
     distribution_dates: str | None = None  # Step 19.5
     call_date: date | None = None
@@ -257,8 +285,12 @@ class SecurityResponse(BaseModel):
     market_cap: float | None = None  # Step 20.2: Fundamentals
     last: float | None = None
     change_pct: float | None = None
+    net_change: float | None = None
     price_stale: bool = False
     cy: float | None = None  # Step 11.5: Current Yield from calculated_metrics
+    cy_fixed: float | None = None  # Step 11.6: CY Fixed variant
+    cy_div: float | None = None   # Step 11.6: CY Div variant
+    cy_float: float | None = None # Step 14.5: CY Float variant
     accumulated_dividend: float | None = None  # Step 12.7
     last_stripped: float | None = None  # Step 12.7
     par_stripped_pct: float | None = None  # Step 12.7
@@ -283,7 +315,6 @@ class SecurityResponse(BaseModel):
     benchmark_type: str | None = None
     benchmark_rate: float | None = None
     fixed_rate: float | None = None
-    fixed_spread: float | None = None
     arrc_value: float | None = None
     min_rate: float | None = None
     max_rate: float | None = None
@@ -624,6 +655,9 @@ async def get_securities(
     def _to_float(v):
         return float(v) if v is not None else None
 
+    # Live benchmark rates for float columns (override stale frp.benchmark_rate)
+    live_benchmarks = await _fetch_latest_benchmark_rates(db)
+
     data = []
     for row in rows:
         # 7 base + 14 etf shares + 14 etf deltas = 35
@@ -633,6 +667,7 @@ async def get_securities(
         d = SecurityResponse.model_validate(sec)
         d.last = _to_float(price.last) if price else None
         d.change_pct = _to_float(price.change_pct) if price else None
+        d.net_change = _to_float(price.net_change) if price else None
         d.price_stale = bool(
             price is None
             or latest_price_fetched_at is None
@@ -640,6 +675,9 @@ async def get_securities(
             or price.fetched_at < latest_price_fetched_at
         )
         d.cy = _to_float(calc.cy) if calc else None
+        d.cy_fixed = _to_float(calc.cy_fixed) if calc else None
+        d.cy_div = _to_float(calc.cy_div) if calc else None
+        d.cy_float = _to_float(calc.cy_float) if calc else None
         d.accumulated_dividend = _to_float(calc.accumulated_dividend) if calc else None
         d.last_stripped = _to_float(calc.last_stripped) if calc else None
         d.par_stripped_pct = _to_float(calc.par_stripped_pct) if calc else None
@@ -665,9 +703,10 @@ async def get_securities(
         # Step 20.3: Float columns from floating_rate_params
         if frp:
             d.benchmark_type = frp.benchmark_type
-            d.benchmark_rate = _to_float(frp.benchmark_rate)
+            # Use live benchmark rate from benchmark_rates table; fall back to stale cached value
+            live_rate = live_benchmarks.get(frp.benchmark_type) if frp.benchmark_type else None
+            d.benchmark_rate = live_rate if live_rate is not None else _to_float(frp.benchmark_rate)
             d.fixed_rate = _to_float(frp.fixed_rate)
-            d.fixed_spread = _to_float(frp.fixed_spread)
             d.arrc_value = _to_float(frp.arrc_value)
             d.min_rate = _to_float(frp.min_rate)
             d.max_rate = _to_float(frp.max_rate)
@@ -721,3 +760,358 @@ async def get_securities(
         pages=pages,
         data=data,
     )
+
+
+# ---------------------------------------------------------------------------
+# Step 29.1: GET /api/securities/{symbol} — single security detail endpoint
+# ---------------------------------------------------------------------------
+
+@router.get("/securities/{symbol}", response_model=SecurityResponse)
+async def get_security(
+    symbol: str,
+    db: AsyncSession = Depends(get_db),
+) -> SecurityResponse:
+    """
+    Return full detail for a single security by symbol.
+    Used by the Security Detail page (/security/{symbol}).
+    """
+    today = date.today()
+
+    # --- subqueries reused from the list endpoint ---
+    ranked_next_dividend = (
+        select(
+            Dividend.security_id.label("security_id"),
+            Dividend.ex_date.label("ex_date"),
+            Dividend.amount.label("amount"),
+            func.row_number()
+            .over(partition_by=Dividend.security_id, order_by=Dividend.ex_date.asc())
+            .label("rn"),
+        )
+        .where(Dividend.ex_date >= today)
+        .subquery("ranked_next_dividend")
+    )
+    next_dividend = (
+        select(
+            ranked_next_dividend.c.security_id,
+            ranked_next_dividend.c.ex_date,
+            ranked_next_dividend.c.amount,
+        )
+        .where(ranked_next_dividend.c.rn == 1)
+        .subquery("next_dividend")
+    )
+
+    _latest_etf_dates = (
+        select(
+            EtfHolding.etf_symbol,
+            func.max(EtfHolding.snapshot_date).label("md"),
+        )
+        .group_by(EtfHolding.etf_symbol)
+        .subquery("latest_etf_dates")
+    )
+    _latest_etf_holdings = (
+        select(
+            EtfHolding.security_id,
+            EtfHolding.etf_symbol,
+            EtfHolding.shares,
+            EtfHolding.delta_10d,
+        )
+        .select_from(EtfHolding)
+        .join(
+            _latest_etf_dates,
+            and_(
+                EtfHolding.etf_symbol == _latest_etf_dates.c.etf_symbol,
+                EtfHolding.snapshot_date == _latest_etf_dates.c.md,
+            ),
+        )
+        .subquery("latest_etf_holdings")
+    )
+    _etf_pivot_cols = [
+        func.max(
+            case(
+                (_latest_etf_holdings.c.etf_symbol == etf, _latest_etf_holdings.c.shares),
+                else_=None,
+            )
+        ).label(f"etf_{etf.lower()}")
+        for etf in ETF_SYMBOLS
+    ]
+    _etf_delta_pivot_cols = [
+        func.max(
+            case(
+                (_latest_etf_holdings.c.etf_symbol == etf, _latest_etf_holdings.c.delta_10d),
+                else_=None,
+            )
+        ).label(f"etf_{etf.lower()}_delta")
+        for etf in ETF_SYMBOLS
+    ]
+    etf_shares_subq = (
+        select(_latest_etf_holdings.c.security_id, *_etf_pivot_cols, *_etf_delta_pivot_cols)
+        .group_by(_latest_etf_holdings.c.security_id)
+        .subquery("etf_shares")
+    )
+
+    stmt = (
+        select(
+            Security,
+            Price,
+            CalculatedMetric,
+            next_dividend.c.ex_date,
+            next_dividend.c.amount,
+            FloatingRateParam,
+            CreditRating,
+            *[getattr(etf_shares_subq.c, f"etf_{etf.lower()}") for etf in ETF_SYMBOLS],
+            *[getattr(etf_shares_subq.c, f"etf_{etf.lower()}_delta") for etf in ETF_SYMBOLS],
+        )
+        .select_from(Security)
+        .outerjoin(Price, Price.security_id == Security.id)
+        .outerjoin(CalculatedMetric, CalculatedMetric.security_id == Security.id)
+        .outerjoin(next_dividend, next_dividend.c.security_id == Security.id)
+        .outerjoin(FloatingRateParam, FloatingRateParam.security_id == Security.id)
+        .outerjoin(CreditRating, CreditRating.security_id == Security.id)
+        .outerjoin(etf_shares_subq, etf_shares_subq.c.security_id == Security.id)
+        .where(func.lower(Security.symbol) == symbol.lower())
+    )
+
+    result = await db.execute(stmt)
+    row = result.first()
+
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Security '{symbol}' not found")
+
+    sec, price, calc, ex_dividend, dividend_amount, frp, cr, *etf_values = row
+    etf_shares_list = etf_values[:14]
+    etf_delta_list = etf_values[14:28] if len(etf_values) >= 28 else []
+
+    def _to_float(v):
+        return float(v) if v is not None else None
+
+    d = SecurityResponse.model_validate(sec)
+    d.last = _to_float(price.last) if price else None
+    d.change_pct = _to_float(price.change_pct) if price else None
+    d.net_change = _to_float(price.net_change) if price else None
+    d.price_stale = bool(price is None)
+    d.cy = _to_float(calc.cy) if calc else None
+    d.cy_fixed = _to_float(calc.cy_fixed) if calc else None
+    d.cy_div = _to_float(calc.cy_div) if calc else None
+    d.cy_float = _to_float(calc.cy_float) if calc else None
+    d.accumulated_dividend = _to_float(calc.accumulated_dividend) if calc else None
+    d.last_stripped = _to_float(calc.last_stripped) if calc else None
+    d.par_stripped_pct = _to_float(calc.par_stripped_pct) if calc else None
+    d.cy_stripped = _to_float(calc.cy_stripped) if calc else None
+    d.dividends_until_call = _to_float(calc.dividends_until_call) if calc else None
+    d.years_until_call = _to_float(calc.years_until_call) if calc else None
+    d.ytc_simple = _to_float(calc.ytc_simple) if calc else None
+    d.ytc_xirr = _to_float(calc.ytc_xirr) if calc else None
+    d.ytc30 = _to_float(calc.ytc30) if calc else None
+    d.ytm_simple = _to_float(calc.ytm_simple) if calc else None
+    d.ytm_xirr = _to_float(calc.ytm_xirr) if calc else None
+    d.dividends_until_maturity = _to_float(calc.dividends_until_maturity) if calc else None
+    d.years_until_maturity = _to_float(calc.years_until_maturity) if calc else None
+    d.yt30 = _to_float(calc.yt30) if calc else None
+    d.dividends_until_30 = _to_float(calc.dividends_until_30) if calc else None
+    d.ytw = _to_float(calc.ytw) if calc else None
+    d.current_annual_amount = _to_float(calc.current_annual_amount) if calc else None
+    d.years_since_ipo = _to_float(calc.years_since_ipo) if calc else None
+    d.ex_dividend = ex_dividend
+    d.days_to_ex_dividend = (ex_dividend - today).days if ex_dividend is not None else None
+    d.dividend = _to_float(dividend_amount)
+    if frp:
+        d.benchmark_type = frp.benchmark_type
+        # Use live benchmark rate from benchmark_rates; fall back to stale cached value
+        _live_benchmarks = await _fetch_latest_benchmark_rates(db)
+        _live_rate = _live_benchmarks.get(frp.benchmark_type) if frp.benchmark_type else None
+        d.benchmark_rate = _live_rate if _live_rate is not None else _to_float(frp.benchmark_rate)
+        d.fixed_rate = _to_float(frp.fixed_rate)
+        d.arrc_value = _to_float(frp.arrc_value)
+        d.min_rate = _to_float(frp.min_rate)
+        d.max_rate = _to_float(frp.max_rate)
+        d.pro_rata = frp.is_pro_rata
+    if cr:
+        d.sp_rating = cr.sp_rating
+        d.sp_outlook = cr.sp_outlook
+        d.sp_date = cr.sp_date
+        d.moodys_rating = cr.moodys_rating
+        d.moodys_outlook = cr.moodys_outlook
+        d.moodys_date = cr.moodys_date
+        d.fitch_rating = cr.fitch_rating
+        d.fitch_outlook = cr.fitch_outlook
+        d.fitch_date = cr.fitch_date
+    for i, etf in enumerate(ETF_SYMBOLS):
+        val = etf_shares_list[i] if i < len(etf_shares_list) else None
+        setattr(d, f"etf_{etf.lower()}", int(val) if val is not None else None)
+    for i, etf in enumerate(ETF_SYMBOLS):
+        val = etf_delta_list[i] if i < len(etf_delta_list) else None
+        setattr(d, f"etf_{etf.lower()}_delta", _to_float(val) if val is not None else None)
+    issue_size_val = d.issue_size
+    if issue_size_val and int(issue_size_val) > 0:
+        for etf in ETF_SYMBOLS:
+            shares_val = getattr(d, f"etf_{etf.lower()}")
+            if shares_val is not None:
+                setattr(d, f"etf_{etf.lower()}_pct", round(float(shares_val) / float(issue_size_val) * 100.0, 4))
+    last_val = d.last
+    if last_val is not None:
+        for etf in ETF_SYMBOLS:
+            shares_val = getattr(d, f"etf_{etf.lower()}")
+            if shares_val is not None:
+                mv = float(shares_val) * float(last_val)
+                setattr(d, f"etf_{etf.lower()}_mv", round(mv, 2))
+
+    return d
+
+
+# ---------------------------------------------------------------------------
+# Step 29.2: GET /api/securities/{symbol}/chart — price chart OHLC data
+# ---------------------------------------------------------------------------
+
+# Range → days of history to fetch
+_RANGE_DAYS: dict[str, int] = {
+    "1D": 2,        # 2 days so we always have yesterday + today
+    "1W": 10,
+    "1M": 35,
+    "3M": 100,
+    "6M": 195,
+    "1Y": 380,
+    "5Y": 1830,
+    "All": 7300,    # ~20 years
+}
+
+
+class OHLCBar(BaseModel):
+    date: str
+    open: float | None = None
+    high: float | None = None
+    low: float | None = None
+    close: float | None = None
+    volume: int | None = None
+
+
+class ChartResponse(BaseModel):
+    symbol: str
+    range: str
+    candles: list[OHLCBar]
+    source: str  # "fmp" or "db"
+
+
+@router.get("/securities/{symbol}/chart", response_model=ChartResponse)
+async def get_security_chart(
+    symbol: str,
+    range: str = Query("1Y", description="Time range: 1D, 1W, 1M, 3M, 6M, 1Y, 5Y, All"),
+    db: AsyncSession = Depends(get_db),
+) -> ChartResponse:
+    """
+    Return OHLC candlestick data for the security detail price chart.
+    Tries FMP API first; falls back to the price_history DB table.
+    """
+    sym = symbol.strip().upper()
+    days = _RANGE_DAYS.get(range, 380)
+    today = date.today()
+    from_date = (today - timedelta(days=days)).isoformat()
+    to_date = today.isoformat()
+
+    fmp = _get_fmp()
+    candles: list[OHLCBar] = []
+    source = "fmp"
+
+    if fmp is not None:
+        try:
+            bars = fmp.fetch_historical_prices(sym, from_date, to_date)
+            bars_sorted = sorted(bars, key=lambda b: b.date)
+            candles = [
+                OHLCBar(
+                    date=b.date.isoformat(),
+                    open=b.open,
+                    high=b.high,
+                    low=b.low,
+                    close=b.close,
+                    volume=b.volume,
+                )
+                for b in bars_sorted
+            ]
+        except FMPServiceError as exc:
+            logger.warning("FMP error fetching chart for %s: %s", sym, exc)
+
+    # Fallback to price_history table
+    if not candles:
+        source = "db"
+        sec_result = await db.execute(
+            select(Security.id).where(func.lower(Security.symbol) == sym.lower())
+        )
+        sec_row = sec_result.first()
+        if sec_row:
+            ph_result = await db.execute(
+                select(PriceHistory)
+                .where(
+                    PriceHistory.security_id == sec_row[0],
+                    PriceHistory.price_date >= today - timedelta(days=days),
+                )
+                .order_by(PriceHistory.price_date.asc())
+            )
+            rows = ph_result.scalars().all()
+            candles = [
+                OHLCBar(
+                    date=r.price_date.isoformat(),
+                    open=float(r.open) if r.open else None,
+                    high=float(r.high) if r.high else None,
+                    low=float(r.low) if r.low else None,
+                    close=float(r.close) if r.close else None,
+                    volume=r.volume,
+                )
+                for r in rows
+            ]
+
+    return ChartResponse(symbol=sym, range=range, candles=candles, source=source)
+
+
+# ---------------------------------------------------------------------------
+# Step 29.4: GET /api/dividends/{symbol} — dividend history for detail page
+# ---------------------------------------------------------------------------
+
+class DividendEvent(BaseModel):
+    ex_date: date
+    declared_date: date | None = None
+    payment_date: date | None = None
+    amount: float | None = None
+    is_suspended: bool = False
+
+
+class DividendHistoryResponse(BaseModel):
+    symbol: str
+    events: list[DividendEvent]
+
+
+@router.get("/dividends/{symbol}", response_model=DividendHistoryResponse)
+async def get_dividend_history(
+    symbol: str,
+    limit: int = Query(12, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+) -> DividendHistoryResponse:
+    """
+    Return up to `limit` most recent dividend events for a security.
+    Used by the Security Detail page Dividend section (Step 29.4).
+    """
+    sym = symbol.strip().upper()
+    sec_result = await db.execute(
+        select(Security.id).where(func.lower(Security.symbol) == sym.lower())
+    )
+    sec_row = sec_result.first()
+    if sec_row is None:
+        raise HTTPException(status_code=404, detail=f"Security '{symbol}' not found")
+
+    result = await db.execute(
+        select(Dividend)
+        .where(Dividend.security_id == sec_row[0])
+        .order_by(Dividend.ex_date.desc())
+        .limit(limit)
+    )
+    rows = result.scalars().all()
+
+    events = [
+        DividendEvent(
+            ex_date=r.ex_date,
+            declared_date=r.declared_date,
+            payment_date=r.payment_date,
+            amount=float(r.amount) if r.amount is not None else None,
+            is_suspended=r.is_suspended,
+        )
+        for r in rows
+    ]
+    return DividendHistoryResponse(symbol=sym, events=events)

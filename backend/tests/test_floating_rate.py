@@ -27,7 +27,7 @@ def test_effective_floating_rate_abrpf_sofr3m_reference():
     """
     result = effective_floating_rate(
         benchmark_rate=4.31,
-        fixed_spread=3.6668,
+        fixed_rate=3.6668,
         arrc_value=0.26161,
         min_rate=None,
         max_rate=None,
@@ -40,7 +40,7 @@ def test_effective_floating_rate_with_floor():
     """When raw rate is below floor, result is floor."""
     result = effective_floating_rate(
         benchmark_rate=0.5,
-        fixed_spread=1.0,
+        fixed_rate=1.0,
         arrc_value=0.0,
         min_rate=2.0,
         max_rate=None,
@@ -52,7 +52,7 @@ def test_effective_floating_rate_with_cap():
     """When raw rate is above cap, result is cap."""
     result = effective_floating_rate(
         benchmark_rate=6.0,
-        fixed_spread=2.0,
+        fixed_rate=2.0,
         arrc_value=1.0,
         min_rate=None,
         max_rate=8.0,
@@ -64,7 +64,7 @@ def test_effective_floating_rate_inside_bounds():
     """When raw rate is within bounds, no clamp is applied."""
     result = effective_floating_rate(
         benchmark_rate=4.0,
-        fixed_spread=2.0,
+        fixed_rate=2.0,
         arrc_value=0.2,
         min_rate=5.0,
         max_rate=7.0,

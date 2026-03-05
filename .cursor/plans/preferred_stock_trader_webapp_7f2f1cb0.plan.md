@@ -557,14 +557,18 @@ Full profile page for a single preferred stock or baby bond.
 - **Step 29.8**: Add ETF Exposure table (ETFs holding this security, with shares, weight, market value, deltas)
 - **Step 29.9**: Add Related Securities section (other preferreds from same parent company)
 - **Step 29.10**: Add Action buttons (View SEC Filings, Open in Yield Calculator)
+- **Step 29.11**: Create `comments` and `comment_votes` database tables
+- **Step 29.12**: Create comment API endpoints (list, create, vote, delete)
+- **Step 29.13**: Add Comments section to Security Detail page (threaded, votable, sorted by newest/top)
+- **Step 29.14**: Add comment moderation (users delete own, admins delete any)
 
-**QA**: Click any symbol anywhere in the app. See a full profile with chart, stats, yields, dividends, ratings, ETF holdings, and related securities.
+**QA**: Click any symbol anywhere in the app. See a full profile with chart, stats, yields, dividends, ratings, ETF holdings, related securities, and a working comments section.
 
 ---
 
-## Milestone 30: Common Stock Page and Comments
+## Milestone 30: Common Stock Page
 
-Parent company page and user comments feature.
+Parent company page.
 
 - **Step 30.1**: Create `/stock/{symbol}` page with hero section (common stock symbol, name, price, change)
 - **Step 30.2**: Add Lightweight Charts price chart (same as security detail)
@@ -572,12 +576,8 @@ Parent company page and user comments feature.
 - **Step 30.4**: Create `GET /api/stocks/{symbol}` backend endpoint (proxy FMP API for common stock data)
 - **Step 30.5**: Add Preferred Issues table (list all preferreds sharing this common stock)
 - **Step 30.6**: Add `common_stock` query param to `GET /api/securities` for filtering by parent company
-- **Step 30.7**: Create `comments` and `comment_votes` database tables
-- **Step 30.8**: Create comment API endpoints (list, create, vote, delete)
-- **Step 30.9**: Add Comments section to Security Detail page (threaded, votable, sorted by newest/top)
-- **Step 30.10**: Add comment moderation (users delete own, admins delete any)
 
-**QA**: Navigate to a common stock page from a security or the maps treemap. See chart, fundamentals, preferred issues. On security detail, post a comment, vote, reply. Delete own comment.
+**QA**: Navigate to a common stock page from a security or the maps treemap. See chart, fundamentals, and preferred issues list.
 
 ---
 
@@ -744,8 +744,8 @@ Parent company page and user comments feature.
 | M26: Maps             | 9              | Treemap heatmap                                  |
 | M27: Groups           | 8              | Group statistics page                            |
 | M28: Yield Calc       | 8              | Interactive calculator                           |
-| M29: Security Detail  | 10             | Full security profile page                       |
-| M30: Common Stock     | 10             | Parent company page + comments                   |
+| M29: Security Detail  | 14             | Full security profile page                       |
+| M30: Common Stock     | 6              | Parent company page                              |
 | M31: Auth             | 8              | User login/register                              |
 | M32: Portfolio        | 10             | Portfolio tracking                               |
 | M33: SEC Filings      | 5              | SEC filings page                                 |
