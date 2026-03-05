@@ -386,6 +386,7 @@ Holdings are matched to our `securities` table via CUSIP; unmatched holdings are
 fields so they can still be displayed. The iShares scraper (PFF) is complete and live.
 
 ### 21A: PFF — iShares/BlackRock ✅ COMPLETE
+
 - **Step 21A.1**: Discover iShares internal JSON endpoint (provides CUSIP + ISIN per holding)
 - **Step 21A.2**: Create `backend/services/ishares_service.py` (JSON primary, CSV fallback)
 - **Step 21A.3**: Normalize CUSIPs in `securities` table: pad 8-digit to 9-digit with leading zeros
@@ -396,23 +397,27 @@ fields so they can still be displayed. The iShares scraper (PFF) is complete and
 **QA**: Run `scripts/test_ishares_store_pff.py`. Verify 459 holdings (431 matched, 28 unmatched). ETF Holdings page shows all rows with source = "ishares".
 
 ### 21B: PGX, PGF, VRP — Invesco ✅ COMPLETE
+
 Invesco's direct download URL is protected by Cloudflare. Holdings are fetched via **Playwright**
 (headless Chromium) by navigating the holdings page, dismissing the country/audience splash modal,
 and clicking "Export data" to capture a CSV download. Uses `sync_playwright` wrapped in
 `asyncio.to_thread()` to avoid the Windows `SelectorEventLoop` subprocess limitation under uvicorn.
 The CSV has columns `Ticker | Company | Share/ Par | % TNA | CUSIP | Market value`
 with a `# as of YYYY-MM-DD` comment at the bottom (daily data, 100% CUSIP coverage for all three ETFs).
+
 - **Step 21B.1**: ✅ Probe Invesco via Playwright — confirmed CSV format, 100% CUSIP, daily as-of date (`scripts/_probe_invesco_all.py`)
 - **Step 21B.2**: ✅ Create `backend/services/invesco_service.py` — sync Playwright download in thread, CSV parser, `InvescoHolding` dataclass, browser storage-state caching
 - **Step 21B.3**: ✅ Update `fetch_etf_holdings.py` — define `INVESCO_ETF_SYMBOLS`, make `_fetch_holdings_for_etf` async, route PGX/PGF/VRP through `fetch_invesco_holdings`
 - **Step 21B.4**: ✅ Test + store: PGX 262 rows (95% match), PGF 100 rows (97% match), VRP 178 rows (25% match — expected, VRP holds bond-CUSIPs outside our preferred-stock DB)
 
 ### 21C: FPE — First Trust
+
 - **Step 21C.1**: Investigate ftportfolios.com for AJAX/JSON endpoint or HTML parsing approach
 - **Step 21C.2**: Create `backend/services/first_trust_service.py`
 - **Step 21C.3**: Register FPE, test, verify match rate
 
 ### 21D: PSK — SSGA/SPDR
+
 - **Step 21D.1**: Investigate ssga.com for programmatic download URL
 - **Step 21D.2**: Create `backend/services/ssga_service.py`
 - **Step 21D.3**: Register PSK, test, verify match rate
@@ -620,7 +625,7 @@ Parent company page and user comments feature.
 
 ---
 
-## Milestone 34: Admin Panel for Manual Data ✅ PARTIALLY COMPLETE (9 steps)
+## Milestone 34: Admin Panel for Manual Data ✅ PARTIALLY COMPLETE (17 steps)
 
 - **Step 34.1**: ✅ Create `/admin` route protected by `X-Admin-Key` header (`ADMIN_API_KEY` env var)
 - **Step 34.2**: ✅ Credit Ratings entry form: select symbol, enter S&P/Moody's/Fitch rating + outlook + date
@@ -632,8 +637,15 @@ Parent company page and user comments feature.
 - **Step 34.8**: ✅ **Startup auto-fetch** — on backend start, if any scraper ETF missing expected date, trigger ETF holdings fetch (5 s delay; skips weekends)
 - **Step 34.9**: ✅ **News Publisher Audit** — `GET /api/admin/news-publisher-audit` returns all `news_publisher_discoveries` rows; admin section shows table (site, first_seen, last_seen, article_count, is_classified, example_headline)
 - **Step 34.10**: ✅ **News Fetch** — `POST /api/admin/news/fetch` runs `fetch_and_store_news()` once (blocks until done; 409 if already running). Admin section: "Run News Fetch" button + result panel (symbols_queried, articles_fetched, new, updated, skipped, errors list)
+- **Step 34.11**: ✅ **Prices Fetch** — `POST /api/admin/prices/fetch` triggers `fetch_and_store_prices_for_universe()`; upserts latest quotes into `prices`, triggers CY recalculation. Result panel shows all counts.
+- **Step 34.12**: ✅ **Dividends Fetch** — `POST /api/admin/dividends/fetch` triggers `fetch_and_store_dividends_daily()`; upserts recent dividend history, triggers CY recalculation for changed symbols.
+- **Step 34.13**: ✅ **Dividends Backfill** — `POST /api/admin/dividends/backfill` triggers `backfill_dividend_history()` (full FMP history for all symbols).
+- **Step 34.14**: ✅ **Price History Backfill** — `POST /api/admin/price-history/backfill` triggers `backfill_price_history_52w()` with optional `from_date`/`to_date` inputs.
+- **Step 34.15**: ✅ **Benchmark Rates Fetch** — `POST /api/admin/benchmarks/fetch` triggers `fetch_and_store_benchmark_rates()` (SOFR, T5Y, T10Y from FRED), triggers CY recalculation for all floaters.
+- **Step 34.16**: ✅ **News Publisher Scout** — `POST /api/admin/news/scout` triggers `scout_news_publishers()` once.
+- **Step 34.17**: ✅ **CY Calculations** — `POST /api/admin/calculations/run` triggers `run_cy_batch()` for all or specified symbols (comma/space-separated input).
 
-**QA**: Admin: credit ratings, security edit, ETF status/fetch, news publisher audit table, run news fetch and see result.
+**QA**: Admin: credit ratings, security edit, ETF status/fetch, news publisher audit table, run news fetch and see result. All job-runner sections: click run button, see live result panel with counts.
 
 ---
 
@@ -701,47 +713,47 @@ Parent company page and user comments feature.
 ## Total Step Count
 
 
-| Milestone             | Steps          | What You Get                         |
-| --------------------- | -------------- | ------------------------------------ |
-| M0: Reference Docs    | 7              | Context files for all agents         |
-| M1: Dev Environment   | 5              | Tools installed                      |
-| M2: Hello Frontend    | 4              | Next.js running in browser           |
-| M3: App Shell         | 7              | Navigation + all page routes         |
-| M4: Hello Backend     | 4              | FastAPI running                      |
-| M5: Connect           | 5              | Frontend talks to backend            |
-| M6: Database          | 8              | PostgreSQL + first table + test data |
-| M7: Display Data      | 5              | Real data visible in browser         |
-| M8: Full Schema       | 11             | All database tables                  |
-| M9: CSV Import        | 9              | All 700 securities loaded            |
-| M10: AG Grid          | 10             | Professional screener table          |
-| M11: CY Calc          | 9              | First yield calculation              |
-| M12: Accum/Stripped   | 8              | Stripped prices + accrued div        |
-| M13: YTC/YTM          | 12             | Most complex yield calcs             |
-| M14: Float Logic      | 8              | Floating rate support                |
-| M15: YTW Suite        | 8              | Complete yield engine                |
-| M16: FRED API         | 6              | Live benchmark rates                 |
-| M17: FMP API          | 8              | Live stock prices                    |
-| M18: Technicals       | 7              | RSI, VWAP, etc.                      |
-| M19: Dividends        | 6              | Live dividend data                   |
-| M20: All Columns      | 11             | Full 150+ column screener            |
-| M21: ETF Holdings API | 8              | Automated ETF data via FMP           |
-| M22: ETF Page         | 6              | ETF Holdings page                    |
-| M23: Homepage         | 11             | Dashboard with widgets               |
-| M24: News             | 9              | News page + sections + audit + fetch |
-| M25: Calendar         | 7              | Dividend + earnings calendar         |
-| M26: Maps             | 9              | Treemap heatmap                      |
-| M27: Groups           | 8              | Group statistics page                |
-| M28: Yield Calc       | 8              | Interactive calculator               |
-| M29: Security Detail  | 10             | Full security profile page           |
-| M30: Common Stock     | 10             | Parent company page + comments       |
-| M31: Auth             | 8              | User login/register                  |
-| M32: Portfolio        | 10             | Portfolio tracking                   |
-| M33: SEC Filings      | 5              | SEC filings page                     |
-| M34: Admin            | 10             | Admin data entry + ETF + news audit + news fetch |
-| M35: Redis            | 6              | Caching layer                        |
-| M36: Stripe           | 8              | Paid subscriptions                   |
-| M37: Polish           | 9              | Mobile, SEO, error handling          |
-| M38: Deploy           | 10             | Live on the internet                 |
-| **TOTAL**             | **~305 steps** | **Complete product**                 |
+| Milestone             | Steps          | What You Get                                     |
+| --------------------- | -------------- | ------------------------------------------------ |
+| M0: Reference Docs    | 7              | Context files for all agents                     |
+| M1: Dev Environment   | 5              | Tools installed                                  |
+| M2: Hello Frontend    | 4              | Next.js running in browser                       |
+| M3: App Shell         | 7              | Navigation + all page routes                     |
+| M4: Hello Backend     | 4              | FastAPI running                                  |
+| M5: Connect           | 5              | Frontend talks to backend                        |
+| M6: Database          | 8              | PostgreSQL + first table + test data             |
+| M7: Display Data      | 5              | Real data visible in browser                     |
+| M8: Full Schema       | 11             | All database tables                              |
+| M9: CSV Import        | 9              | All 700 securities loaded                        |
+| M10: AG Grid          | 10             | Professional screener table                      |
+| M11: CY Calc          | 9              | First yield calculation                          |
+| M12: Accum/Stripped   | 8              | Stripped prices + accrued div                    |
+| M13: YTC/YTM          | 12             | Most complex yield calcs                         |
+| M14: Float Logic      | 8              | Floating rate support                            |
+| M15: YTW Suite        | 8              | Complete yield engine                            |
+| M16: FRED API         | 6              | Live benchmark rates                             |
+| M17: FMP API          | 8              | Live stock prices                                |
+| M18: Technicals       | 7              | RSI, VWAP, etc.                                  |
+| M19: Dividends        | 6              | Live dividend data                               |
+| M20: All Columns      | 11             | Full 150+ column screener                        |
+| M21: ETF Holdings API | 8              | Automated ETF data via FMP                       |
+| M22: ETF Page         | 6              | ETF Holdings page                                |
+| M23: Homepage         | 11             | Dashboard with widgets                           |
+| M24: News             | 9              | News page + sections + audit + fetch             |
+| M25: Calendar         | 7              | Dividend + earnings calendar                     |
+| M26: Maps             | 9              | Treemap heatmap                                  |
+| M27: Groups           | 8              | Group statistics page                            |
+| M28: Yield Calc       | 8              | Interactive calculator                           |
+| M29: Security Detail  | 10             | Full security profile page                       |
+| M30: Common Stock     | 10             | Parent company page + comments                   |
+| M31: Auth             | 8              | User login/register                              |
+| M32: Portfolio        | 10             | Portfolio tracking                               |
+| M33: SEC Filings      | 5              | SEC filings page                                 |
+| M34: Admin            | 17             | Admin data entry + ETF + news audit + job runners |
+| M35: Redis            | 6              | Caching layer                                    |
+| M36: Stripe           | 8              | Paid subscriptions                               |
+| M37: Polish           | 9              | Mobile, SEO, error handling                      |
+| M38: Deploy           | 10             | Live on the internet                             |
+| **TOTAL**             | **~312 steps** | **Complete product**                             |
 
 

@@ -435,14 +435,17 @@ Tabbed news page with 5 publisher-based sections, driven by the FMP stock news f
 
 ## Milestone 25: Calendar Page (7 steps)
 
-Dividend + earnings calendar as weekly timeline.
+Dividend + earnings calendar. Uses a collapsible **accordion** layout (one row per day that has
+events). Today/tomorrow auto-expand on load; all other days start collapsed. This handles months
+with 200+ events and days with 50+ securities without producing an unscrollable page.
+Backend endpoints live in `backend/routers/dashboard.py` (shared with dashboard router).
 
-- [ ] **25.1** Create Calendar page with Dividend Calendar and Earnings Calendar tabs
-- [ ] **25.2** Dividend Calendar tab -- chronological list grouped by week (ex-dates, amounts, CY, frequency)
-- [ ] **25.3** Add month navigation (previous/next month arrows)
-- [ ] **25.4** Add color signals: today/tomorrow highlighted, past muted, upcoming normal
-- [ ] **25.5** Yellow highlight for events within 5 days
-- [ ] **25.6** Earnings Calendar tab -- timeline of parent company earnings with EPS estimates
+- [x] **25.1** Create Calendar page with Dividend Calendar and Earnings Calendar tabs
+- [x] **25.2** Dividend Calendar tab -- accordion per day (auto-expands today/tomorrow); table shows Symbol (link), Amount, CY, Frequency; color signals: amber=today/tomorrow, muted=past, sky=future
+- [x] **25.3** Add month navigation (previous/next month arrows)
+- [x] **25.4** Color signals already implemented in 25.2 (today/tomorrow/past/future)
+- [x] **25.5** Yellow highlight for events within 5 days — "In X days" amber badge + subtle amber tint for days 2–5 from today
+- [ ] **25.6** Earnings Calendar tab -- same accordion layout, parent company earnings with EPS estimates and preferred-symbol badges
 - [ ] **25.7** Fetch earnings dates from FMP API
 
 ---
@@ -571,9 +574,9 @@ Search EDGAR filings.
 
 ---
 
-## Milestone 34: Admin Panel (10 steps)
+## Milestone 34: Admin Panel (10 steps + job runner extensions)
 
-Manual data entry for ratings, corrections, new securities, and operational ETF/news controls.
+Manual data entry for ratings, corrections, new securities, and operational ETF/news/data-pipeline controls.
 
 - [x] **34.1** Create `/admin` route protected by `X-Admin-Key` header (`ADMIN_API_KEY` env var)
 - [x] **34.2** Credit Ratings entry form (S&P, Moody's, Fitch + outlook + date)
@@ -585,6 +588,16 @@ Manual data entry for ratings, corrections, new securities, and operational ETF/
 - [x] **34.8** Startup auto-fetch (`backend/main.py`): on every backend start, checks if all scraper ETFs have data for the expected date; triggers `run_scheduled_etf_holdings_fetch()` automatically if any are missing (5 s delay, skips weekends)
 - [x] **34.9** News Publisher Audit section in Admin: `GET /api/admin/news-publisher-audit` returns all `news_publisher_discoveries` rows; table shows site, first_seen, last_seen, article_count, is_classified, example_headline for analysis and classifier updates
 - [x] **34.10** News Fetch section in Admin: `POST /api/admin/news/fetch` runs `fetch_and_store_news()` once (blocks until complete; 409 if already running). "Run News Fetch" button and result panel (symbols_queried, articles_fetched, new, updated, skipped, errors).
+
+**Job Runner Extensions (added post-34.10):** All jobs that fetch or update data are now manually triggerable from the Admin panel. Each has a dedicated backend endpoint (all `POST`, all `X-Admin-Key`-protected, all return 409 if already running) and a corresponding UI section with a run button and a live results panel.
+
+- [x] **34.11** **Prices Fetch** — `POST /api/admin/prices/fetch`: runs `fetch_and_store_prices_for_universe()`, upserts latest quotes into `prices` table, triggers CY recalculation. Result panel shows: requested_symbols, fetched_quotes, inserted, updated, missing, errors, recalculation_symbols.
+- [x] **34.12** **Dividends Fetch (daily)** — `POST /api/admin/dividends/fetch`: runs `fetch_and_store_dividends_daily()`, upserts recent dividend history, triggers CY recalculation for changed symbols. Result panel shows: requested, processed, inserted, updated, empty, failed, errors, recalculated.
+- [x] **34.13** **Dividends Backfill** — `POST /api/admin/dividends/backfill`: runs `backfill_dividend_history()` (full historical backfill from FMP for all symbols). Result panel shows same counts as daily fetch.
+- [x] **34.14** **Price History Backfill** — `POST /api/admin/price-history/backfill`: runs `backfill_price_history_52w()` with optional `from_date` / `to_date` inputs (defaults to last 52 weeks). Result panel shows range, processed, inserted, updated, failed.
+- [x] **34.15** **Benchmark Rates Fetch** — `POST /api/admin/benchmarks/fetch`: runs `fetch_and_store_benchmark_rates()` (SOFR, T5Y, T10Y from FRED), triggers CY recalculation for all floaters. Result panel shows rates fetched, inserted/updated/failed, floaters recalculated.
+- [x] **34.16** **News Publisher Scout** — `POST /api/admin/news/scout`: runs `scout_news_publishers()` once. Result panel shows symbols_queried, articles_fetched, sites_seen, classified, unclassified, upserted.
+- [x] **34.17** **CY Calculations** — `POST /api/admin/calculations/run`: runs `run_cy_batch()` for all or specified symbols (comma/space-separated symbols input, blank = all). Result panel shows processed, updated, created, skipped.
 
 ---
 
@@ -688,7 +701,7 @@ Go live on the internet.
 | M22: ETF Page | 4/6 | In Progress |
 | M23: Homepage | 11/11 | Complete |
 | M24: News | 0/9 | Not Started |
-| M25: Calendar | 0/7 | Not Started |
+| M25: Calendar | 5/7 | In Progress |
 | M26: Maps | 0/9 | Not Started |
 | M27: Groups | 0/8 | Not Started |
 | M28: Yield Calc | 0/8 | Not Started |
@@ -697,9 +710,9 @@ Go live on the internet.
 | M31: Auth | 0/8 | Not Started |
 | M32: Portfolio | 0/10 | Not Started |
 | M33: SEC Filings | 0/5 | Not Started |
-| M34: Admin | 7/10 | In Progress |
+| M34: Admin | 14/17 | In Progress |
 | M35: Redis | 0/6 | Not Started |
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
 | M38: Deploy | 0/10 | Not Started |
-| **TOTAL** | **96/~305** | **~31% complete** |
+| **TOTAL** | **103/~312** | **~33% complete** |

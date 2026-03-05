@@ -37,6 +37,83 @@ type NewsFetchResponse = {
   message: string;
 };
 
+type PricesFetchResponse = {
+  requested_symbols: number;
+  fetched_quotes: number;
+  inserted_prices: number;
+  updated_prices: number;
+  stored_quotes: number;
+  missing_count: number;
+  error_count: number;
+  recalculation_symbols: number;
+  message: string;
+};
+
+type DividendsFetchResponse = {
+  requested_symbols: number;
+  processed_symbols: number;
+  failed_symbols: number;
+  empty_symbols: number;
+  inserted_rows: number;
+  updated_rows: number;
+  recalculation_symbols: number;
+  error_count: number;
+  message: string;
+};
+
+type DividendsBackfillResponse = {
+  requested_symbols: number;
+  processed_symbols: number;
+  failed_symbols: number;
+  empty_symbols: number;
+  inserted_rows: number;
+  updated_rows: number;
+  error_count: number;
+  message: string;
+};
+
+type PriceHistoryBackfillResponse = {
+  requested_symbols: number;
+  processed_symbols: number;
+  failed_symbols: number;
+  empty_symbols: number;
+  inserted_rows: number;
+  updated_rows: number;
+  from_date: string;
+  to_date: string;
+  error_count: number;
+  message: string;
+};
+
+type BenchmarksFetchResponse = {
+  inserted: number;
+  updated: number;
+  failed: number;
+  recalculation_symbols: number;
+  error_count: number;
+  rates: string[];
+  message: string;
+};
+
+type NewsScoutResponse = {
+  symbols_queried: number;
+  articles_fetched: number;
+  sites_seen: number;
+  sites_classified: number;
+  sites_unclassified: number;
+  upserted: number;
+  error_count: number;
+  message: string;
+};
+
+type CalculationsRunResponse = {
+  processed: number;
+  updated: number;
+  created: number;
+  skipped: number;
+  message: string;
+};
+
 type NewsPublisherAuditEntry = {
   id: number;
   site: string;
@@ -210,6 +287,44 @@ export default function AdminPage() {
   const [auditData, setAuditData] = useState<NewsPublisherAuditResponse | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
+
+  // Prices Fetch section
+  const [pricesFetchRunning, setPricesFetchRunning] = useState(false);
+  const [pricesFetchResult, setPricesFetchResult] = useState<PricesFetchResponse | null>(null);
+  const [pricesFetchError, setPricesFetchError] = useState<string | null>(null);
+
+  // Dividends Fetch section
+  const [dividendsFetchRunning, setDividendsFetchRunning] = useState(false);
+  const [dividendsFetchResult, setDividendsFetchResult] = useState<DividendsFetchResponse | null>(null);
+  const [dividendsFetchError, setDividendsFetchError] = useState<string | null>(null);
+
+  // Dividends Backfill section
+  const [dividendsBackfillRunning, setDividendsBackfillRunning] = useState(false);
+  const [dividendsBackfillResult, setDividendsBackfillResult] = useState<DividendsBackfillResponse | null>(null);
+  const [dividendsBackfillError, setDividendsBackfillError] = useState<string | null>(null);
+
+  // Price History Backfill section
+  const [priceHistoryFromDate, setPriceHistoryFromDate] = useState("");
+  const [priceHistoryToDate, setPriceHistoryToDate] = useState("");
+  const [priceHistoryRunning, setPriceHistoryRunning] = useState(false);
+  const [priceHistoryResult, setPriceHistoryResult] = useState<PriceHistoryBackfillResponse | null>(null);
+  const [priceHistoryError, setPriceHistoryError] = useState<string | null>(null);
+
+  // Benchmarks Fetch section
+  const [benchmarksFetchRunning, setBenchmarksFetchRunning] = useState(false);
+  const [benchmarksFetchResult, setBenchmarksFetchResult] = useState<BenchmarksFetchResponse | null>(null);
+  const [benchmarksFetchError, setBenchmarksFetchError] = useState<string | null>(null);
+
+  // News Scout section
+  const [newsScoutRunning, setNewsScoutRunning] = useState(false);
+  const [newsScoutResult, setNewsScoutResult] = useState<NewsScoutResponse | null>(null);
+  const [newsScoutError, setNewsScoutError] = useState<string | null>(null);
+
+  // Calculations section
+  const [calcSymbolsInput, setCalcSymbolsInput] = useState("");
+  const [calcRunning, setCalcRunning] = useState(false);
+  const [calcResult, setCalcResult] = useState<CalculationsRunResponse | null>(null);
+  const [calcError, setCalcError] = useState<string | null>(null);
 
   useEffect(() => {
     const saved = localStorage.getItem(ADMIN_KEY_STORAGE_KEY) ?? "";
@@ -414,6 +529,149 @@ export default function AdminPage() {
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [adminKey]);
+
+  // ── Prices Fetch helpers ────────────────────────────────────────────────
+
+  const runPricesFetch = async () => {
+    if (!adminKey) { setPricesFetchError("Set your admin key first."); return; }
+    setPricesFetchError(null);
+    setPricesFetchResult(null);
+    setPricesFetchRunning(true);
+    try {
+      const data = await apiPost<PricesFetchResponse, void>(
+        "/api/admin/prices/fetch", undefined, { headers: { "X-Admin-Key": adminKey } }
+      );
+      setPricesFetchResult(data);
+    } catch (err) {
+      setPricesFetchError(err instanceof Error ? err.message : "Prices fetch failed.");
+    } finally {
+      setPricesFetchRunning(false);
+    }
+  };
+
+  // ── Dividends Fetch helpers ─────────────────────────────────────────────
+
+  const runDividendsFetch = async () => {
+    if (!adminKey) { setDividendsFetchError("Set your admin key first."); return; }
+    setDividendsFetchError(null);
+    setDividendsFetchResult(null);
+    setDividendsFetchRunning(true);
+    try {
+      const data = await apiPost<DividendsFetchResponse, void>(
+        "/api/admin/dividends/fetch", undefined, { headers: { "X-Admin-Key": adminKey } }
+      );
+      setDividendsFetchResult(data);
+    } catch (err) {
+      setDividendsFetchError(err instanceof Error ? err.message : "Dividends fetch failed.");
+    } finally {
+      setDividendsFetchRunning(false);
+    }
+  };
+
+  // ── Dividends Backfill helpers ──────────────────────────────────────────
+
+  const runDividendsBackfill = async () => {
+    if (!adminKey) { setDividendsBackfillError("Set your admin key first."); return; }
+    setDividendsBackfillError(null);
+    setDividendsBackfillResult(null);
+    setDividendsBackfillRunning(true);
+    try {
+      const data = await apiPost<DividendsBackfillResponse, void>(
+        "/api/admin/dividends/backfill", undefined, { headers: { "X-Admin-Key": adminKey } }
+      );
+      setDividendsBackfillResult(data);
+    } catch (err) {
+      setDividendsBackfillError(err instanceof Error ? err.message : "Dividends backfill failed.");
+    } finally {
+      setDividendsBackfillRunning(false);
+    }
+  };
+
+  // ── Price History Backfill helpers ─────────────────────────────────────
+
+  const runPriceHistoryBackfill = async () => {
+    if (!adminKey) { setPriceHistoryError("Set your admin key first."); return; }
+    setPriceHistoryError(null);
+    setPriceHistoryResult(null);
+    setPriceHistoryRunning(true);
+    try {
+      const data = await apiPost<PriceHistoryBackfillResponse, { from_date?: string; to_date?: string }>(
+        "/api/admin/price-history/backfill",
+        {
+          from_date: priceHistoryFromDate.trim() || undefined,
+          to_date: priceHistoryToDate.trim() || undefined,
+        },
+        { headers: { "X-Admin-Key": adminKey } }
+      );
+      setPriceHistoryResult(data);
+    } catch (err) {
+      setPriceHistoryError(err instanceof Error ? err.message : "Price history backfill failed.");
+    } finally {
+      setPriceHistoryRunning(false);
+    }
+  };
+
+  // ── Benchmarks Fetch helpers ────────────────────────────────────────────
+
+  const runBenchmarksFetch = async () => {
+    if (!adminKey) { setBenchmarksFetchError("Set your admin key first."); return; }
+    setBenchmarksFetchError(null);
+    setBenchmarksFetchResult(null);
+    setBenchmarksFetchRunning(true);
+    try {
+      const data = await apiPost<BenchmarksFetchResponse, void>(
+        "/api/admin/benchmarks/fetch", undefined, { headers: { "X-Admin-Key": adminKey } }
+      );
+      setBenchmarksFetchResult(data);
+    } catch (err) {
+      setBenchmarksFetchError(err instanceof Error ? err.message : "Benchmarks fetch failed.");
+    } finally {
+      setBenchmarksFetchRunning(false);
+    }
+  };
+
+  // ── News Scout helpers ──────────────────────────────────────────────────
+
+  const runNewsScout = async () => {
+    if (!adminKey) { setNewsScoutError("Set your admin key first."); return; }
+    setNewsScoutError(null);
+    setNewsScoutResult(null);
+    setNewsScoutRunning(true);
+    try {
+      const data = await apiPost<NewsScoutResponse, void>(
+        "/api/admin/news/scout", undefined, { headers: { "X-Admin-Key": adminKey } }
+      );
+      setNewsScoutResult(data);
+    } catch (err) {
+      setNewsScoutError(err instanceof Error ? err.message : "News scout failed.");
+    } finally {
+      setNewsScoutRunning(false);
+    }
+  };
+
+  // ── Calculations helpers ────────────────────────────────────────────────
+
+  const runCalculations = async () => {
+    if (!adminKey) { setCalcError("Set your admin key first."); return; }
+    setCalcError(null);
+    setCalcResult(null);
+    setCalcRunning(true);
+    try {
+      const symbols = calcSymbolsInput.trim()
+        ? calcSymbolsInput.split(/[\s,]+/).map((s) => s.trim().toUpperCase()).filter(Boolean)
+        : null;
+      const data = await apiPost<CalculationsRunResponse, { symbols: string[] | null }>(
+        "/api/admin/calculations/run",
+        { symbols },
+        { headers: { "X-Admin-Key": adminKey } }
+      );
+      setCalcResult(data);
+    } catch (err) {
+      setCalcError(err instanceof Error ? err.message : "Calculations run failed.");
+    } finally {
+      setCalcRunning(false);
+    }
+  };
 
   const loadSymbol = async () => {
     const symbol = symbolInput.trim().toUpperCase();
@@ -1005,6 +1263,308 @@ export default function AdminPage() {
             </label>
           ))}
         </div>
+      </section>
+
+      {/* ── Prices Fetch ────────────────────────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Prices Fetch</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Fetch latest quotes for all securities from FMP and upsert into the{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">prices</code> table.
+              Triggers CY recalculation automatically.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runPricesFetch}
+            disabled={!adminKey || pricesFetchRunning}
+            className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {pricesFetchRunning ? "Running…" : "Run Prices Fetch"}
+          </button>
+        </div>
+        {pricesFetchError ? <p className="mb-3 text-sm text-red-400">{pricesFetchError}</p> : null}
+        {pricesFetchResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">{pricesFetchResult.message}</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3 lg:grid-cols-4">
+              <div><dt className="text-slate-500">Symbols requested</dt><dd className="text-slate-200">{pricesFetchResult.requested_symbols}</dd></div>
+              <div><dt className="text-slate-500">Quotes fetched</dt><dd className="text-slate-200">{pricesFetchResult.fetched_quotes}</dd></div>
+              <div><dt className="text-slate-500">Inserted</dt><dd className="text-emerald-400">{pricesFetchResult.inserted_prices}</dd></div>
+              <div><dt className="text-slate-500">Updated</dt><dd className="text-sky-400">{pricesFetchResult.updated_prices}</dd></div>
+              <div><dt className="text-slate-500">Missing</dt><dd className={pricesFetchResult.missing_count > 0 ? "text-amber-400" : "text-slate-400"}>{pricesFetchResult.missing_count}</dd></div>
+              <div><dt className="text-slate-500">Errors</dt><dd className={pricesFetchResult.error_count > 0 ? "text-red-400" : "text-slate-400"}>{pricesFetchResult.error_count}</dd></div>
+              <div><dt className="text-slate-500">Recalculated</dt><dd className="text-slate-200">{pricesFetchResult.recalculation_symbols}</dd></div>
+            </dl>
+          </div>
+        ) : null}
+      </section>
+
+      {/* ── Dividends Fetch ──────────────────────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Dividends Fetch</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Fetch recent dividend history for every symbol and upsert to{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">dividends</code>.
+              Same as the daily scheduled job. Triggers CY recalculation for changed symbols.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runDividendsFetch}
+            disabled={!adminKey || dividendsFetchRunning}
+            className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {dividendsFetchRunning ? "Running…" : "Run Dividends Fetch"}
+          </button>
+        </div>
+        {dividendsFetchError ? <p className="mb-3 text-sm text-red-400">{dividendsFetchError}</p> : null}
+        {dividendsFetchResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">{dividendsFetchResult.message}</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3 lg:grid-cols-4">
+              <div><dt className="text-slate-500">Symbols requested</dt><dd className="text-slate-200">{dividendsFetchResult.requested_symbols}</dd></div>
+              <div><dt className="text-slate-500">Processed</dt><dd className="text-slate-200">{dividendsFetchResult.processed_symbols}</dd></div>
+              <div><dt className="text-slate-500">Inserted</dt><dd className="text-emerald-400">{dividendsFetchResult.inserted_rows}</dd></div>
+              <div><dt className="text-slate-500">Updated</dt><dd className="text-sky-400">{dividendsFetchResult.updated_rows}</dd></div>
+              <div><dt className="text-slate-500">Empty symbols</dt><dd className="text-slate-400">{dividendsFetchResult.empty_symbols}</dd></div>
+              <div><dt className="text-slate-500">Failed</dt><dd className={dividendsFetchResult.failed_symbols > 0 ? "text-amber-400" : "text-slate-400"}>{dividendsFetchResult.failed_symbols}</dd></div>
+              <div><dt className="text-slate-500">Errors</dt><dd className={dividendsFetchResult.error_count > 0 ? "text-red-400" : "text-slate-400"}>{dividendsFetchResult.error_count}</dd></div>
+              <div><dt className="text-slate-500">Recalculated</dt><dd className="text-slate-200">{dividendsFetchResult.recalculation_symbols}</dd></div>
+            </dl>
+          </div>
+        ) : null}
+      </section>
+
+      {/* ── Dividends Backfill ───────────────────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Dividends Backfill</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Full dividend history backfill from FMP for all symbols. Use to initially
+              populate or repair the{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">dividends</code> table.
+              This can take several minutes.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runDividendsBackfill}
+            disabled={!adminKey || dividendsBackfillRunning}
+            className="rounded bg-amber-700 px-4 py-2 text-sm font-medium text-white hover:bg-amber-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {dividendsBackfillRunning ? "Running…" : "Run Dividends Backfill"}
+          </button>
+        </div>
+        {dividendsBackfillError ? <p className="mb-3 text-sm text-red-400">{dividendsBackfillError}</p> : null}
+        {dividendsBackfillResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">{dividendsBackfillResult.message}</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3 lg:grid-cols-4">
+              <div><dt className="text-slate-500">Symbols requested</dt><dd className="text-slate-200">{dividendsBackfillResult.requested_symbols}</dd></div>
+              <div><dt className="text-slate-500">Processed</dt><dd className="text-slate-200">{dividendsBackfillResult.processed_symbols}</dd></div>
+              <div><dt className="text-slate-500">Inserted</dt><dd className="text-emerald-400">{dividendsBackfillResult.inserted_rows}</dd></div>
+              <div><dt className="text-slate-500">Updated</dt><dd className="text-sky-400">{dividendsBackfillResult.updated_rows}</dd></div>
+              <div><dt className="text-slate-500">Empty</dt><dd className="text-slate-400">{dividendsBackfillResult.empty_symbols}</dd></div>
+              <div><dt className="text-slate-500">Failed</dt><dd className={dividendsBackfillResult.failed_symbols > 0 ? "text-amber-400" : "text-slate-400"}>{dividendsBackfillResult.failed_symbols}</dd></div>
+              <div><dt className="text-slate-500">Errors</dt><dd className={dividendsBackfillResult.error_count > 0 ? "text-red-400" : "text-slate-400"}>{dividendsBackfillResult.error_count}</dd></div>
+            </dl>
+          </div>
+        ) : null}
+      </section>
+
+      {/* ── Price History Backfill ───────────────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Price History Backfill</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Backfill daily OHLC price history from FMP into{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">price_history</code>.
+              Defaults to the last 52 weeks if dates are left blank.
+            </p>
+          </div>
+        </div>
+        <div className="mb-4 flex flex-wrap items-end gap-3">
+          <label>
+            <span className="mb-1 block text-sm text-slate-300">From Date (YYYY-MM-DD)</span>
+            <input
+              type="text"
+              value={priceHistoryFromDate}
+              onChange={(e) => setPriceHistoryFromDate(e.target.value)}
+              placeholder="e.g. 2025-01-01 (optional)"
+              className="w-52 rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
+            />
+          </label>
+          <label>
+            <span className="mb-1 block text-sm text-slate-300">To Date (YYYY-MM-DD)</span>
+            <input
+              type="text"
+              value={priceHistoryToDate}
+              onChange={(e) => setPriceHistoryToDate(e.target.value)}
+              placeholder="e.g. 2025-12-31 (optional)"
+              className="w-52 rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={runPriceHistoryBackfill}
+            disabled={!adminKey || priceHistoryRunning}
+            className="rounded bg-amber-700 px-4 py-2 text-sm font-medium text-white hover:bg-amber-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {priceHistoryRunning ? "Running…" : "Run Price History Backfill"}
+          </button>
+        </div>
+        {priceHistoryError ? <p className="mb-3 text-sm text-red-400">{priceHistoryError}</p> : null}
+        {priceHistoryResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">{priceHistoryResult.message}</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3 lg:grid-cols-4">
+              <div><dt className="text-slate-500">Range</dt><dd className="text-slate-200">{priceHistoryResult.from_date} → {priceHistoryResult.to_date}</dd></div>
+              <div><dt className="text-slate-500">Symbols requested</dt><dd className="text-slate-200">{priceHistoryResult.requested_symbols}</dd></div>
+              <div><dt className="text-slate-500">Processed</dt><dd className="text-slate-200">{priceHistoryResult.processed_symbols}</dd></div>
+              <div><dt className="text-slate-500">Inserted rows</dt><dd className="text-emerald-400">{priceHistoryResult.inserted_rows}</dd></div>
+              <div><dt className="text-slate-500">Updated rows</dt><dd className="text-sky-400">{priceHistoryResult.updated_rows}</dd></div>
+              <div><dt className="text-slate-500">Empty</dt><dd className="text-slate-400">{priceHistoryResult.empty_symbols}</dd></div>
+              <div><dt className="text-slate-500">Failed</dt><dd className={priceHistoryResult.failed_symbols > 0 ? "text-amber-400" : "text-slate-400"}>{priceHistoryResult.failed_symbols}</dd></div>
+              <div><dt className="text-slate-500">Errors</dt><dd className={priceHistoryResult.error_count > 0 ? "text-red-400" : "text-slate-400"}>{priceHistoryResult.error_count}</dd></div>
+            </dl>
+          </div>
+        ) : null}
+      </section>
+
+      {/* ── Benchmarks Fetch ────────────────────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Benchmark Rates Fetch</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Fetch SOFR, T5Y, and T10Y rates from FRED and upsert into{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">benchmark_rates</code>.
+              Triggers CY recalculation for all floating-rate securities.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runBenchmarksFetch}
+            disabled={!adminKey || benchmarksFetchRunning}
+            className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {benchmarksFetchRunning ? "Running…" : "Run Benchmarks Fetch"}
+          </button>
+        </div>
+        {benchmarksFetchError ? <p className="mb-3 text-sm text-red-400">{benchmarksFetchError}</p> : null}
+        {benchmarksFetchResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">{benchmarksFetchResult.message}</p>
+            <dl className="mb-3 grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+              <div><dt className="text-slate-500">Inserted</dt><dd className="text-emerald-400">{benchmarksFetchResult.inserted}</dd></div>
+              <div><dt className="text-slate-500">Updated</dt><dd className="text-sky-400">{benchmarksFetchResult.updated}</dd></div>
+              <div><dt className="text-slate-500">Failed</dt><dd className={benchmarksFetchResult.failed > 0 ? "text-red-400" : "text-slate-400"}>{benchmarksFetchResult.failed}</dd></div>
+              <div><dt className="text-slate-500">Floaters recalculated</dt><dd className="text-slate-200">{benchmarksFetchResult.recalculation_symbols}</dd></div>
+            </dl>
+            {benchmarksFetchResult.rates.length > 0 ? (
+              <div>
+                <p className="mb-1 text-xs text-slate-500">Rates fetched:</p>
+                <ul className="space-y-0.5">
+                  {benchmarksFetchResult.rates.map((r) => (
+                    <li key={r} className="text-slate-300">{r}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+
+      {/* ── News Scout ──────────────────────────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">News Publisher Scout</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Fetch a large batch of FMP news, tally publishers, and upsert into{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">news_publisher_discoveries</code>.
+              Same as the scheduled job (3×/day). Use to refresh the publisher audit table above.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runNewsScout}
+            disabled={!adminKey || newsScoutRunning}
+            className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {newsScoutRunning ? "Running…" : "Run News Scout"}
+          </button>
+        </div>
+        {newsScoutError ? <p className="mb-3 text-sm text-red-400">{newsScoutError}</p> : null}
+        {newsScoutResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">{newsScoutResult.message}</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3 lg:grid-cols-4">
+              <div><dt className="text-slate-500">Symbols queried</dt><dd className="text-slate-200">{newsScoutResult.symbols_queried}</dd></div>
+              <div><dt className="text-slate-500">Articles fetched</dt><dd className="text-slate-200">{newsScoutResult.articles_fetched}</dd></div>
+              <div><dt className="text-slate-500">Sites seen</dt><dd className="text-slate-200">{newsScoutResult.sites_seen}</dd></div>
+              <div><dt className="text-slate-500">Classified</dt><dd className="text-emerald-400">{newsScoutResult.sites_classified}</dd></div>
+              <div><dt className="text-slate-500">Unclassified</dt><dd className={newsScoutResult.sites_unclassified > 0 ? "text-amber-400" : "text-slate-400"}>{newsScoutResult.sites_unclassified}</dd></div>
+              <div><dt className="text-slate-500">Upserted</dt><dd className="text-slate-200">{newsScoutResult.upserted}</dd></div>
+              <div><dt className="text-slate-500">Errors</dt><dd className={newsScoutResult.error_count > 0 ? "text-red-400" : "text-slate-400"}>{newsScoutResult.error_count}</dd></div>
+            </dl>
+          </div>
+        ) : null}
+      </section>
+
+      {/* ── CY Calculations ─────────────────────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">CY Calculations</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Run batch current-yield (CY) recalculation for all securities or a specific subset.
+              Computes CY FIXED = Annual Amount / Last Price and stores in{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">calculated_metrics</code>.
+            </p>
+          </div>
+        </div>
+        <div className="mb-4 flex flex-wrap items-end gap-3">
+          <label className="flex-1 min-w-[280px]">
+            <span className="mb-1 block text-sm text-slate-300">
+              Symbols (comma or space separated — leave blank for all)
+            </span>
+            <input
+              type="text"
+              value={calcSymbolsInput}
+              onChange={(e) => setCalcSymbolsInput(e.target.value.toUpperCase())}
+              placeholder="e.g. ABRPD, ABPRD (blank = all)"
+              className="w-full rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={runCalculations}
+            disabled={!adminKey || calcRunning}
+            className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {calcRunning ? "Running…" : "Run Calculations"}
+          </button>
+        </div>
+        {calcError ? <p className="mb-3 text-sm text-red-400">{calcError}</p> : null}
+        {calcResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">{calcResult.message}</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+              <div><dt className="text-slate-500">Processed</dt><dd className="text-slate-200">{calcResult.processed}</dd></div>
+              <div><dt className="text-slate-500">Updated</dt><dd className="text-sky-400">{calcResult.updated}</dd></div>
+              <div><dt className="text-slate-500">Created</dt><dd className="text-emerald-400">{calcResult.created}</dd></div>
+              <div><dt className="text-slate-500">Skipped</dt><dd className="text-slate-400">{calcResult.skipped}</dd></div>
+            </dl>
+          </div>
+        ) : null}
       </section>
     </main>
   );

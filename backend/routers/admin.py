@@ -17,6 +17,10 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
+from jobs.backfill_dividends import backfill_dividend_history
+from jobs.backfill_price_history import backfill_price_history_52w
+from jobs.fetch_benchmarks import fetch_and_store_benchmark_rates
+from jobs.fetch_dividends import fetch_and_store_dividends_daily
 from jobs.fetch_etf_holdings import (
     ISHARES_ETF_SYMBOLS,
     INVESCO_ETF_SYMBOLS,
@@ -24,6 +28,9 @@ from jobs.fetch_etf_holdings import (
     fetch_and_store_etf_holdings_snapshot,
 )
 from jobs.fetch_news import fetch_and_store_news
+from jobs.fetch_prices import fetch_and_store_prices_for_universe
+from jobs.scout_news_publishers import scout_news_publishers
+from calculations.batch_cy import run_cy_batch
 from models.credit_rating import CreditRating
 from models.etf_holding import EtfHolding
 from models.news_publisher_discovery import NewsPublisherDiscovery
@@ -37,6 +44,13 @@ SCRAPER_ETF_SYMBOLS: list[str] = sorted(ISHARES_ETF_SYMBOLS | INVESCO_ETF_SYMBOL
 # Track in-progress manual fetches to prevent duplicate concurrent runs
 _running_fetches: set[str] = set()
 _news_fetch_running: bool = False
+_news_scout_running: bool = False
+_prices_fetch_running: bool = False
+_dividends_fetch_running: bool = False
+_dividends_backfill_running: bool = False
+_price_history_backfill_running: bool = False
+_benchmarks_fetch_running: bool = False
+_calculations_running: bool = False
 
 
 def _expected_data_date(today: date) -> date:
@@ -540,3 +554,378 @@ async def _background_fetch(symbol: str) -> None:
         logger.exception("Manual ETF fetch failed for %s.", symbol)
     finally:
         _running_fetches.discard(symbol)
+
+
+# ---------------------------------------------------------------------------
+# Prices Fetch — manual trigger for fetch_prices job
+# ---------------------------------------------------------------------------
+
+class PricesFetchResponse(BaseModel):
+    requested_symbols: int
+    fetched_quotes: int
+    inserted_prices: int
+    updated_prices: int
+    stored_quotes: int
+    missing_count: int
+    error_count: int
+    recalculation_symbols: int
+    message: str
+
+
+@router.post("/prices/fetch", response_model=PricesFetchResponse)
+async def trigger_prices_fetch(
+    _: None = Depends(require_admin),
+) -> PricesFetchResponse:
+    """
+    Fetch latest prices for all securities and upsert into the prices table.
+    Also triggers CY recalculation. Blocks until complete; 409 if already running.
+    """
+    global _prices_fetch_running
+    if _prices_fetch_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Prices fetch is already running.",
+        )
+    _prices_fetch_running = True
+    try:
+        result = await fetch_and_store_prices_for_universe()
+        return PricesFetchResponse(
+            requested_symbols=result.requested_symbols,
+            fetched_quotes=result.fetched_quotes,
+            inserted_prices=result.inserted_prices,
+            updated_prices=result.updated_prices,
+            stored_quotes=result.stored_quotes,
+            missing_count=len(result.missing_symbols),
+            error_count=len(result.errors),
+            recalculation_symbols=result.recalculation_symbols,
+            message=(
+                f"Fetched {result.fetched_quotes} quotes, "
+                f"stored {result.stored_quotes} "
+                f"(new={result.inserted_prices}, updated={result.updated_prices}), "
+                f"missing={len(result.missing_symbols)}, errors={len(result.errors)}"
+            ),
+        )
+    finally:
+        _prices_fetch_running = False
+
+
+# ---------------------------------------------------------------------------
+# Dividends Fetch (daily) — manual trigger
+# ---------------------------------------------------------------------------
+
+class DividendsFetchResponse(BaseModel):
+    requested_symbols: int
+    processed_symbols: int
+    failed_symbols: int
+    empty_symbols: int
+    inserted_rows: int
+    updated_rows: int
+    recalculation_symbols: int
+    error_count: int
+    message: str
+
+
+@router.post("/dividends/fetch", response_model=DividendsFetchResponse)
+async def trigger_dividends_fetch(
+    _: None = Depends(require_admin),
+) -> DividendsFetchResponse:
+    """
+    Run the daily dividends fetch job: fetch recent dividend history for every
+    symbol and upsert to the dividends table. Triggers CY recalculation for
+    changed symbols. Blocks until complete; 409 if already running.
+    """
+    global _dividends_fetch_running
+    if _dividends_fetch_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Dividends fetch is already running.",
+        )
+    _dividends_fetch_running = True
+    try:
+        result = await fetch_and_store_dividends_daily()
+        return DividendsFetchResponse(
+            requested_symbols=result.requested_symbols,
+            processed_symbols=result.processed_symbols,
+            failed_symbols=result.failed_symbols,
+            empty_symbols=result.empty_symbols,
+            inserted_rows=result.inserted_rows,
+            updated_rows=result.updated_rows,
+            recalculation_symbols=result.recalculation_symbols,
+            error_count=len(result.errors) if result.errors else 0,
+            message=(
+                f"Processed {result.processed_symbols}/{result.requested_symbols} symbols, "
+                f"inserted={result.inserted_rows}, updated={result.updated_rows}, "
+                f"recalculated={result.recalculation_symbols}"
+            ),
+        )
+    finally:
+        _dividends_fetch_running = False
+
+
+# ---------------------------------------------------------------------------
+# Dividends Backfill — manual full history backfill
+# ---------------------------------------------------------------------------
+
+class DividendsBackfillResponse(BaseModel):
+    requested_symbols: int
+    processed_symbols: int
+    failed_symbols: int
+    empty_symbols: int
+    inserted_rows: int
+    updated_rows: int
+    error_count: int
+    message: str
+
+
+@router.post("/dividends/backfill", response_model=DividendsBackfillResponse)
+async def trigger_dividends_backfill(
+    _: None = Depends(require_admin),
+) -> DividendsBackfillResponse:
+    """
+    Run a full dividend history backfill from FMP for all symbols. Use this to
+    initially populate or repair the dividends table. Blocks until complete;
+    409 if already running.
+    """
+    global _dividends_backfill_running
+    if _dividends_backfill_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Dividends backfill is already running.",
+        )
+    _dividends_backfill_running = True
+    try:
+        result = await backfill_dividend_history()
+        return DividendsBackfillResponse(
+            requested_symbols=result.requested_symbols,
+            processed_symbols=result.processed_symbols,
+            failed_symbols=len(result.failed_symbols),
+            empty_symbols=len(result.empty_symbols),
+            inserted_rows=result.inserted_rows,
+            updated_rows=result.updated_rows,
+            error_count=len(result.errors),
+            message=(
+                f"Processed {result.processed_symbols}/{result.requested_symbols} symbols, "
+                f"inserted={result.inserted_rows}, updated={result.updated_rows}, "
+                f"failed={len(result.failed_symbols)}"
+            ),
+        )
+    finally:
+        _dividends_backfill_running = False
+
+
+# ---------------------------------------------------------------------------
+# Price History Backfill — 52-week OHLC history backfill
+# ---------------------------------------------------------------------------
+
+class PriceHistoryBackfillRequest(BaseModel):
+    from_date: str | None = None  # YYYY-MM-DD; defaults to 52 weeks ago
+    to_date: str | None = None    # YYYY-MM-DD; defaults to today
+
+
+class PriceHistoryBackfillResponse(BaseModel):
+    requested_symbols: int
+    processed_symbols: int
+    failed_symbols: int
+    empty_symbols: int
+    inserted_rows: int
+    updated_rows: int
+    from_date: str
+    to_date: str
+    error_count: int
+    message: str
+
+
+@router.post("/price-history/backfill", response_model=PriceHistoryBackfillResponse)
+async def trigger_price_history_backfill(
+    body: PriceHistoryBackfillRequest,
+    _: None = Depends(require_admin),
+) -> PriceHistoryBackfillResponse:
+    """
+    Backfill 52-week (or custom range) daily OHLC history from FMP for all
+    symbols. Blocks until complete; 409 if already running.
+    """
+    global _price_history_backfill_running
+    if _price_history_backfill_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Price history backfill is already running.",
+        )
+    _price_history_backfill_running = True
+    try:
+        result = await backfill_price_history_52w(
+            from_date=body.from_date,
+            to_date=body.to_date,
+        )
+        return PriceHistoryBackfillResponse(
+            requested_symbols=result.requested_symbols,
+            processed_symbols=result.processed_symbols,
+            failed_symbols=len(result.failed_symbols),
+            empty_symbols=len(result.empty_symbols),
+            inserted_rows=result.inserted_rows,
+            updated_rows=result.updated_rows,
+            from_date=result.from_date,
+            to_date=result.to_date,
+            error_count=len(result.errors),
+            message=(
+                f"Range {result.from_date} → {result.to_date}: "
+                f"processed={result.processed_symbols}/{result.requested_symbols}, "
+                f"inserted={result.inserted_rows}, updated={result.updated_rows}, "
+                f"failed={len(result.failed_symbols)}"
+            ),
+        )
+    finally:
+        _price_history_backfill_running = False
+
+
+# ---------------------------------------------------------------------------
+# Benchmark Rates Fetch — FRED rates (SOFR, T5Y, T10Y)
+# ---------------------------------------------------------------------------
+
+class BenchmarksFetchResponse(BaseModel):
+    inserted: int
+    updated: int
+    failed: int
+    recalculation_symbols: int
+    error_count: int
+    rates: list[str]
+    message: str
+
+
+@router.post("/benchmarks/fetch", response_model=BenchmarksFetchResponse)
+async def trigger_benchmarks_fetch(
+    _: None = Depends(require_admin),
+) -> BenchmarksFetchResponse:
+    """
+    Fetch SOFR, T5Y, and T10Y rates from FRED and upsert into benchmark_rates.
+    Also triggers CY recalculation for all floating-rate securities.
+    Blocks until complete; 409 if already running.
+    """
+    global _benchmarks_fetch_running
+    if _benchmarks_fetch_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Benchmark rates fetch is already running.",
+        )
+    _benchmarks_fetch_running = True
+    try:
+        result = await fetch_and_store_benchmark_rates()
+        rate_summaries = [
+            f"{obs.benchmark_type}={obs.rate_value} ({obs.rate_date})"
+            for obs in result.fetched
+        ]
+        return BenchmarksFetchResponse(
+            inserted=result.inserted,
+            updated=result.updated,
+            failed=result.failed,
+            recalculation_symbols=result.recalculation_symbols,
+            error_count=len(result.errors),
+            rates=rate_summaries,
+            message=(
+                f"Fetched {len(result.fetched)} rates "
+                f"(inserted={result.inserted}, updated={result.updated}, failed={result.failed}), "
+                f"recalculated {result.recalculation_symbols} floaters"
+            ),
+        )
+    finally:
+        _benchmarks_fetch_running = False
+
+
+# ---------------------------------------------------------------------------
+# News Scout — manual trigger for the publisher scout job
+# ---------------------------------------------------------------------------
+
+class NewsScoutResponse(BaseModel):
+    symbols_queried: int
+    articles_fetched: int
+    sites_seen: int
+    sites_classified: int
+    sites_unclassified: int
+    upserted: int
+    error_count: int
+    message: str
+
+
+@router.post("/news/scout", response_model=NewsScoutResponse)
+async def trigger_news_scout(
+    _: None = Depends(require_admin),
+) -> NewsScoutResponse:
+    """
+    Run the news publisher scout job once: fetch a large batch of FMP articles,
+    tally publishers, and upsert into news_publisher_discoveries.
+    Blocks until complete; 409 if already running.
+    """
+    global _news_scout_running
+    if _news_scout_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="News scout is already running.",
+        )
+    _news_scout_running = True
+    try:
+        result = await scout_news_publishers()
+        return NewsScoutResponse(
+            symbols_queried=result.symbols_queried,
+            articles_fetched=result.articles_fetched,
+            sites_seen=result.sites_seen,
+            sites_classified=result.sites_classified,
+            sites_unclassified=result.sites_unclassified,
+            upserted=result.upserted,
+            error_count=len(result.errors),
+            message=(
+                f"Fetched {result.articles_fetched} articles, "
+                f"sites={result.sites_seen} "
+                f"(classified={result.sites_classified}, unclassified={result.sites_unclassified}), "
+                f"upserted={result.upserted}"
+            ),
+        )
+    finally:
+        _news_scout_running = False
+
+
+# ---------------------------------------------------------------------------
+# CY Calculations — manual trigger for batch yield recalculation
+# ---------------------------------------------------------------------------
+
+class CalculationsRunRequest(BaseModel):
+    symbols: list[str] | None = None  # None = all securities
+
+
+class CalculationsRunResponse(BaseModel):
+    processed: int
+    updated: int
+    created: int
+    skipped: int
+    message: str
+
+
+@router.post("/calculations/run", response_model=CalculationsRunResponse)
+async def trigger_calculations_run(
+    body: CalculationsRunRequest,
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> CalculationsRunResponse:
+    """
+    Run batch CY (current yield) recalculation for all or specified securities.
+    Computes CY FIXED (Annual Amount / Last Price) and stores in calculated_metrics.
+    Blocks until complete; 409 if already running.
+    """
+    global _calculations_running
+    if _calculations_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Calculations run is already in progress.",
+        )
+    _calculations_running = True
+    try:
+        result = await run_cy_batch(db, symbols=body.symbols)
+        scope = f"{len(body.symbols)} symbol(s)" if body.symbols else "all securities"
+        return CalculationsRunResponse(
+            **result,
+            message=(
+                f"Ran CY calculations for {scope}: "
+                f"processed={result['processed']}, updated={result['updated']}, "
+                f"created={result['created']}, skipped={result['skipped']}"
+            ),
+        )
+    finally:
+        _calculations_running = False

@@ -713,16 +713,17 @@ Paginated list of financial news articles served from the `news_articles` DB tab
 
 ## 8. Calendar
 
-**Router**: `backend/routers/calendar.py` | **Milestone**: 25
+**Router**: `backend/routers/dashboard.py` (shared with dashboard; calendar endpoints added in Milestone 25)
+**Milestone**: 25
 
 ---
 
 ### `GET /api/calendar/dividends`
 
-All ex-dividend events within a calendar month. Powers the dividend calendar view.
+All ex-dividend events within a calendar month. Powers the Dividend Calendar accordion tab.
 
 - **Auth**: Public
-- **Cache**: Redis, 300s TTL
+- **Cache**: Redis, 300s TTL (planned)
 
 **Query Parameters**:
 
@@ -738,24 +739,28 @@ All ex-dividend events within a calendar month. Powers the dividend calendar vie
   "month": 4,
   "events": {
     "2026-04-15": [
-      { "symbol": "ABRpD", "amount": 0.3984, "cy": 9.13 },
-      { "symbol": "ABRpE", "amount": 0.3906, "cy": 9.00 }
+      { "symbol": "ABRpD", "amount": 0.3984, "cy": 9.13, "frequency": "Quarterly" },
+      { "symbol": "ABRpE", "amount": 0.3906, "cy": 9.00, "frequency": "Quarterly" }
     ],
     "2026-04-01": [
-      { "symbol": "ACGLN", "amount": 0.5000, "cy": 6.25 }
+      { "symbol": "ACGLN", "amount": 0.5000, "cy": 6.25, "frequency": "Monthly" }
     ]
   }
 }
 ```
 
+Notes:
+- Only dates that have at least one event appear as keys.
+- `frequency` is mapped from the DB integer: `1`→Annual, `2`→Semi-Annual, `4`→Quarterly, `12`→Monthly.
+
 ---
 
-### `GET /api/calendar/earnings`
+### `GET /api/calendar/earnings/month`
 
-Upcoming parent company earnings dates. Powers the earnings calendar tab.
+Parent company earnings events within a calendar month. Powers the Earnings Calendar accordion tab.
 
 - **Auth**: Public
-- **Cache**: Redis, 3600s TTL
+- **Cache**: Redis, 3600s TTL (planned)
 
 **Query Parameters**:
 
@@ -771,11 +776,22 @@ Upcoming parent company earnings dates. Powers the earnings calendar tab.
   "month": 4,
   "events": {
     "2026-04-22": [
-      { "common_stock_symbol": "ABR", "company_name": "Arbor Realty Trust", "next_eps_estimated": 0.42, "preferred_symbols": ["ABRpD", "ABRpE", "ABRpF"] }
+      {
+        "common_stock_symbol": "ABR",
+        "company_name": "Arbor Realty Trust",
+        "next_eps_estimated": 0.42,
+        "preferred_symbols": ["ABRpD", "ABRpE", "ABRpF"]
+      }
     ]
   }
 }
 ```
+
+---
+
+### `GET /api/calendar/earnings` *(dashboard widget — unchanged)*
+
+Upcoming earnings for the homepage widget (limit-based, not month-scoped). See dashboard section.
 
 ---
 
@@ -1299,6 +1315,162 @@ Run the news fetch job once: fetch FMP stock news for all DB common-stock symbol
 
 ---
 
+### `POST /api/admin/news/scout`
+
+Run the news publisher scout job once: fetch a large FMP article batch, tally publishers, and upsert into `news_publisher_discoveries`. Blocks until complete. Returns 409 if already running.
+
+- **Auth**: Admin (`X-Admin-Key`)
+- **Request Body**: None
+
+**Response** `200 OK`:
+```json
+{
+  "symbols_queried": 293,
+  "articles_fetched": 200,
+  "sites_seen": 18,
+  "sites_classified": 15,
+  "sites_unclassified": 3,
+  "upserted": 18,
+  "error_count": 0,
+  "message": "Fetched 200 articles, sites=18 (classified=15, unclassified=3), upserted=18"
+}
+```
+
+---
+
+### `POST /api/admin/prices/fetch`
+
+Fetch latest quotes for all securities from FMP and upsert into the `prices` table. Also triggers CY recalculation for all stored symbols. Blocks until complete. Returns 409 if already running.
+
+- **Auth**: Admin (`X-Admin-Key`)
+- **Request Body**: None
+
+**Response** `200 OK`:
+```json
+{
+  "requested_symbols": 693,
+  "fetched_quotes": 690,
+  "inserted_prices": 0,
+  "updated_prices": 690,
+  "stored_quotes": 690,
+  "missing_count": 3,
+  "error_count": 0,
+  "recalculation_symbols": 690,
+  "message": "Fetched 690 quotes, stored 690 (new=0, updated=690), missing=3, errors=0"
+}
+```
+
+---
+
+### `POST /api/admin/dividends/fetch`
+
+Run the daily dividend fetch job: fetch recent dividend history for every symbol from FMP and upsert into `dividends`. Triggers CY recalculation for changed symbols. Blocks until complete. Returns 409 if already running.
+
+- **Auth**: Admin (`X-Admin-Key`)
+- **Request Body**: None
+
+**Response** `200 OK`:
+```json
+{
+  "requested_symbols": 693,
+  "processed_symbols": 690,
+  "failed_symbols": 1,
+  "empty_symbols": 12,
+  "inserted_rows": 45,
+  "updated_rows": 230,
+  "recalculation_symbols": 42,
+  "error_count": 1,
+  "message": "Processed 690/693 symbols, inserted=45, updated=230, recalculated=42"
+}
+```
+
+---
+
+### `POST /api/admin/dividends/backfill`
+
+Full dividend history backfill from FMP for all symbols. Use to initially populate or repair the `dividends` table. Blocks until complete. Returns 409 if already running.
+
+- **Auth**: Admin (`X-Admin-Key`)
+- **Request Body**: None
+
+**Response** `200 OK`: Same shape as `/api/admin/dividends/fetch` minus `recalculation_symbols`.
+
+---
+
+### `POST /api/admin/price-history/backfill`
+
+Backfill 52-week (or custom date range) daily OHLC history from FMP for all symbols. Blocks until complete. Returns 409 if already running.
+
+- **Auth**: Admin (`X-Admin-Key`)
+- **Request Body** (optional):
+```json
+{ "from_date": "2025-01-01", "to_date": "2025-12-31" }
+```
+
+**Response** `200 OK`:
+```json
+{
+  "requested_symbols": 693,
+  "processed_symbols": 691,
+  "failed_symbols": 2,
+  "empty_symbols": 5,
+  "inserted_rows": 120450,
+  "updated_rows": 5200,
+  "from_date": "2025-03-05",
+  "to_date": "2026-03-05",
+  "error_count": 2,
+  "message": "Range 2025-03-05 → 2026-03-05: processed=691/693, inserted=120450, updated=5200, failed=2"
+}
+```
+
+---
+
+### `POST /api/admin/benchmarks/fetch`
+
+Fetch SOFR, T5Y, and T10Y rates from FRED and upsert into `benchmark_rates`. Triggers CY recalculation for all floating-rate securities. Blocks until complete. Returns 409 if already running.
+
+- **Auth**: Admin (`X-Admin-Key`)
+- **Request Body**: None
+
+**Response** `200 OK`:
+```json
+{
+  "inserted": 0,
+  "updated": 3,
+  "failed": 0,
+  "recalculation_symbols": 87,
+  "error_count": 0,
+  "rates": ["SOFR=4.30 (2026-03-04)", "T5Y=4.11 (2026-03-04)", "T10Y=4.32 (2026-03-04)"],
+  "message": "Fetched 3 rates (inserted=0, updated=3, failed=0), recalculated 87 floaters"
+}
+```
+
+---
+
+### `POST /api/admin/calculations/run`
+
+Run batch CY (current yield) recalculation for all or specified securities. Blocks until complete. Returns 409 if already running.
+
+- **Auth**: Admin (`X-Admin-Key`)
+- **Request Body**:
+```json
+{ "symbols": ["ABRpD", "ABRpF"] }
+```
+Omit `symbols` or set to `null` to recalculate all securities.
+
+**Response** `200 OK`:
+```json
+{
+  "processed": 693,
+  "updated": 690,
+  "created": 0,
+  "skipped": 3,
+  "message": "Ran CY calculations for all securities: processed=693, updated=690, created=0, skipped=3"
+}
+```
+
+---
+
 ### `PUT /api/admin/securities/{symbol}`
 
 Update any field on a security record (data correction).
@@ -1682,6 +1854,17 @@ Documented here for completeness so agents know which code file handles each dat
 | `/api/admin/securities` | POST | Admin | 34 |
 | `/api/admin/credit-ratings/{symbol}` | PUT | Admin | 34 |
 | `/api/admin/credit-ratings/bulk` | POST | Admin | 34 |
+| `/api/admin/etf-holdings/status` | GET | Admin | 34 |
+| `/api/admin/etf-holdings/fetch` | POST | Admin | 34 |
+| `/api/admin/news-publisher-audit` | GET | Admin | 34 |
+| `/api/admin/news/fetch` | POST | Admin | 34 |
+| `/api/admin/news/scout` | POST | Admin | 34 |
+| `/api/admin/prices/fetch` | POST | Admin | 34 |
+| `/api/admin/dividends/fetch` | POST | Admin | 34 |
+| `/api/admin/dividends/backfill` | POST | Admin | 34 |
+| `/api/admin/price-history/backfill` | POST | Admin | 34 |
+| `/api/admin/benchmarks/fetch` | POST | Admin | 34 |
+| `/api/admin/calculations/run` | POST | Admin | 34 |
 | `/api/securities/breadth` | GET | Public | 23 |
 | `/api/securities/{symbol}/comments` | GET | Public | 30 |
 | `/api/securities/{symbol}/comments` | POST | Auth | 30 |
