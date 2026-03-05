@@ -456,18 +456,23 @@ Build the Finviz-inspired landing page with benchmark charts, breadth indicators
 
 ---
 
-## Milestone 24: News Page
+## Milestone 24: News Page ✅ COMPLETE (9 steps + enhancements)
 
-- **Step 24.1**: Use FMP news endpoints (already available with FMP plan)
-- **Step 24.2**: Create FMP news fetch methods in `backend/services/fmp_service.py` -- fetch general financial news
-- **Step 24.3**: Filter news for preferred stock and bond relevant articles (keyword matching)
-- **Step 24.4**: Store in `news_articles` table
-- **Step 24.5**: Create News page with list of articles (headline, source, date, link)
-- **Step 24.6**: Add symbol tagging -- if an article mentions a symbol we track, tag it
-- **Step 24.7**: Add filter by sector or symbol
-- **Step 24.8**: Add a "Latest News" ticker to the homepage
+Tabbed news page with 5 publisher-based sections (All News, SeekingAlpha, Press Releases, Market Analysis, YouTube). FMP stock news filtered by `site`; stored in `news_articles`; served from DB. Scheduler: fetch every 5 min (7d/week), scout publishers 3×/day (09:00, 13:00, 17:00 ET weekdays).
 
-**QA**: News page shows real articles. Click a headline, goes to source. Filter works. Homepage ticker scrolls.
+- **Step 24.1**: ✅ Create `news_classifier.py` — `PUBLISHER_SECTION_MAP` + `classify_publisher(site)` → section slugs
+- **Step 24.2**: ✅ `NewsArticle` model: `publisher_section`, `summary`; `NewsPublisherDiscovery` model + migration
+- **Step 24.3**: ✅ `fetch_news.py` — fetch FMP for all DB `common_stock_symbol`s, upsert into `news_articles` (batched by 50 symbols per request to avoid long URLs; 300 articles per run)
+- **Step 24.4**: ✅ `scout_news_publishers.py` — tally publishers, upsert `news_publisher_discoveries`, log unclassified sites
+- **Step 24.5**: ✅ Scheduler: `fetch_news` every 5 min, `scout_news_publishers` 09:00/13:00/17:00 ET weekdays
+- **Step 24.6**: ✅ `GET /api/news` — paginated, `section`, `symbol`; response includes `related_securities` (PFD/ETD/CONV from `securities` via `common_stock_symbol`); Cache-Control 60s
+- **Step 24.7**: ✅ Wire news router; remove live FMP from dashboard
+- **Step 24.8**: ✅ News page: homepage-style section cards (2×2 grid + All News at bottom); article rows show title, source, time, PFD/ETD/CONV chips (no summary text); symbol filter; full-section view with pagination
+- **Step 24.9**: ✅ Homepage Latest News uses same `GET /api/news?limit=10` from DB
+
+**Post-24**: FMP singular `symbol` → `tagged_symbols`; symbol filter uses `.contains()`; admin **News Publisher Audit** (`GET /api/admin/news-publisher-audit`) and **News Fetch** (`POST /api/admin/news/fetch` + result panel: symbols_queried, fetched, new, updated, skipped, errors). Fetch job logs new vs updated; WARNING when FMP returns 0; FMP service hints DNS/network on gaierror.
+
+**QA**: News page shows section cards and articles with ticker chips. Homepage shows latest. Admin: view publisher audit table; run news fetch, see result.
 
 ---
 
@@ -615,7 +620,7 @@ Parent company page and user comments feature.
 
 ---
 
-## Milestone 34: Admin Panel for Manual Data ✅ PARTIALLY COMPLETE
+## Milestone 34: Admin Panel for Manual Data ✅ PARTIALLY COMPLETE (9 steps)
 
 - **Step 34.1**: ✅ Create `/admin` route protected by `X-Admin-Key` header (`ADMIN_API_KEY` env var)
 - **Step 34.2**: ✅ Credit Ratings entry form: select symbol, enter S&P/Moody's/Fitch rating + outlook + date
@@ -623,14 +628,12 @@ Parent company page and user comments feature.
 - **Step 34.4**: ✅ Security data correction form: edit any field on a security (20 fields + 3 booleans)
 - **Step 34.5**: New security entry form: add a newly issued preferred stock
 - **Step 34.6**: Data quality dashboard: show which securities are missing ratings, dividends, etc.
-- **Step 34.7**: ✅ **ETF Holdings control panel** — new section in admin page:
-  - `GET /api/admin/etf-holdings/status` returns per-ETF `is_current`, `expected_date` (previous weekday), `latest_date`, `row_count`, `is_running` flag
-  - `POST /api/admin/etf-holdings/fetch` triggers a fire-and-forget `asyncio.create_task` per ETF symbol; frontend polls status every 4 s while fetches run
-  - Expected data date logic: fund providers always publish the *previous* weekday's data; "up to date" means `latest_date == expected_date`, not `== today`
-  - Frontend: table with per-ETF status badges (green Up to date / red Missing YYYY-MM-DD / yellow pulsing Running), individual "Fetch Now" and "Fetch All Now" buttons
-- **Step 34.8**: ✅ **Startup auto-fetch** (`backend/main.py`) — on every backend start, check if all scraper ETFs have data for the expected date; if any are missing, auto-trigger `run_scheduled_etf_holdings_fetch()` (runs 5 s after startup to let DB connections warm up; skips weekends)
+- **Step 34.7**: ✅ **ETF Holdings control panel** — `GET /api/admin/etf-holdings/status`, `POST /api/admin/etf-holdings/fetch`; per-ETF status table; "Fetch Now" / "Fetch All Now"; frontend polls every 4 s while running
+- **Step 34.8**: ✅ **Startup auto-fetch** — on backend start, if any scraper ETF missing expected date, trigger ETF holdings fetch (5 s delay; skips weekends)
+- **Step 34.9**: ✅ **News Publisher Audit** — `GET /api/admin/news-publisher-audit` returns all `news_publisher_discoveries` rows; admin section shows table (site, first_seen, last_seen, article_count, is_classified, example_headline)
+- **Step 34.10**: ✅ **News Fetch** — `POST /api/admin/news/fetch` runs `fetch_and_store_news()` once (blocks until done; 409 if already running). Admin section: "Run News Fetch" button + result panel (symbols_queried, articles_fetched, new, updated, skipped, errors list)
 
-**QA**: Log in as admin. Enter a credit rating. Edit a security field. ETF Holdings panel shows correct status. "Fetch Now" triggers download and updates status.
+**QA**: Admin: credit ratings, security edit, ETF status/fetch, news publisher audit table, run news fetch and see result.
 
 ---
 
@@ -724,7 +727,7 @@ Parent company page and user comments feature.
 | M21: ETF Holdings API | 8              | Automated ETF data via FMP           |
 | M22: ETF Page         | 6              | ETF Holdings page                    |
 | M23: Homepage         | 11             | Dashboard with widgets               |
-| M24: News             | 8              | News page + ticker                   |
+| M24: News             | 9              | News page + sections + audit + fetch |
 | M25: Calendar         | 7              | Dividend + earnings calendar         |
 | M26: Maps             | 9              | Treemap heatmap                      |
 | M27: Groups           | 8              | Group statistics page                |
@@ -734,7 +737,7 @@ Parent company page and user comments feature.
 | M31: Auth             | 8              | User login/register                  |
 | M32: Portfolio        | 10             | Portfolio tracking                   |
 | M33: SEC Filings      | 5              | SEC filings page                     |
-| M34: Admin            | 6              | Admin data entry                     |
+| M34: Admin            | 10             | Admin data entry + ETF + news audit + news fetch |
 | M35: Redis            | 6              | Caching layer                        |
 | M36: Stripe           | 8              | Paid subscriptions                   |
 | M37: Polish           | 9              | Mobile, SEO, error handling          |

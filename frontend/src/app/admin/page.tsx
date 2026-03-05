@@ -27,6 +27,31 @@ type EtfFetchResponse = {
   message: string;
 };
 
+type NewsFetchResponse = {
+  symbols_queried: number;
+  articles_fetched: number;
+  articles_inserted: number;
+  articles_updated: number;
+  articles_skipped: number;
+  errors: string[];
+  message: string;
+};
+
+type NewsPublisherAuditEntry = {
+  id: number;
+  site: string;
+  first_seen: string;
+  last_seen: string;
+  article_count: number;
+  example_headline: string | null;
+  is_classified: boolean;
+};
+
+type NewsPublisherAuditResponse = {
+  entries: NewsPublisherAuditEntry[];
+  total: number;
+};
+
 type AdminSecurityResponse = {
   symbol: string;
   company_name: string;
@@ -176,6 +201,16 @@ export default function AdminPage() {
   const [etfSuccess, setEtfSuccess] = useState<string | null>(null);
   const etfPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
+  // News Fetch (manual run) section
+  const [newsFetchRunning, setNewsFetchRunning] = useState(false);
+  const [newsFetchResult, setNewsFetchResult] = useState<NewsFetchResponse | null>(null);
+  const [newsFetchError, setNewsFetchError] = useState<string | null>(null);
+
+  // News Publisher Audit section
+  const [auditData, setAuditData] = useState<NewsPublisherAuditResponse | null>(null);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+
   useEffect(() => {
     const saved = localStorage.getItem(ADMIN_KEY_STORAGE_KEY) ?? "";
     setAdminKey(saved);
@@ -321,10 +356,55 @@ export default function AdminPage() {
     }, 4000);
   };
 
-  // Load ETF status when admin key becomes available
+  // ── News Fetch (manual run) helpers ────────────────────────────────────────
+
+  const runNewsFetch = async () => {
+    if (!adminKey) {
+      setNewsFetchError("Set your admin key first.");
+      return;
+    }
+    setNewsFetchError(null);
+    setNewsFetchResult(null);
+    setNewsFetchRunning(true);
+    try {
+      const data = await apiPost<NewsFetchResponse, void>(
+        "/api/admin/news/fetch",
+        undefined,
+        { headers: { "X-Admin-Key": adminKey } }
+      );
+      setNewsFetchResult(data);
+    } catch (err) {
+      setNewsFetchError(err instanceof Error ? err.message : "News fetch failed.");
+    } finally {
+      setNewsFetchRunning(false);
+    }
+  };
+
+  // ── News Publisher Audit helpers ───────────────────────────────────────────
+
+  const loadAudit = async (key?: string) => {
+    const k = key ?? adminKey;
+    if (!k) return;
+    setAuditLoading(true);
+    setAuditError(null);
+    try {
+      const data = await apiGet<NewsPublisherAuditResponse>(
+        "/api/admin/news-publisher-audit",
+        { headers: { "X-Admin-Key": k } }
+      );
+      setAuditData(data);
+    } catch (err) {
+      setAuditError(err instanceof Error ? err.message : "Failed to load audit.");
+    } finally {
+      setAuditLoading(false);
+    }
+  };
+
+  // Load ETF status and audit when admin key becomes available
   useEffect(() => {
     if (adminKey) {
       loadEtfStatus(adminKey);
+      loadAudit(adminKey);
     }
     return () => {
       if (etfPollRef.current) {
@@ -734,6 +814,154 @@ export default function AdminPage() {
           <p className="text-sm text-slate-400">Loading ETF status…</p>
         ) : (
           <p className="text-sm text-slate-500">Set your admin key to view ETF status.</p>
+        )}
+      </section>
+
+      {/* ── News Fetch ─────────────────────────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">News Fetch</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Run the news fetch job once: fetches FMP stock news for all DB common-stock symbols and upserts into <code className="rounded bg-slate-800 px-1 text-slate-300">news_articles</code>. Same as the scheduled job (every 5 min).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runNewsFetch}
+            disabled={!adminKey || newsFetchRunning}
+            className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {newsFetchRunning ? "Running…" : "Run News Fetch"}
+          </button>
+        </div>
+        {newsFetchError ? (
+          <p className="mb-3 text-sm text-red-400">{newsFetchError}</p>
+        ) : null}
+        {newsFetchResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">{newsFetchResult.message}</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
+              <div>
+                <dt className="text-slate-500">Symbols queried</dt>
+                <dd className="text-slate-200">{newsFetchResult.symbols_queried}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Articles fetched</dt>
+                <dd className="text-slate-200">{newsFetchResult.articles_fetched}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">New (inserted)</dt>
+                <dd className="text-emerald-400">{newsFetchResult.articles_inserted}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Updated</dt>
+                <dd className="text-sky-400">{newsFetchResult.articles_updated}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Skipped</dt>
+                <dd className="text-slate-400">{newsFetchResult.articles_skipped}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Errors</dt>
+                <dd className={newsFetchResult.errors.length > 0 ? "text-amber-400" : "text-slate-400"}>
+                  {newsFetchResult.errors.length}
+                </dd>
+              </div>
+            </dl>
+            {newsFetchResult.errors.length > 0 ? (
+              <div className="mt-3 max-h-32 overflow-y-auto rounded bg-slate-900/80 p-2 text-xs text-amber-300">
+                {newsFetchResult.errors.slice(0, 10).map((e, i) => (
+                  <div key={i} className="break-all">{e}</div>
+                ))}
+                {newsFetchResult.errors.length > 10 ? (
+                  <div className="mt-1 text-slate-500">… and {newsFetchResult.errors.length - 10} more</div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+
+      {/* ── News Publisher Audit ───────────────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">News Publisher Audit</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Publishers discovered by the scout job (3×/day). Add unclassified sites to{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">news_classifier.py</code>.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadAudit()}
+            disabled={!adminKey || auditLoading}
+            className="rounded bg-slate-700 px-3 py-2 text-sm font-medium text-slate-100 hover:bg-slate-600 disabled:opacity-50"
+          >
+            {auditLoading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
+
+        {auditError ? (
+          <p className="mb-3 text-sm text-red-400">{auditError}</p>
+        ) : null}
+
+        {auditData ? (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b border-slate-700">
+                  <th className="py-2 pr-4 text-left font-medium text-slate-400">Site</th>
+                  <th className="py-2 pr-4 text-left font-medium text-slate-400">First Seen</th>
+                  <th className="py-2 pr-4 text-left font-medium text-slate-400">Last Seen</th>
+                  <th className="py-2 pr-4 text-right font-medium text-slate-400">Articles</th>
+                  <th className="py-2 pr-4 text-left font-medium text-slate-400">Classified</th>
+                  <th className="py-2 text-left font-medium text-slate-400">Example Headline</th>
+                </tr>
+              </thead>
+              <tbody>
+                {auditData.entries.map((row) => (
+                  <tr
+                    key={row.id}
+                    className="border-b border-slate-800 last:border-b-0"
+                  >
+                    <td className="py-2 pr-4 font-mono text-slate-200">{row.site}</td>
+                    <td className="py-2 pr-4 text-slate-400">
+                      {row.first_seen ? new Date(row.first_seen).toLocaleString() : "—"}
+                    </td>
+                    <td className="py-2 pr-4 text-slate-400">
+                      {row.last_seen ? new Date(row.last_seen).toLocaleString() : "—"}
+                    </td>
+                    <td className="py-2 pr-4 text-right font-mono text-slate-300">
+                      {row.article_count.toLocaleString()}
+                    </td>
+                    <td className="py-2 pr-4">
+                      {row.is_classified ? (
+                        <span className="inline-flex rounded-full bg-emerald-900/50 px-2 py-0.5 text-xs font-medium text-emerald-300">
+                          Yes
+                        </span>
+                      ) : (
+                        <span className="inline-flex rounded-full bg-amber-900/50 px-2 py-0.5 text-xs font-medium text-amber-300">
+                          No
+                        </span>
+                      )}
+                    </td>
+                    <td className="max-w-[320px] truncate py-2 text-slate-400" title={row.example_headline ?? undefined}>
+                      {row.example_headline ?? "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="mt-2 text-xs text-slate-500">
+              {auditData.total} publisher(s) total
+            </p>
+          </div>
+        ) : adminKey ? (
+          <p className="text-sm text-slate-400">Loading audit…</p>
+        ) : (
+          <p className="text-sm text-slate-500">Set your admin key to view news publisher audit.</p>
         )}
       </section>
 

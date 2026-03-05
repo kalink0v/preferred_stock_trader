@@ -415,18 +415,21 @@ Dashboard with benchmark charts, breadth indicators, top movers, upcoming events
 
 ---
 
-## Milestone 24: News Page (8 steps)
+## Milestone 24: News Page ✅ (9/9 steps)
 
-Aggregated financial news.
+Tabbed news page with 5 publisher-based sections, driven by the FMP stock news feed filtered on the `site` field. Live data confirms SeekingAlpha, YouTube, BusinessWire/PRNewswire/GlobeNewswire, Zacks/Barrons/Fool/Benzinga all arrive through the existing `/stable/news/stock` endpoint. News is stored in DB and served from there; homepage Latest News section gains speed with no UI changes.
 
-- [ ] **24.1** ~~Sign up for Finnhub free tier~~ Use FMP news endpoints (already available)
-- [ ] **24.2** Create news fetch methods in `fmp_service.py` (no separate finnhub_service.py needed)
-- [ ] **24.3** Filter news for preferred stock relevance
-- [ ] **24.4** Store in `news_articles` table
-- [ ] **24.5** Create News page (headline, source, date, link)
-- [ ] **24.6** Add symbol tagging
-- [ ] **24.7** Add filter by sector or symbol
-- [ ] **24.8** Add "Latest News" ticker to homepage
+- [x] **24.1** Create `backend/services/news_classifier.py`: `PUBLISHER_SECTION_MAP` dict + `classify_publisher()` function mapping `site` strings to section slugs (`seekingalpha`, `press_releases`, `analysis`, `youtube`, `other`)
+- [x] **24.2** Update `NewsArticle` DB model: add `publisher_section` (`VARCHAR(50)`) and `summary` (`TEXT`) columns + indexes; add `NewsPublisherDiscovery` model (`news_publisher_discoveries` table); Alembic migration
+- [x] **24.3** Create `backend/jobs/fetch_news.py`: fetch stock news for all DB `common_stock_symbol` values, classify `publisher_section`, upsert into `news_articles` (dedup by `source_url`)
+- [x] **24.4** Create `backend/jobs/scout_news_publishers.py`: tallies publisher frequency from latest FMP batch, upserts into `news_publisher_discoveries`, logs WARNING for any `site` not yet in classifier map
+- [x] **24.5** Update `backend/jobs/scheduler.py`: add `fetch_news` every 5 min 7 days/week + `scout_news_publishers` at 09:00/13:00/17:00 ET weekdays (both FMP-key-guarded)
+- [x] **24.6** Create `backend/routers/news.py`: `GET /api/news` with `page`, `limit`, `section`, `symbol` params reading from `news_articles` DB table; replace live-FMP endpoint in `dashboard.py`
+- [x] **24.7** Wire `news` router in `backend/main.py`; remove old `GET /api/news` from `dashboard.py`
+- [x] **24.8** Build `frontend/src/app/news/page.tsx`: tab bar (All News | SeekingAlpha | Press Releases | Market Analysis | YouTube), paginated article cards (headline link, publisher badge, relative date, 200-char summary, symbol tags)
+- [x] **24.9** Homepage Latest News: no UI changes required — `GET /api/news?limit=10` now reads from DB instead of live FMP fetch (automatic speed improvement)
+
+**Post-24 enhancements:** News page restructured into homepage-style section cards (SeekingAlpha, Press Releases, Market Analysis, YouTube in a 2×2 grid; All News full-width at bottom). Article cards show title, source, time, and associated tickers only (summary text removed). Backend: FMP returns singular `symbol` per article — `fmp_service` now reads it so `tagged_symbols` is populated; symbol filter uses `.contains()` for `varchar[]`. API response enriched with `related_securities` (preferred/ETD/convertible tickers from `securities` via `common_stock_symbol`); frontend shows PFD/ETD/CONV chips linking to `/security/{symbol}`. Fetch job: symbols batched (50 per FMP request) to avoid long URLs; 300 articles per run; logging reports new vs updated; WARNING when FMP returns 0; `GET /api/news` sends Cache-Control 60s; FMP service appends DNS/network hint on gaierror. Admin: **News Publisher Audit** (`GET /api/admin/news-publisher-audit`); **News Fetch** (`POST /api/admin/news/fetch`, "Run News Fetch" button + result panel).
 
 ---
 
@@ -568,9 +571,9 @@ Search EDGAR filings.
 
 ---
 
-## Milestone 34: Admin Panel (8 steps)
+## Milestone 34: Admin Panel (10 steps)
 
-Manual data entry for ratings, corrections, new securities, and operational ETF data controls.
+Manual data entry for ratings, corrections, new securities, and operational ETF/news controls.
 
 - [x] **34.1** Create `/admin` route protected by `X-Admin-Key` header (`ADMIN_API_KEY` env var)
 - [x] **34.2** Credit Ratings entry form (S&P, Moody's, Fitch + outlook + date)
@@ -580,6 +583,8 @@ Manual data entry for ratings, corrections, new securities, and operational ETF 
 - [ ] **34.6** Data quality dashboard (missing ratings, dividends, etc.)
 - [x] **34.7** ETF Holdings control panel: `GET /api/admin/etf-holdings/status` + `POST /api/admin/etf-holdings/fetch`; per-ETF status table with "Up to date" / "Missing YYYY-MM-DD" / "Running" badges; "Fetch Now" per ETF + "Fetch All Now"; auto-polls every 4 s while running. Expected-date logic: fund providers publish the *previous* weekday's data — "up to date" = `latest_date == expected_date`, not today.
 - [x] **34.8** Startup auto-fetch (`backend/main.py`): on every backend start, checks if all scraper ETFs have data for the expected date; triggers `run_scheduled_etf_holdings_fetch()` automatically if any are missing (5 s delay, skips weekends)
+- [x] **34.9** News Publisher Audit section in Admin: `GET /api/admin/news-publisher-audit` returns all `news_publisher_discoveries` rows; table shows site, first_seen, last_seen, article_count, is_classified, example_headline for analysis and classifier updates
+- [x] **34.10** News Fetch section in Admin: `POST /api/admin/news/fetch` runs `fetch_and_store_news()` once (blocks until complete; 409 if already running). "Run News Fetch" button and result panel (symbols_queried, articles_fetched, new, updated, skipped, errors).
 
 ---
 
@@ -682,7 +687,7 @@ Go live on the internet.
 | M21D: SSGA Scraper (PSK) | 0/4 | Not Started |
 | M22: ETF Page | 4/6 | In Progress |
 | M23: Homepage | 11/11 | Complete |
-| M24: News | 0/8 | Not Started |
+| M24: News | 0/9 | Not Started |
 | M25: Calendar | 0/7 | Not Started |
 | M26: Maps | 0/9 | Not Started |
 | M27: Groups | 0/8 | Not Started |
@@ -692,7 +697,7 @@ Go live on the internet.
 | M31: Auth | 0/8 | Not Started |
 | M32: Portfolio | 0/10 | Not Started |
 | M33: SEC Filings | 0/5 | Not Started |
-| M34: Admin | 3/6 | In Progress |
+| M34: Admin | 7/10 | In Progress |
 | M35: Redis | 0/6 | Not Started |
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |

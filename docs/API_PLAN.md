@@ -656,19 +656,19 @@ All upcoming ex-dividend events within a date range. Powers the homepage "Neares
 
 ### `GET /api/news`
 
-Paginated list of financial news articles.
+Paginated list of financial news articles served from the `news_articles` DB table. Articles are fetched from FMP every 5 minutes and classified by publisher section. Each article includes `related_securities`: preferred/ETD/convertible tickers whose parent company (`common_stock_symbol`) matches one of the article's `tagged_symbols` (common stock symbols from FMP).
 
 - **Auth**: Public
-- **Cache**: Redis, 900s TTL
+- **Cache**: Redis, 300s TTL
 
 **Query Parameters**:
 
 | Parameter | Type | Description |
 |-----------|------|-------------|
 | `page` | integer | Page number. Default `1`. |
-| `limit` | integer | Articles per page. Default `20`. |
-| `symbol` | string | Filter to articles tagged with this symbol. |
-| `category` | string | Filter by category (`"dividend"`, `"earnings"`, `"credit rating"`, `"general"`). |
+| `limit` | integer | Articles per page. Default `20`. Max `100`. |
+| `section` | string | Publisher section slug: `seekingalpha`, `press_releases`, `analysis`, `youtube`, `other`. Omit for all. |
+| `symbol` | string | Filter to articles whose `tagged_symbols` array contains this symbol (common or preferred; filter is on stored common-stock tags). |
 
 **Response** `200 OK`:
 ```json
@@ -676,20 +676,38 @@ Paginated list of financial news articles.
   "total": 245,
   "page": 1,
   "limit": 20,
+  "pages": 13,
   "data": [
     {
       "id": 1,
       "headline": "Arbor Realty Trust Declares Preferred Stock Dividends",
-      "summary": "Arbor Realty Trust announced quarterly dividends on its preferred stock series...",
-      "source_name": "Globe Newswire",
+      "summary": "Arbor Realty Trust announced quarterly dividends...",
+      "source_name": "globenewswire.com",
       "source_url": "https://...",
       "published_at": "2026-02-15T12:00:00Z",
-      "tagged_symbols": ["ABRpD", "ABRpE", "ABRpF"],
-      "category": "dividend"
+      "tagged_symbols": ["ABR"],
+      "publisher_section": "press_releases",
+      "related_securities": [
+        { "symbol": "ABRpD", "company_name": "Arbor Realty Trust Inc", "security_type": "Traditional Preferred Stock", "fi_type": "PFD" },
+        { "symbol": "ABRpE", "company_name": "Arbor Realty Trust Inc", "security_type": "Traditional Preferred Stock", "fi_type": "PFD" }
+      ]
     }
   ]
 }
 ```
+
+- `tagged_symbols`: common stock symbols from FMP (one per article from FMP's `symbol` field).
+- `related_securities`: joined from `securities` where `common_stock_symbol` is in `tagged_symbols`; used by the UI to show PFD/ETD/CONV chips.
+
+**Publisher section slugs**:
+
+| Slug | Publishers |
+|------|-----------|
+| `seekingalpha` | `seekingalpha.com` |
+| `press_releases` | `businesswire.com`, `prnewswire.com`, `globenewswire.com` |
+| `analysis` | `zacks.com`, `fool.com`, `barrons.com`, `benzinga.com`, `feeds.benzinga.com`, `marketwatch.com`, `reuters.com`, `finance.yahoo.com` |
+| `youtube` | `youtube.com` |
+| `other` | Everything else (shown in All News only) |
 
 ---
 
@@ -1208,7 +1226,76 @@ Search SEC EDGAR filings by company symbol or CIK.
 
 **Router**: `backend/routers/admin.py` | **Milestone**: 34
 
-All admin endpoints require `is_admin = true`. Regular auth tokens return `403 Forbidden`.
+Admin endpoints are protected by the `X-Admin-Key` header (value from `ADMIN_API_KEY` env). Requests without a valid key receive `403 Forbidden`.
+
+---
+
+### `GET /api/admin/etf-holdings/status`
+
+Returns holdings status for every scraper-sourced ETF (PFF, PGX, PGF, VRP, etc.): expected date, latest date, row count, and whether a fetch is currently running.
+
+- **Auth**: Admin (`X-Admin-Key`)
+
+**Response** `200 OK`: `{ "today", "expected_date", "etfs": [ { "etf_symbol", "source", "is_current", "expected_date", "latest_date", "row_count", "is_running" }, ... ] }`
+
+---
+
+### `POST /api/admin/etf-holdings/fetch`
+
+Trigger a background ETF holdings fetch for the requested symbols (or all scraper ETFs if body omitted).
+
+- **Auth**: Admin (`X-Admin-Key`)
+- **Request Body**: `{ "etf_symbols": ["PFF", "PGX"] }` (optional)
+
+**Response** `200 OK`: `{ "triggered", "already_running", "message" }`
+
+---
+
+### `GET /api/admin/news-publisher-audit`
+
+Returns all rows from `news_publisher_discoveries` for admin analysis. Populated by the `scout_news_publishers` job (3×/day). Use to identify classified vs unclassified publishers and add new sites to `news_classifier.py` `PUBLISHER_SECTION_MAP`.
+
+- **Auth**: Admin (`X-Admin-Key`)
+
+**Response** `200 OK`:
+```json
+{
+  "entries": [
+    {
+      "id": 1,
+      "site": "businesswire.com",
+      "first_seen": "2026-02-01T09:00:00Z",
+      "last_seen": "2026-03-04T17:00:00Z",
+      "article_count": 1240,
+      "example_headline": "JPMorgan Chase Announces...",
+      "is_classified": true
+    }
+  ],
+  "total": 42
+}
+```
+
+---
+
+### `POST /api/admin/news/fetch`
+
+Run the news fetch job once: fetch FMP stock news for all DB common-stock symbols and upsert into `news_articles`. Same logic as the scheduled job (every 5 min). Blocks until complete. Returns 409 if a run is already in progress.
+
+- **Auth**: Admin (`X-Admin-Key`)
+- **Request Body**: None
+
+**Response** `200 OK`:
+```json
+{
+  "symbols_queried": 293,
+  "articles_fetched": 300,
+  "articles_inserted": 221,
+  "articles_updated": 79,
+  "articles_skipped": 0,
+  "errors": [],
+  "message": "Fetched 300 articles | new=221 | updated=79"
+}
+```
 
 ---
 
@@ -1545,7 +1632,8 @@ Documented here for completeness so agents know which code file handles each dat
 | Fetch Benchmarks | `backend/jobs/fetch_benchmarks.py` | Daily at 7:00 AM ET | Calls FRED API, updates `benchmark_rates` table, triggers yield recalc for all floaters |
 | Fetch Dividends | `backend/jobs/fetch_dividends.py` | Daily at 7:30 AM ET | Calls FMP API, updates `dividends` table, recalculates accumulated dividends |
 | Fetch ETF Holdings | `backend/jobs/fetch_etf_holdings.py` | Daily at 6:00 AM ET | Calls FMP ETF Holdings API for all 14 ETFs, inserts new snapshot rows into `etf_holdings` |
-| Fetch News | `backend/jobs/fetch_news.py` | Every 6 hours | Calls FMP News API, filters relevant articles, stores in `news_articles` |
+| Fetch News | `backend/jobs/fetch_news.py` | Every 5 min, 7 days/week | Fetches FMP stock news for all DB `common_stock_symbol` values, classifies `publisher_section` via `news_classifier.py`, upserts into `news_articles` (dedup by `source_url`) |
+| Scout News Publishers | `backend/jobs/scout_news_publishers.py` | 09:00, 13:00, 17:00 ET weekdays | Audits FMP publisher landscape, upserts frequency data into `news_publisher_discoveries`, logs WARNING for any unclassified `site` values |
 | Recalculate Yields | `backend/jobs/recalculate_yields.py` | Triggered (not scheduled) | Reads updated prices/rates, computes all yield fields, writes to `calculated_metrics` |
 
 ---

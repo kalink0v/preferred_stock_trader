@@ -1,7 +1,7 @@
 """
 News article model.
 
-Step 8.10: financial news fetched from FMP.
+Step 24.2: updated for publisher-section classification.
 """
 
 from datetime import datetime
@@ -19,12 +19,14 @@ class NewsArticle(Base):
     __tablename__ = "news_articles"
     __table_args__ = (
         Index("ix_news_articles_published_at", "published_at"),
+        Index("ix_news_articles_publisher_section", "publisher_section"),
+        Index("ix_news_articles_source_name", "source_name"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     headline: Mapped[str] = mapped_column(Text, nullable=False)
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
-    source_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    source_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     source_url: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
     published_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -34,7 +36,7 @@ class NewsArticle(Base):
         ARRAY(String),
         nullable=True,
     )
-    category: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    publisher_section: Mapped[str | None] = mapped_column(String(50), nullable=True)
     fetched_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

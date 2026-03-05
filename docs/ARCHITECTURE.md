@@ -190,7 +190,7 @@ Preferred_Stock_Trader_WEBAPP/
 │   │   ├── calendar.py           # GET /api/calendar/dividends, /api/calendar/earnings, /api/economic-calendar
 │   │   ├── portfolio.py          # CRUD /api/portfolios
 │   │   ├── auth.py               # POST /api/auth/login, /api/auth/register
-│   │   ├── admin.py              # Admin-only routes
+│   │   ├── admin.py              # Admin-only routes (X-Admin-Key): securities, credit-ratings, ETF holdings status/fetch, news/fetch, news-publisher-audit
 │   │   ├── comments.py           # GET/POST /api/securities/{symbol}/comments, votes
 │   │   ├── stocks.py             # GET /api/stocks/{symbol} (common stock data via FMP)
 │   │   ├── maps.py               # GET /api/maps/common-stocks
@@ -210,6 +210,7 @@ Preferred_Stock_Trader_WEBAPP/
 │   │
 │   ├── services/                 # External data integrations
 │   │   ├── fmp_service.py        # FMP: prices, dividends, earnings, fundamentals, news, SEC filings
+│   │   ├── news_classifier.py    # PUBLISHER_SECTION_MAP + classify_publisher(): site → section slug
 │   │   ├── ishares_service.py    # iShares/BlackRock scraper: PFF holdings (JSON endpoint, no key)
 │   │   ├── invesco_service.py    # Invesco scraper: PGX, PGF, VRP (Playwright CSV download)
 │   │   ├── first_trust_service.py# First Trust scraper: FPE holdings [TODO]
@@ -223,7 +224,8 @@ Preferred_Stock_Trader_WEBAPP/
 │   │   ├── fetch_benchmarks.py   # Daily at 7 AM ET
 │   │   ├── fetch_dividends.py    # Daily at 7:30 AM ET
 │   │   ├── fetch_etf_holdings.py # Daily at 6 AM ET (PFF via iShares scraper; others via Invesco/FT/SSGA scrapers)
-│   │   ├── fetch_news.py         # Every 6 hours
+│   │   ├── fetch_news.py         # Every 5 min, 7 days/week
+│   │   ├── scout_news_publishers.py # 09:00/13:00/17:00 ET weekdays
 │   │   └── recalculate_yields.py # Triggered after price/rate updates
 │   │
 │   ├── scripts/                  # One-time utility scripts
@@ -300,7 +302,7 @@ graph TB
   FastAPI --> CalcEngine
   CalcEngine -->|"Read prices, dividends<br/>Write calculated_metrics"| Postgres
 
-  Scheduler -->|"Every 5 min: prices<br/>Daily: dividends<br/>Every 6 hours: news"| FMP
+  Scheduler -->|"Every 5 min: prices<br/>Every 5 min (7d): news<br/>3x/day weekdays: scout publishers<br/>Daily: dividends"| FMP
   Scheduler -->|"Daily 6AM ET: ETF holdings"| Scrapers
   Scheduler -->|"Daily"| FRED
   Scheduler -->|"Weekly"| EDGAR

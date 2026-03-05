@@ -720,16 +720,24 @@ class FMPService:
             if not title:
                 continue
 
+            # FMP /stable/news/stock returns a singular "symbol" field per article.
+            # Some endpoints may return a "symbols" list — handle both.
             raw_symbols = row.get("symbols")
             parsed_symbols: list[str]
             if isinstance(raw_symbols, list):
                 parsed_symbols = [
                     str(item).strip().upper() for item in raw_symbols if str(item).strip()
                 ]
-            elif isinstance(raw_symbols, str):
+            elif isinstance(raw_symbols, str) and raw_symbols.strip():
                 parsed_symbols = [s.strip().upper() for s in raw_symbols.split(",") if s.strip()]
             else:
                 parsed_symbols = []
+
+            # Fall back to the singular "symbol" field if no list was provided
+            if not parsed_symbols:
+                raw_single = row.get("symbol")
+                if isinstance(raw_single, str) and raw_single.strip():
+                    parsed_symbols = [raw_single.strip().upper()]
 
             articles.append(
                 FMPNewsArticle(
@@ -912,7 +920,11 @@ class FMPService:
                 f"FMP request failed with HTTP {exc.code} for {path}{detail}"
             ) from exc
         except URLError as exc:
-            raise FMPServiceError(f"Unable to reach FMP for {path}: {exc.reason!r}") from exc
+            reason = exc.reason
+            msg = f"Unable to reach FMP for {path}: {reason!r}"
+            if reason and ("getaddrinfo failed" in str(reason) or "gaierror" in type(reason).__name__.lower()):
+                msg += " — DNS/network issue: check internet, firewall, proxy, or VPN."
+            raise FMPServiceError(msg) from exc
         except json.JSONDecodeError as exc:
             raise FMPServiceError(f"Invalid JSON returned by FMP for {path}.") from exc
 

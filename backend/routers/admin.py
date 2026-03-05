@@ -23,8 +23,10 @@ from jobs.fetch_etf_holdings import (
     FIRST_TRUST_ETF_SYMBOLS,
     fetch_and_store_etf_holdings_snapshot,
 )
+from jobs.fetch_news import fetch_and_store_news
 from models.credit_rating import CreditRating
 from models.etf_holding import EtfHolding
+from models.news_publisher_discovery import NewsPublisherDiscovery
 from models.security import Security
 
 logger = logging.getLogger(__name__)
@@ -34,6 +36,7 @@ SCRAPER_ETF_SYMBOLS: list[str] = sorted(ISHARES_ETF_SYMBOLS | INVESCO_ETF_SYMBOL
 
 # Track in-progress manual fetches to prevent duplicate concurrent runs
 _running_fetches: set[str] = set()
+_news_fetch_running: bool = False
 
 
 def _expected_data_date(today: date) -> date:
@@ -408,6 +411,111 @@ async def trigger_etf_holdings_fetch(
         already_running=already_running,
         message=" | ".join(parts) or "Nothing to do.",
     )
+
+
+# ---------------------------------------------------------------------------
+# News Fetch — manual trigger for fetch_news job
+# ---------------------------------------------------------------------------
+
+class NewsFetchResponse(BaseModel):
+    symbols_queried: int
+    articles_fetched: int
+    articles_inserted: int
+    articles_updated: int
+    articles_skipped: int
+    errors: list[str]
+    message: str
+
+
+@router.post("/news/fetch", response_model=NewsFetchResponse)
+async def trigger_news_fetch(
+    _: None = Depends(require_admin),
+) -> NewsFetchResponse:
+    """
+    Run the news fetch job once: fetch FMP stock news for all DB common-stock
+    symbols, upsert into news_articles. Blocks until complete. Only one run
+    at a time; returns 409 if already running.
+    """
+    global _news_fetch_running
+    if _news_fetch_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="News fetch is already running. Wait for it to finish.",
+        )
+    _news_fetch_running = True
+    try:
+        result = await fetch_and_store_news()
+        message_parts = [
+            f"Fetched {result.articles_fetched} articles",
+            f"new={result.articles_inserted}",
+            f"updated={result.articles_updated}",
+        ]
+        if result.errors:
+            message_parts.append(f"{len(result.errors)} errors")
+        return NewsFetchResponse(
+            symbols_queried=result.symbols_queried,
+            articles_fetched=result.articles_fetched,
+            articles_inserted=result.articles_inserted,
+            articles_updated=result.articles_updated,
+            articles_skipped=result.articles_skipped,
+            errors=result.errors,
+            message=" | ".join(message_parts),
+        )
+    finally:
+        _news_fetch_running = False
+
+
+# ---------------------------------------------------------------------------
+# News Publisher Audit — scout job audit data from news_publisher_discoveries
+# ---------------------------------------------------------------------------
+
+class NewsPublisherAuditEntry(BaseModel):
+    id: int
+    site: str
+    first_seen: str
+    last_seen: str
+    article_count: int
+    example_headline: str | None
+    is_classified: bool
+
+
+class NewsPublisherAuditResponse(BaseModel):
+    entries: list[NewsPublisherAuditEntry]
+    total: int
+
+
+@router.get("/news-publisher-audit", response_model=NewsPublisherAuditResponse)
+async def get_news_publisher_audit(
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> NewsPublisherAuditResponse:
+    """
+    Return all rows from news_publisher_discoveries for admin analysis.
+
+    Populated by the scout_news_publishers job (3x/day). Use this to see
+    which publishers are classified vs unclassified and to add new sites
+    to PUBLISHER_SECTION_MAP in news_classifier.py.
+    """
+    stmt = (
+        select(NewsPublisherDiscovery)
+        .order_by(NewsPublisherDiscovery.last_seen.desc())
+    )
+    result = await db.execute(stmt)
+    rows = result.scalars().all()
+
+    entries = [
+        NewsPublisherAuditEntry(
+            id=r.id,
+            site=r.site,
+            first_seen=r.first_seen.isoformat() if r.first_seen else "",
+            last_seen=r.last_seen.isoformat() if r.last_seen else "",
+            article_count=r.article_count,
+            example_headline=r.example_headline,
+            is_classified=r.is_classified,
+        )
+        for r in rows
+    ]
+    return NewsPublisherAuditResponse(entries=entries, total=len(entries))
 
 
 async def _background_fetch(symbol: str) -> None:

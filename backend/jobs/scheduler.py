@@ -2,6 +2,8 @@
 Background scheduler for recurring jobs.
 
 Step 17.8: schedule price fetch every 5 minutes during market hours.
+Step 24.5: add news fetch every 5 min (7 days/week) and publisher scout
+           at 09:00/13:00/17:00 ET weekdays.
 """
 
 from __future__ import annotations
@@ -17,7 +19,9 @@ from apscheduler.triggers.cron import CronTrigger
 
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
 from jobs.fetch_etf_holdings import fetch_and_store_all_tracked_etf_holdings
+from jobs.fetch_news import fetch_and_store_news
 from jobs.fetch_prices import fetch_and_store_prices_for_universe
+from jobs.scout_news_publishers import scout_news_publishers
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +130,54 @@ async def run_scheduled_etf_holdings_fetch() -> None:
     logger.debug("Scheduled ETF holdings fetch full result: %s", asdict(result))
 
 
+async def run_scheduled_news_fetch() -> None:
+    """Fetch latest FMP stock news for all DB symbols and upsert to news_articles."""
+    if not _has_fmp_api_key():
+        logger.warning("Skipping scheduled news fetch: FMP_API_KEY is not configured.")
+        return
+
+    result = await fetch_and_store_news()
+    logger.info(
+        "Scheduled news fetch completed: symbols=%s fetched=%s new=%s updated=%s skipped=%s errors=%s",
+        result.symbols_queried,
+        result.articles_fetched,
+        result.articles_inserted,
+        result.articles_updated,
+        result.articles_skipped,
+        len(result.errors),
+    )
+    if result.errors:
+        logger.warning(
+            "Scheduled news fetch had %s errors (sample=%s)",
+            len(result.errors),
+            result.errors[:3],
+        )
+
+
+async def run_scheduled_news_scout() -> None:
+    """Audit FMP publisher landscape and log/store any unclassified sites."""
+    if not _has_fmp_api_key():
+        logger.warning("Skipping scheduled news scout: FMP_API_KEY is not configured.")
+        return
+
+    result = await scout_news_publishers()
+    logger.info(
+        "Scheduled news scout completed: fetched=%s sites=%s classified=%s unclassified=%s upserted=%s errors=%s",
+        result.articles_fetched,
+        result.sites_seen,
+        result.sites_classified,
+        result.sites_unclassified,
+        result.upserted,
+        len(result.errors),
+    )
+    if result.errors:
+        logger.warning(
+            "Scheduled news scout had %s errors (sample=%s)",
+            len(result.errors),
+            result.errors[:3],
+        )
+
+
 def start_scheduler() -> None:
     global _scheduler
     if _scheduler is not None and _scheduler.running:
@@ -134,17 +186,17 @@ def start_scheduler() -> None:
     _scheduler = AsyncIOScheduler(timezone=EASTERN_TZ)
     has_fmp_key = _has_fmp_api_key()
 
-    # ETF holdings: always scheduled — PFF uses the iShares scraper (no FMP key needed).
-    # The other 13 ETFs are silently skipped inside the job when FMP key is absent.
-    _scheduler.add_job(
-        run_scheduled_etf_holdings_fetch,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=6, minute=0, timezone=EASTERN_TZ),
-        id="fetch_etf_holdings_daily",
-        replace_existing=True,
-        coalesce=True,
-        max_instances=1,
-        misfire_grace_time=600,
-    )
+    # ETF holdings daily: DISABLED to avoid scraping on every backend restart (ban risk).
+    # Re-enable when ready: uncomment the add_job block and the log line below.
+    # _scheduler.add_job(
+    #     run_scheduled_etf_holdings_fetch,
+    #     trigger=CronTrigger(day_of_week="mon-fri", hour=6, minute=0, timezone=EASTERN_TZ),
+    #     id="fetch_etf_holdings_daily",
+    #     replace_existing=True,
+    #     coalesce=True,
+    #     max_instances=1,
+    #     misfire_grace_time=600,
+    # )
 
     if has_fmp_key:
         _scheduler.add_job(
@@ -165,26 +217,40 @@ def start_scheduler() -> None:
             max_instances=1,
             misfire_grace_time=600,
         )
+        # News fetch: every 5 minutes, 7 days/week — news is published on weekends too
+        _scheduler.add_job(
+            run_scheduled_news_fetch,
+            trigger=CronTrigger(minute="*/5", timezone=EASTERN_TZ),
+            id="fetch_news_5min",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=120,
+        )
+        # Publisher scout: 3× per day at market open, midday, near-close (weekdays only)
+        _scheduler.add_job(
+            run_scheduled_news_scout,
+            trigger=CronTrigger(day_of_week="mon-fri", hour="9,13,17", minute=0, timezone=EASTERN_TZ),
+            id="scout_news_publishers_3x",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=300,
+        )
     else:
         logger.warning(
             "APScheduler startup: FMP_API_KEY is not configured; "
-            "price and dividend jobs are not scheduled. "
-            "ETF holdings job will run for PFF (iShares scraper) only."
+            "price, dividend, news fetch, and news scout jobs are not scheduled."
         )
 
     _scheduler.start()
     fmp_jobs = (
         "fetch_prices_market_hours every 5 min (market-hours guarded), "
         "fetch_dividends_daily at 7:30 AM ET weekdays, "
+        "fetch_news_5min every 5 min (7 days/week), "
+        "scout_news_publishers_3x at 09:00/13:00/17:00 ET weekdays. "
     ) if has_fmp_key else "(FMP jobs disabled — no FMP_API_KEY) "
-    fmp_etf_note = " + remaining ETFs via FMP" if has_fmp_key else ""
-    logger.info(
-        "APScheduler started: %s"
-        "fetch_etf_holdings_daily at 6:00 AM ET weekdays "
-        "(PFF via iShares, PGX/PGF/VRP via Invesco%s).",
-        fmp_jobs,
-        fmp_etf_note,
-    )
+    logger.info("APScheduler started: %s(fetch_etf_holdings_daily disabled.)", fmp_jobs)
 
 
 def stop_scheduler() -> None:

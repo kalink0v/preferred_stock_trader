@@ -75,11 +75,23 @@ type EconomicEvent = {
 };
 
 type NewsItem = {
+  id: number;
   headline: string;
-  source: string | null;
-  url: string | null;
+  summary: string | null;
+  source_name: string | null;
+  source_url: string;
   published_at: string | null;
-  symbols: string[];
+  tagged_symbols: string[];
+  publisher_section: string | null;
+  related_securities: { symbol: string; company_name: string; security_type: string | null; fi_type: string | null }[];
+};
+
+type NewsPageResponse = {
+  total: number;
+  page: number;
+  limit: number;
+  pages: number;
+  data: NewsItem[];
 };
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
@@ -400,8 +412,8 @@ export default function HomePage() {
       .catch(() => {})
       .finally(() => setLoading((p) => ({ ...p, econ: false })));
 
-    apiGet<NewsItem[]>("/api/news?limit=10")
-      .then(setNews)
+    apiGet<NewsPageResponse>("/api/news?limit=10")
+      .then((res) => setNews(res.data))
       .catch(() => {})
       .finally(() => setLoading((p) => ({ ...p, news: false })));
   }, []);
@@ -876,7 +888,7 @@ export default function HomePage() {
                 <div key={i} className="px-4 py-2.5 hover:bg-slate-700/30 flex items-start gap-3">
                   <div className="flex-1 min-w-0">
                     <a
-                      href={article.url ?? "#"}
+                      href={article.source_url ?? "#"}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-sm text-slate-100 hover:text-sky-300 line-clamp-1 font-medium"
@@ -885,10 +897,10 @@ export default function HomePage() {
                       {article.headline}
                     </a>
                     <div className="flex items-center gap-2 mt-0.5">
-                      <span className="text-xs text-slate-500">{article.source ?? ""}</span>
+                      <span className="text-xs text-slate-500">{article.source_name ?? ""}</span>
                       <span className="text-xs text-slate-600">·</span>
                       <span className="text-xs text-slate-500">{timeAgo(article.published_at)}</span>
-                      {article.symbols.slice(0, 4).map((sym) => (
+                      {article.tagged_symbols.slice(0, 4).map((sym) => (
                         <Link
                           key={sym}
                           href={`/security/${sym}`}

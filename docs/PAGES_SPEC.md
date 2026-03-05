@@ -1073,63 +1073,93 @@ Changed securities follow, sorted by absolute shares delta descending.
 ## 6. News
 
 **Route**: `/news`
-**Purpose**: Aggregated financial news filtered for preferred stock relevance.
+**Purpose**: Aggregated financial news for preferred stock parent companies, organized into publisher-based sections. All content comes from the FMP stock news feed filtered by the `site` field. Articles are fetched every 5 minutes and stored in the `news_articles` DB table. The API returns `related_securities` (preferred/ETD/convertible tickers from `securities` via `common_stock_symbol`) so each article shows associated tickers with PFD/ETD/CONV chips.
+
+### Publisher Sections
+
+Live data (confirmed from FMP feed) maps to 5 sections:
+
+| Section | Publishers |
+|---------|------------|
+| **All News** | Everything — shown in a full-width card at the bottom of the overview |
+| **SeekingAlpha** | `seekingalpha.com` — articles + conference transcripts |
+| **Press Releases** | `businesswire.com`, `prnewswire.com`, `globenewswire.com` |
+| **Market Analysis** | `zacks.com`, `fool.com`, `barrons.com`, `benzinga.com`, `feeds.benzinga.com`, `marketwatch.com`, `reuters.com`, `finance.yahoo.com` |
+| **YouTube** | `youtube.com` — financial video content |
+
+Unclassified publishers appear in All News only. **Overview** shows section cards in a grid (SeekingAlpha + Press Releases, then Market Analysis + YouTube, then All News). Clicking "View All" or a section pill opens a full-section view with pagination.
 
 ### Layout
 
+**Overview (default):**
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │  [Header / Nav Bar]                                                         │
 ├──────────────────────────────────────────────────────────────────────────────┤
+│  News    [Filter by symbol: ___]                                            │
+│  [All News] [SeekingAlpha] [Press Releases] [Market Analysis] [YouTube]     │
+│  [← Overview]                                                                │
 │                                                                              │
-│  ┌─── Filters ───────────────────────────────────────────────────────┐     │
-│  │  [Search by symbol: ___]  Category: [All ▾]                       │     │
-│  └───────────────────────────────────────────────────────────────────┘     │
-│                                                                              │
-│  ┌─── Article ───────────────────────────────────────────────────────┐     │
-│  │  Arbor Realty Trust Declares Preferred Stock Dividends             │     │
-│  │  Globe Newswire  •  Feb 15, 2026  •  11 days ago                  │     │
-│  │  Arbor Realty Trust announced quarterly dividends on its pref...   │     │
-│  │  Tags: [ABRpD] [ABRpE] [ABRpF]                          [Read →] │     │
-│  └───────────────────────────────────────────────────────────────────┘     │
-│                                                                              │
-│  ┌─── Article ───────────────────────────────────────────────────────┐     │
-│  │  ...                                                               │     │
-│  └───────────────────────────────────────────────────────────────────┘     │
-│                                                                              │
-│  [◄ Prev]  Page 1 of 13  [Next ►]                                          │
-│                                                                              │
+│  ┌─── Publisher Sections ──────────────────────────────────────────────┐   │
+│  │  SeekingAlpha              │  Press Releases                          │   │
+│  │  (latest 10)               │  (latest 10)              [View All →]   │   │
+│  └────────────────────────────┴────────────────────────────────────────┘   │
+│  ┌─── Market Analysis ────────┐  ┌─── YouTube ─────────────────────────┐   │
+│  │  (latest 10) [View All →]  │  │  (latest 10) [View All →]            │   │
+│  └────────────────────────────┘  └──────────────────────────────────────┘   │
+│  ┌─── All News (full width) ───────────────────────────────────────────┐   │
+│  │  (latest 10)                                            [View All →] │   │
+│  └─────────────────────────────────────────────────────────────────────┘   │
 │  [Footer]                                                                    │
 └──────────────────────────────────────────────────────────────────────────────┘
+```
+
+**Full-section view (e.g. after "View All"):**
+```
+│  [← Back]  SeekingAlpha                                    N articles       │
+│  ┌─── Article ───────────────────────────────────────────────────────┐     │
+│  │  Arbor Realty Trust Declares Preferred Stock Dividends             │     │
+│  │  globenewswire.com  •  11 days ago                         [Read →] │     │
+│  │  [PFD ABRpD] [PFD ABRpE] [PFD ABRpF]                              │     │
+│  └───────────────────────────────────────────────────────────────────┘     │
+│  [◄ Prev]  Page 1 of 13  [Next ►]                                          │
 ```
 
 ### Data Sources
 
 | Action | API Endpoint |
 |--------|-------------|
-| Load news | `GET /api/news?page=1&limit=20` |
-| Filter by symbol | `GET /api/news?symbol=ABRpD` |
-| Filter by category | `GET /api/news?category=dividend` |
+| Load section (overview or full) | `GET /api/news?page=1&limit=20` (or `limit=10` for cards) |
+| Load by section | `GET /api/news?section=seekingalpha&page=1&limit=20` |
+| Filter by symbol | `GET /api/news?symbol=ABR` (filters on `tagged_symbols`; common stock from FMP) |
+| Combined | `GET /api/news?section=press_releases&symbol=JPM&page=1` |
+
+### Query Parameters
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `page` | integer | `1` | Page number |
+| `limit` | integer | `20` | Articles per page (max 100) |
+| `section` | string | — | Section slug: `seekingalpha`, `press_releases`, `analysis`, `youtube`, `other`. Omit for All News. |
+| `symbol` | string | — | Filter to articles whose `tagged_symbols` (common stock) contain this symbol |
 
 ### Filters
 
-- **Symbol search**: Text input. Filters to articles tagged with a specific symbol. Debounced
-  300ms.
-- **Category dropdown**: Options: All, Dividend, Earnings, Credit Rating, General.
+- **Symbol filter**: Text input, debounced ~350ms, auto-uppercased. Filters to articles tagged with that common stock symbol (or use a preferred symbol; backend resolves via DB).
+- **Section pills**: Click to open full-section view; "← Overview" returns to the section grid.
 
 ### Article Cards
 
-Each article renders as a card with:
-- **Headline**: Bold text, clickable (opens source URL in new tab)
-- **Source + Date**: `"Globe Newswire • Feb 15, 2026 • 11 days ago"` in muted text
-- **Summary**: First 200 characters of the article summary, truncated with `...`
-- **Symbol tags**: Clickable badges for each tagged symbol. Click → `/security/{symbol}`
-- **"Read" link**: Opens the full article at the source URL in a new tab
+Each article row shows (no summary text):
+- **Headline**: Clickable (opens source URL in new tab)
+- **Publisher badge** (in full-section view when section is "All News"): e.g. `[SeekingAlpha]`, `[Press Release]`
+- **Source + relative time**: e.g. `globenewswire.com · 11 days ago`
+- **Ticker chips**: From `related_securities` — PFD (violet), ETD (amber), CONV (green), with symbol; click → `/security/{symbol}`. Expandable "+N more" when many tickers.
+- **"Read →"** link: Opens source URL in new tab
 
 ### Pagination
 
-Standard pagination below the article list: Previous, Next, page indicator.
-20 articles per page.
+Full-section view: Previous, Next, "X–Y of Z articles", page indicator. 20 articles per page.
 
 ---
 
@@ -1784,6 +1814,8 @@ The company name and CIK are displayed above the table as context.
 | **Security Field Corrections** | ✅ Live | Edit 20 fields + 3 booleans for any security; `PUT /api/admin/securities/{symbol}` |
 | **Credit Ratings** | ✅ Live | Enter/update S&P, Moody's, Fitch ratings + outlook + date; `PUT /api/admin/credit-ratings/{symbol}` |
 | **ETF Holdings Data** | ✅ Live | Status table for all scraper ETFs; manual fetch trigger |
+| **News Fetch** | ✅ Live | "Run News Fetch" button runs `POST /api/admin/news/fetch` (same as scheduled job). Result panel shows symbols_queried, articles_fetched, new, updated, skipped, errors. Only one run at a time (409 if already running). |
+| **News Publisher Audit** | ✅ Live | Table of all rows from `news_publisher_discoveries` (site, first_seen, last_seen, article_count, is_classified, example_headline); use to add unclassified sites to `news_classifier.py` |
 | **Bulk CSV Upload** | 🔲 Planned | Upload a CSV of credit ratings for batch import |
 | **New Security Entry** | 🔲 Planned | Add a newly listed preferred stock |
 | **Data Quality Dashboard** | 🔲 Planned | Missing ratings, stale calculations, missing dividends counts |
@@ -1810,6 +1842,14 @@ Buttons:
 
 Fetch requests are fire-and-forget (`asyncio.create_task`). The frontend polls status every 4 s while any ETF shows `is_running: true`.
 
+### News Fetch Section
+
+Manual trigger for the news fetch job (same as the scheduler’s every-5-min run). **Run News Fetch** button calls `POST /api/admin/news/fetch`; the request blocks until the job finishes. Result panel shows: symbols queried, articles fetched, new (inserted), updated, skipped, error count; if there are errors, a scrollable list of the first 10 messages. Button is disabled while a run is in progress; only one run at a time (API returns 409 if already running).
+
+### News Publisher Audit Section
+
+Displays all rows from `news_publisher_discoveries` (populated by the `scout_news_publishers` job 3×/day). Table columns: Site, First Seen, Last Seen, Articles (count), Classified (Yes/No badge), Example Headline. Use to identify unclassified publishers and add them to `PUBLISHER_SECTION_MAP` in `backend/services/news_classifier.py`. **Refresh** re-queries `GET /api/admin/news-publisher-audit`.
+
 ### Admin API Endpoints
 
 | Endpoint | Method | Description |
@@ -1820,6 +1860,8 @@ Fetch requests are fire-and-forget (`asyncio.create_task`). The frontend polls s
 | `PUT /api/admin/credit-ratings/{symbol}` | PUT | Upsert credit ratings |
 | `GET /api/admin/etf-holdings/status` | GET | Per-ETF status: `is_current`, `expected_date`, `latest_date`, `row_count`, `is_running` |
 | `POST /api/admin/etf-holdings/fetch` | POST | Trigger background fetch for `etf_symbols` (or all scraper ETFs if omitted) |
+| `POST /api/admin/news/fetch` | POST | Run news fetch job once; returns symbols_queried, articles_fetched, articles_inserted, articles_updated, articles_skipped, errors, message. 409 if already running. |
+| `GET /api/admin/news-publisher-audit` | GET | All rows from `news_publisher_discoveries` (entries + total) for publisher analysis |
 
 ---
 

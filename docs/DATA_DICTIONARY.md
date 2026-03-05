@@ -23,6 +23,7 @@
 10. [portfolios](#10-portfolios)
 11. [portfolio_holdings](#11-portfolio_holdings)
 12. [news_articles](#12-news_articles)
+12b. [news_publisher_discoveries](#12b-news_publisher_discoveries)
 13. [saved_screeners](#13-saved_screeners)
 14. [comments](#14-comments)
 15. [comment_votes](#15-comment_votes)
@@ -549,23 +550,43 @@ Individual positions within a portfolio.
 
 ## 12. news_articles
 
-Financial news articles fetched from FMP. Filtered for relevance to preferred stocks.
+Financial news articles fetched from FMP every 5 minutes and stored for fast DB-served delivery. Filtered by preferred stock parent company symbols. Publisher section is computed at insert time by `news_classifier.py`.
 
 **Primary key**: `id`
 **Unique constraint**: `source_url` (deduplicate identical articles)
-**Index**: `published_at DESC`, `tagged_symbols`
+**Indexes**: `published_at DESC`, `publisher_section`, `source_name`, `tagged_symbols`
 
 | Column | Type | Nullable | Description |
 |--------|------|----------|-------------|
 | `id` | INTEGER | NO | Auto-increment primary key |
 | `headline` | TEXT | NO | Article headline |
-| `summary` | TEXT | YES | Brief article summary or first paragraph |
-| `source_name` | VARCHAR(100) | YES | Publication name (e.g., `"Reuters"`, `"Bloomberg"`) |
+| `summary` | TEXT | YES | Article text/body snippet (first paragraph or full text, from FMP `text` field) |
+| `source_name` | VARCHAR(200) | YES | Publisher domain as returned by FMP `site` field (e.g. `"seekingalpha.com"`, `"businesswire.com"`) |
 | `source_url` | TEXT | NO | Full URL to the article. Used for deduplication and linking. |
 | `published_at` | TIMESTAMPTZ | NO | Article publication timestamp |
-| `tagged_symbols` | VARCHAR[] | YES | Array of security symbols mentioned in the article (e.g., `{ABRpD, ABRpE}`). Populated by keyword scanning. |
-| `category` | VARCHAR(50) | YES | Article category (e.g., `"dividend"`, `"earnings"`, `"credit rating"`, `"general"`) |
-| `fetched_at` | TIMESTAMPTZ | NO | When the article was retrieved from FMP |
+| `tagged_symbols` | VARCHAR[] | YES | Array of common stock symbols from FMP (one per article from FMP's `symbol` field, e.g. `{ABR}`). Used to join `securities` for `related_securities` (preferred/ETD/convertible tickers) in the API. |
+| `publisher_section` | VARCHAR(50) | YES | Section slug assigned by classifier: `seekingalpha`, `press_releases`, `analysis`, `youtube`, `other` |
+| `fetched_at` | TIMESTAMPTZ | NO | When the article was retrieved from FMP (server default: `now()`) |
+
+---
+
+## 12b. news_publisher_discoveries
+
+Audit table populated by the `scout_news_publishers` job (runs 3×/day weekdays). Tracks the publisher landscape over time so new unclassified sites can be added to `PUBLISHER_SECTION_MAP`. Viewable in the Admin panel under **News Publisher Audit** (`GET /api/admin/news-publisher-audit`).
+
+**Primary key**: `id`
+**Unique constraint**: `site`
+**Index**: `last_seen DESC`
+
+| Column | Type | Nullable | Description |
+|--------|------|----------|-------------|
+| `id` | INTEGER | NO | Auto-increment primary key |
+| `site` | VARCHAR(200) | NO | Publisher domain string as returned by FMP (e.g. `"defenseworld.net"`) |
+| `first_seen` | TIMESTAMPTZ | NO | When this publisher was first observed in the feed |
+| `last_seen` | TIMESTAMPTZ | NO | Most recent observation (updated on each scout run) |
+| `article_count` | INTEGER | NO | Cumulative article count seen across all scout runs |
+| `example_headline` | TEXT | YES | Most recent article headline from this publisher |
+| `is_classified` | BOOLEAN | NO | `true` if this site is in `PUBLISHER_SECTION_MAP`, `false` if new/unknown |
 
 ---
 

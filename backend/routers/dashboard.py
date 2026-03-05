@@ -9,7 +9,6 @@ Provides all endpoints needed by the homepage dashboard:
   GET /api/calendar/earnings        — nearest earnings for DB parent companies
   GET /api/benchmarks               — current SOFR, SOFR3M, T5Y, T10Y, PRIME rates
   GET /api/economic-calendar        — upcoming macro events via FMP
-  GET /api/news                     — latest news for DB parent company commons
 """
 
 from __future__ import annotations
@@ -128,14 +127,6 @@ class EconomicEventItem(BaseModel):
     previous: float | None
     estimate: float | None
     actual: float | None
-
-
-class NewsItem(BaseModel):
-    headline: str
-    source: str | None
-    url: str | None
-    published_at: str | None
-    symbols: list[str]
 
 
 # ---------------------------------------------------------------------------
@@ -612,55 +603,3 @@ async def get_economic_calendar() -> list[EconomicEventItem]:
 
     result.sort(key=lambda e: (e.date or "", e.time or ""))
     return result[:20]
-
-
-# ---------------------------------------------------------------------------
-# GET /api/news  — latest news for DB parent companies
-# ---------------------------------------------------------------------------
-
-@router.get("/news", response_model=list[NewsItem])
-async def get_news(
-    limit: int = Query(10, ge=1, le=50),
-    db: AsyncSession = Depends(get_db),
-) -> list[NewsItem]:
-    """
-    Returns latest news for common stock symbols that appear in our securities DB.
-    Derives the list of distinct common_stock_symbol values from the securities table
-    and fetches news from FMP for those symbols only.
-    Falls back to an empty list if FMP is unavailable.
-    """
-    # Get distinct common_stock_symbols from DB
-    commons_result = await db.execute(
-        select(distinct(Security.common_stock_symbol))
-        .where(Security.common_stock_symbol.isnot(None))
-    )
-    common_stocks = [r[0] for r in commons_result.all() if r[0]]
-
-    if not common_stocks:
-        return []
-
-    fmp = _get_fmp()
-    if fmp is None:
-        return []
-
-    try:
-        articles = fmp.fetch_news(symbols=common_stocks, limit=limit)
-    except FMPServiceError as exc:
-        logger.warning("FMP news error: %s", exc)
-        return []
-
-    result: list[NewsItem] = []
-    for article in articles:
-        pub = None
-        if article.published_at:
-            pub = article.published_at.isoformat() if isinstance(article.published_at, (datetime, date)) else str(article.published_at)
-        result.append(
-            NewsItem(
-                headline=article.title,
-                source=article.source,
-                url=article.url,
-                published_at=pub,
-                symbols=list(article.symbols) if article.symbols else [],
-            )
-        )
-    return result[:limit]
