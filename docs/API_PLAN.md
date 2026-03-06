@@ -656,7 +656,7 @@ All upcoming ex-dividend events within a date range. Powers the homepage "Neares
 
 ### `GET /api/news`
 
-Paginated list of financial news articles served from the `news_articles` DB table. Articles are fetched from FMP every 5 minutes and classified by publisher section. Each article includes `related_securities`: preferred/ETD/convertible tickers whose parent company (`common_stock_symbol`) matches one of the article's `tagged_symbols` (common stock symbols from FMP).
+Paginated list of financial news articles served from the `news_articles` DB table. Used by both the full News page and the inline news preview on the Security Detail page. Articles are fetched from FMP every 5 minutes and classified by publisher section. Each article includes `related_securities`: preferred/ETD/convertible tickers whose parent company (`common_stock_symbol`) matches one of the article's `tagged_symbols` (common stock symbols from FMP).
 
 - **Auth**: Public
 - **Cache**: Redis, 300s TTL
@@ -698,6 +698,7 @@ Paginated list of financial news articles served from the `news_articles` DB tab
 
 - `tagged_symbols`: common stock symbols from FMP (one per article from FMP's `symbol` field).
 - `related_securities`: joined from `securities` where `common_stock_symbol` is in `tagged_symbols`; used by the UI to show PFD/ETD/CONV chips.
+- Security Detail preview usage: `GET /api/news?symbol={symbol}&limit=5`.
 
 **Publisher section slugs**:
 
@@ -1218,7 +1219,7 @@ Delete a saved screener.
 
 ### `GET /api/edgar/filings`
 
-Search SEC EDGAR filings by company symbol or CIK.
+Search SEC EDGAR filings by company symbol or CIK. Used by both the full SEC Filings page and the inline filings preview on the Security Detail page.
 
 - **Auth**: Public
 - **Cache**: Redis, 3600s TTL (filings don't change often)
@@ -1235,19 +1236,23 @@ Search SEC EDGAR filings by company symbol or CIK.
 **Response** `200 OK`:
 ```json
 {
+  "query_symbol": "ABRpD",
+  "resolved_symbol": "ABR",
   "company_name": "Arbor Realty Trust Inc",
   "cik": "1253986",
   "filings": [
     {
-      "accession_number": "0001253986-26-000012",
       "filing_type": "8-K",
       "filed_at": "2026-02-15",
+      "accepted_at": "2026-02-15T09:01:40Z",
       "description": "Dividend declaration",
       "edgar_url": "https://www.sec.gov/Archives/edgar/data/1253986/..."
     }
   ]
 }
 ```
+
+- Security Detail preview usage: `GET /api/edgar/filings?symbol={symbol}&limit=5`.
 
 ---
 

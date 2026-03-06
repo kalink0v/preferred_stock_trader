@@ -79,7 +79,7 @@ Get a Next.js app running in your browser. Nothing fancy -- just proof it works.
 Build the skeleton that every page will live inside.
 
 - **Step 3.1**: Create a `<Header>` component with the site name and a horizontal navigation bar
-- **Step 3.2**: Add navigation links for: Home, Screener, ETF Holdings, News, Calendar, Maps, Groups, Yield Calculator, Portfolio
+- **Step 3.2**: Add navigation links for: Home, Screener, ETF Holdings, News, SEC Filings, Calendar, Maps, Groups, Yield Calculator, Portfolio
 - **Step 3.3**: Create placeholder pages for each (just a centered heading saying the page name)
 - **Step 3.4**: Click each nav link, verify it routes to the correct page
 - **Step 3.5**: Add a dark/light theme toggle button in the header
@@ -556,7 +556,7 @@ Full profile page for a single preferred stock or baby bond.
 - **Step 29.7**: Add Technical Indicators card (RSI, 52W HL%, VWAP 30, Spread)
 - **Step 29.8**: Add ETF Exposure table (ETFs holding this security, with shares, weight, market value, deltas)
 - **Step 29.9**: Add Related Securities section (other preferreds from same parent company)
-- **Step 29.10**: Add Action buttons (View SEC Filings, Open in Yield Calculator)
+- **Step 29.10**: Add News section and SEC Filings section (inline previews with links to full pages)
 - **Step 29.11**: Create `comments` and `comment_votes` database tables
 - **Step 29.12**: Create comment API endpoints (list, create, vote, delete)
 - **Step 29.13**: Add Comments section to Security Detail page (threaded, votable, sorted by newest/top)
@@ -615,11 +615,11 @@ Parent company page.
 
 ## Milestone 33: SEC Filings Page
 
-- **Step 33.1**: Create `backend/services/edgar_service.py` -- search EDGAR by CIK for a company's filings
+- **Step 33.1**: Create `backend/routers/edgar.py` backed by `FMPService.fetch_sec_filings()` -- search issuer filings by symbol or CIK
 - **Step 33.2**: Create SEC Filings page with a search box (search by symbol or company name)
 - **Step 33.3**: Display filing results (filing type, date, description, link to SEC)
 - **Step 33.4**: Filter by filing type (8-K, 10-K, 10-Q, S-3, etc.)
-- **Step 33.5**: Link from the screener: click a symbol, see its SEC filings
+- **Step 33.5**: Link from Security Detail to the full SEC Filings page; screener symbol clicks continue to open `/security/{symbol}`
 
 **QA**: Search for a company. See filings listed. Click a filing, opens SEC website. Filter by type works.
 

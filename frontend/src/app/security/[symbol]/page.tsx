@@ -91,6 +91,23 @@ type SecurityDetail = {
   next_fiscal_period: string | null;
   current_annual_amount: number | null;
   years_since_ipo: number | null;
+  // ETF Holdings (14 ETFs × 4 metrics each)
+  etf_pff: number | null; etf_pgx: number | null; etf_fpe: number | null; etf_pgf: number | null;
+  etf_vrp: number | null; etf_psk: number | null; etf_pfxf: number | null; etf_pffd: number | null;
+  etf_eprf: number | null; etf_pffa: number | null; etf_pffv: number | null; etf_pffr: number | null;
+  etf_spff: number | null; etf_pfld: number | null;
+  etf_pff_pct: number | null; etf_pgx_pct: number | null; etf_fpe_pct: number | null; etf_pgf_pct: number | null;
+  etf_vrp_pct: number | null; etf_psk_pct: number | null; etf_pfxf_pct: number | null; etf_pffd_pct: number | null;
+  etf_eprf_pct: number | null; etf_pffa_pct: number | null; etf_pffv_pct: number | null; etf_pffr_pct: number | null;
+  etf_spff_pct: number | null; etf_pfld_pct: number | null;
+  etf_pff_mv: number | null; etf_pgx_mv: number | null; etf_fpe_mv: number | null; etf_pgf_mv: number | null;
+  etf_vrp_mv: number | null; etf_psk_mv: number | null; etf_pfxf_mv: number | null; etf_pffd_mv: number | null;
+  etf_eprf_mv: number | null; etf_pffa_mv: number | null; etf_pffv_mv: number | null; etf_pffr_mv: number | null;
+  etf_spff_mv: number | null; etf_pfld_mv: number | null;
+  etf_pff_delta: number | null; etf_pgx_delta: number | null; etf_fpe_delta: number | null; etf_pgf_delta: number | null;
+  etf_vrp_delta: number | null; etf_psk_delta: number | null; etf_pfxf_delta: number | null; etf_pffd_delta: number | null;
+  etf_eprf_delta: number | null; etf_pffa_delta: number | null; etf_pffv_delta: number | null; etf_pffr_delta: number | null;
+  etf_spff_delta: number | null; etf_pfld_delta: number | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -116,6 +133,18 @@ function fmtDate(s: string | null | undefined): string {
   if (!s) return "—";
   const d = new Date(s + "T12:00:00");
   return d.toLocaleDateString("en-US", { month: "short", day: "2-digit", year: "numeric" });
+}
+
+function timeAgo(s: string | null | undefined): string {
+  if (!s) return "—";
+  const diffMs = Date.now() - new Date(s).getTime();
+  const minutes = Math.floor(diffMs / 60000);
+  if (minutes < 60) return `${Math.max(minutes, 1)}m ago`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h ago`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d ago`;
+  return new Date(s).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
 function frequencyLabel(freq: number | null): string {
@@ -600,6 +629,498 @@ function FloatingRateSection({ sec }: { sec: SecurityDetail }) {
 }
 
 // ---------------------------------------------------------------------------
+// Credit Ratings Card (Step 29.6)
+// ---------------------------------------------------------------------------
+
+type RatingAgency = {
+  label: string;
+  rating: string | null;
+  outlook: string | null;
+  date: string | null;
+};
+
+function ratingColor(rating: string | null): string {
+  if (!rating) return "text-slate-500";
+  const r = rating.toUpperCase();
+  if (r.startsWith("AAA") || r.startsWith("AA")) return "text-emerald-400";
+  if (r.startsWith("A"))  return "text-green-400";
+  if (r.startsWith("BBB") || r.startsWith("BAA")) return "text-yellow-400";
+  if (r.startsWith("BB")  || r.startsWith("BA"))  return "text-amber-400";
+  if (r.startsWith("B"))  return "text-orange-400";
+  return "text-red-400"; // CCC and below
+}
+
+function CreditRatingsCard({ sec }: { sec: SecurityDetail }) {
+  const agencies: RatingAgency[] = [
+    { label: "S&P",     rating: sec.sp_rating,     outlook: sec.sp_outlook,     date: sec.sp_date },
+    { label: "Moody's", rating: sec.moodys_rating,  outlook: sec.moodys_outlook, date: sec.moodys_date },
+    { label: "Fitch",   rating: sec.fitch_rating,   outlook: sec.fitch_outlook,  date: sec.fitch_date },
+  ];
+
+  const hasAnyRating = agencies.some((a) => a.rating != null);
+
+  return (
+    <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
+      <h2 className="text-sm font-semibold text-slate-300 mb-4">Credit Ratings</h2>
+
+      {!hasAnyRating ? (
+        <p className="text-sm text-slate-500">No credit ratings on record.</p>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {agencies.map((a) => (
+            <div
+              key={a.label}
+              className="rounded-lg border border-slate-700 bg-slate-800/50 px-4 py-3 flex flex-col gap-1"
+            >
+              <p className="text-xs text-slate-500 font-medium">{a.label}</p>
+              <p className={`text-2xl font-bold font-mono ${ratingColor(a.rating)}`}>
+                {a.rating ?? "NR"}
+              </p>
+              {a.outlook && (
+                <p className="text-xs text-slate-400">{a.outlook}</p>
+              )}
+              {a.date && (
+                <p className="text-xs text-slate-600">{fmtDate(a.date)}</p>
+              )}
+              {!a.rating && (
+                <p className="text-xs text-slate-600 italic">Not rated</p>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// ETF Exposure Table (Step 29.8)
+// ---------------------------------------------------------------------------
+
+const ETF_SYMBOLS = ["PFF","PGX","FPE","PGF","VRP","PSK","PFXF","PFFD","EPRF","PFFA","PFFV","PFFR","SPFF","PFLD"] as const;
+type EtfSymbol = typeof ETF_SYMBOLS[number];
+
+type EtfRow = {
+  etf: EtfSymbol;
+  shares: number;
+  pct: number | null;
+  mv: number | null;
+  delta: number | null;
+};
+
+function fmtMv(v: number | null): string {
+  if (v == null) return "—";
+  if (v >= 1_000_000_000) return `$${(v / 1_000_000_000).toFixed(2)}B`;
+  if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(2)}M`;
+  if (v >= 1_000) return `$${(v / 1_000).toFixed(1)}K`;
+  return `$${v.toFixed(0)}`;
+}
+
+function fmtShares(v: number): string {
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
+  return v.toString();
+}
+
+function DeltaBar({ delta }: { delta: number | null }) {
+  if (delta == null) return <span className="text-slate-600 text-xs">—</span>;
+  const color = delta > 0 ? "bg-emerald-500" : delta < 0 ? "bg-red-500" : "bg-slate-500";
+  const label = delta > 0 ? `+${fmtShares(delta)}` : fmtShares(delta);
+  return (
+    <span className={`text-xs font-mono ${delta > 0 ? "text-emerald-400" : delta < 0 ? "text-red-400" : "text-slate-400"}`}>
+      <span className={`inline-block w-1.5 h-3 mr-1 rounded-sm align-middle ${color}`} />
+      {label}
+    </span>
+  );
+}
+
+function EtfExposureTable({ sec }: { sec: SecurityDetail }) {
+  const numericSec = sec as unknown as Record<string, number | null>;
+  const rows = ETF_SYMBOLS
+    .map((etf) => {
+      const key = etf.toLowerCase() as Lowercase<EtfSymbol>;
+      const shares = numericSec[`etf_${key}`];
+      if (!shares || shares <= 0) return null;
+      return {
+        etf,
+        shares,
+        pct: numericSec[`etf_${key}_pct`] ?? null,
+        mv: numericSec[`etf_${key}_mv`] ?? null,
+        delta: numericSec[`etf_${key}_delta`] ?? null,
+      } satisfies EtfRow;
+    })
+    .filter((r): r is EtfRow => r !== null)
+    .sort((a, b) => (b.mv ?? 0) - (a.mv ?? 0));
+
+  if (rows.length === 0) {
+    return (
+      <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
+        <h2 className="text-sm font-semibold text-slate-300 mb-2">ETF Exposure</h2>
+        <p className="text-sm text-slate-500">Not held by any tracked ETF.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
+      <h2 className="text-sm font-semibold text-slate-300 mb-4">
+        ETF Exposure
+        <span className="ml-2 text-xs font-normal text-slate-500">({rows.length} ETF{rows.length !== 1 ? "s" : ""})</span>
+      </h2>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="text-xs text-slate-500 border-b border-slate-700">
+              <th className="text-left pb-2 pr-6 font-medium">ETF</th>
+              <th className="text-right pb-2 pr-6 font-medium">Shares</th>
+              <th className="text-right pb-2 pr-6 font-medium">% of Issue</th>
+              <th className="text-right pb-2 pr-6 font-medium">Market Value</th>
+              <th className="text-left pb-2 font-medium">10-Day Delta</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.etf} className="border-b border-slate-800 last:border-0 hover:bg-slate-800/40">
+                <td className="py-2 pr-6 font-mono font-semibold text-blue-300">{row.etf}</td>
+                <td className="py-2 pr-6 text-right text-slate-100">{fmtShares(row.shares)}</td>
+                <td className="py-2 pr-6 text-right text-slate-400">
+                  {row.pct != null ? `${row.pct.toFixed(2)}%` : "—"}
+                </td>
+                <td className="py-2 pr-6 text-right text-slate-100">{fmtMv(row.mv)}</td>
+                <td className="py-2"><DeltaBar delta={row.delta} /></td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Related Securities Section (Step 29.9)
+// ---------------------------------------------------------------------------
+
+type RelatedSecurity = {
+  symbol: string;
+  company_name: string;
+  last: number | null;
+  cy: number | null;
+  ytw: number | null;
+  call_date: string | null;
+  maturity_date: string | null;
+  security_type: string | null;
+  rate_type: string | null;
+};
+
+type RelatedSecuritiesResponse = {
+  total: number;
+  data: RelatedSecurity[];
+};
+
+function RelatedSecuritiesSection({ sec }: { sec: SecurityDetail }) {
+  const [related, setRelated] = useState<RelatedSecurity[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!sec.common_stock_symbol) {
+      setLoading(false);
+      return;
+    }
+    apiGet<RelatedSecuritiesResponse>(
+      `/api/securities?common_stock=${encodeURIComponent(sec.common_stock_symbol)}&limit=50&sort=symbol&order=asc`
+    )
+      .then((d) => setRelated(d.data))
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [sec.symbol, sec.common_stock_symbol]);
+
+  if (!sec.common_stock_symbol) return null;
+
+  return (
+    <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
+      <div className="flex items-center justify-between mb-4">
+        <h2 className="text-sm font-semibold text-slate-300">
+          Related Securities
+          <span className="ml-2 text-xs font-normal text-slate-500">
+            ({sec.common_stock_symbol})
+          </span>
+        </h2>
+        <Link
+          href={`/stock/${sec.common_stock_symbol}`}
+          className="text-xs text-blue-400 hover:text-blue-300 hover:underline"
+        >
+          View {sec.common_stock_symbol} common stock →
+        </Link>
+      </div>
+
+      {loading && <div className="h-24 animate-pulse rounded bg-slate-800" />}
+      {error && <p className="text-sm text-red-400">Failed to load: {error}</p>}
+      {!loading && !error && related.length === 0 && (
+        <p className="text-sm text-slate-500">No other issues found.</p>
+      )}
+      {!loading && !error && related.length > 0 && (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-xs text-slate-500 border-b border-slate-700">
+                <th className="text-left pb-2 pr-4 font-medium">Symbol</th>
+                <th className="text-right pb-2 pr-4 font-medium">Last</th>
+                <th className="text-right pb-2 pr-4 font-medium">CY</th>
+                <th className="text-right pb-2 pr-4 font-medium">YTW</th>
+                <th className="text-left pb-2 pr-4 font-medium">Call Date</th>
+                <th className="text-left pb-2 font-medium">Type</th>
+              </tr>
+            </thead>
+            <tbody>
+              {related.map((r) => {
+                const isCurrent = r.symbol === sec.symbol;
+                return (
+                  <tr
+                    key={r.symbol}
+                    className={`border-b border-slate-800 last:border-0 ${
+                      isCurrent
+                        ? "bg-blue-950/40 border-l-2 border-l-blue-500"
+                        : "hover:bg-slate-800/40 cursor-pointer"
+                    }`}
+                    onClick={() => {
+                      if (!isCurrent) window.location.href = `/security/${r.symbol}`;
+                    }}
+                  >
+                    <td className="py-2 pr-4">
+                      <span className={`font-mono font-semibold ${isCurrent ? "text-blue-300" : "text-slate-100"}`}>
+                        {r.symbol}
+                      </span>
+                      {isCurrent && (
+                        <span className="ml-2 text-[10px] text-blue-400 font-semibold uppercase tracking-wide">current</span>
+                      )}
+                    </td>
+                    <td className="py-2 pr-4 text-right text-slate-300">
+                      {r.last != null ? `$${fmt2(r.last)}` : "—"}
+                    </td>
+                    <td className="py-2 pr-4 text-right text-emerald-400">{fmtPct(r.cy)}</td>
+                    <td className="py-2 pr-4 text-right text-emerald-400">{fmtPct(r.ytw)}</td>
+                    <td className="py-2 pr-4 text-slate-400">
+                      {r.call_date ? (
+                        <span className={new Date(r.call_date) < new Date() ? "text-red-400" : ""}>
+                          {fmtDate(r.call_date)}
+                        </span>
+                      ) : "—"}
+                    </td>
+                    <td className="py-2 text-slate-500 text-xs">
+                      {r.rate_type ?? r.security_type ?? "—"}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// News + SEC filings preview sections (Step 29.10)
+// ---------------------------------------------------------------------------
+
+type NewsItem = {
+  id: number;
+  headline: string;
+  source_name: string | null;
+  source_url: string;
+  published_at: string | null;
+};
+
+type NewsPreviewResponse = {
+  data: NewsItem[];
+};
+
+type FilingItem = {
+  symbol: string;
+  cik: string | null;
+  filing_type: string | null;
+  filed_at: string | null;
+  accepted_at: string | null;
+  description: string | null;
+  edgar_url: string | null;
+};
+
+type FilingsPreviewResponse = {
+  query_symbol: string | null;
+  resolved_symbol: string;
+  company_name: string | null;
+  cik: string | null;
+  filings: FilingItem[];
+};
+
+function filingKey(filing: FilingItem, idx: number): string {
+  return [
+    filing.edgar_url ?? "no-url",
+    filing.accepted_at ?? filing.filed_at ?? "no-date",
+    filing.filing_type ?? "filing",
+    String(idx),
+  ].join("|");
+}
+
+function PreviewSkeleton({ rows = 4 }: { rows?: number }) {
+  return (
+    <div className="space-y-3 animate-pulse">
+      {Array.from({ length: rows }).map((_, idx) => (
+        <div key={idx} className="rounded-lg border border-slate-800 bg-slate-800/50 px-4 py-3">
+          <div className="h-3.5 w-3/4 rounded bg-slate-700 mb-2" />
+          <div className="h-2.5 w-1/3 rounded bg-slate-700/70" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function NewsSection({ sec }: { sec: SecurityDetail }) {
+  const [articles, setArticles] = useState<NewsItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+    apiGet<NewsPreviewResponse>(`/api/news?symbol=${encodeURIComponent(sec.symbol)}&limit=5`)
+      .then((d) => setArticles(d.data))
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [sec.symbol]);
+
+  return (
+    <section className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 h-full">
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-300">News</h2>
+          <p className="text-xs text-slate-500 mt-0.5">Latest issuer and parent-company coverage</p>
+        </div>
+        <Link
+          href={`/news?symbol=${encodeURIComponent(sec.symbol)}`}
+          className="text-xs text-blue-400 hover:text-blue-300 hover:underline whitespace-nowrap"
+        >
+          View All News →
+        </Link>
+      </div>
+
+      {loading && <PreviewSkeleton />}
+      {error && !loading && <p className="text-sm text-red-400">Failed to load news: {error}</p>}
+      {!loading && !error && articles.length === 0 && (
+        <p className="text-sm text-slate-500">No recent news found for this issuer.</p>
+      )}
+      {!loading && !error && articles.length > 0 && (
+        <div className="space-y-3">
+          {articles.map((article) => (
+            <article
+              key={article.id}
+              className="rounded-lg border border-slate-800 bg-slate-800/40 px-4 py-3 hover:bg-slate-800/60 transition-colors"
+            >
+              <a
+                href={article.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block text-sm font-medium text-slate-100 hover:text-sky-300 leading-snug"
+              >
+                {article.headline}
+              </a>
+              <div className="mt-1.5 flex items-center gap-2 text-xs text-slate-500">
+                <span>{article.source_name ?? "Unknown source"}</span>
+                <span className="text-slate-600">·</span>
+                <span title={article.published_at ?? undefined}>{timeAgo(article.published_at)}</span>
+                <a
+                  href={article.source_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="ml-auto text-sky-400 hover:text-sky-300"
+                >
+                  Read →
+                </a>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
+  const [filings, setFilings] = useState<FilingItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+    apiGet<FilingsPreviewResponse>(`/api/edgar/filings?symbol=${encodeURIComponent(sec.symbol)}&limit=5`)
+      .then((d) => setFilings(d.filings))
+      .catch((e: Error) => setError(e.message))
+      .finally(() => setLoading(false));
+  }, [sec.symbol]);
+
+  return (
+    <section className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 h-full">
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-300">SEC Filings</h2>
+          <p className="text-xs text-slate-500 mt-0.5">Recent issuer filings from the SEC feed</p>
+        </div>
+        <Link
+          href={`/sec-filings?symbol=${encodeURIComponent(sec.symbol)}`}
+          className="text-xs text-blue-400 hover:text-blue-300 hover:underline whitespace-nowrap"
+        >
+          View All SEC Filings →
+        </Link>
+      </div>
+
+      {loading && <PreviewSkeleton />}
+      {error && !loading && <p className="text-sm text-red-400">Failed to load filings: {error}</p>}
+      {!loading && !error && filings.length === 0 && (
+        <p className="text-sm text-slate-500">No recent SEC filings found for this issuer.</p>
+      )}
+      {!loading && !error && filings.length > 0 && (
+        <div className="space-y-3">
+          {filings.map((filing, idx) => (
+            <div
+              key={filingKey(filing, idx)}
+              className="rounded-lg border border-slate-800 bg-slate-800/40 px-4 py-3"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="rounded border border-blue-700 bg-blue-900/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-blue-300">
+                      {filing.filing_type ?? "Filing"}
+                    </span>
+                    <span className="text-xs text-slate-500">{fmtDate(filing.filed_at)}</span>
+                  </div>
+                  <p className="mt-1 text-sm text-slate-100">
+                    {filing.description ?? "SEC filing"}
+                  </p>
+                </div>
+                {filing.edgar_url && (
+                  <a
+                    href={filing.edgar_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="shrink-0 text-xs text-sky-400 hover:text-sky-300"
+                  >
+                    SEC →
+                  </a>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Placeholder section card — used for sections not yet built
 // ---------------------------------------------------------------------------
 
@@ -688,11 +1209,18 @@ export default function SecurityDetailPage() {
           {(data.rate_type === "Fix-Float" || data.rate_type === "Float" || data.rate_type === "Floating" || data.benchmark_type != null) && (
             <FloatingRateSection sec={data} />
           )}
-          <PlaceholderSection title="Credit Ratings" />
+          {/* Step 29.6: Credit Ratings */}
+          <CreditRatingsCard sec={data} />
           <PlaceholderSection title="Technical Indicators" />
-          <PlaceholderSection title="ETF Exposure" />
-          <PlaceholderSection title="Related Securities" />
-          <PlaceholderSection title="Actions" />
+          {/* Step 29.8: ETF Exposure */}
+          <EtfExposureTable sec={data} />
+          {/* Step 29.9: Related Securities */}
+          <RelatedSecuritiesSection sec={data} />
+          {/* Step 29.10: News + SEC Filings */}
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-6">
+            <NewsSection sec={data} />
+            <SecFilingsSection sec={data} />
+          </div>
         </>
       )}
     </main>

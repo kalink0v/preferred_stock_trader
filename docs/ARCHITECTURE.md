@@ -18,7 +18,7 @@ It is a **public paid SaaS product** with free and paid subscription tiers (via 
 |------|---------|
 | **Home** | Dashboard with PFF/SPY/TLT benchmark charts, market breadth indicators, top movers (gainers/losers/unusual volume), upcoming events (ex-dividend/earnings), economic calendar, benchmark rates, latest news |
 | **Screener** | AG Grid table with 150+ columns. 5 preset views (Overview, Yield, Dividend, ETF Exposure, Fundamentals). Save/load screener configs. Sortable, filterable, columns togglable. |
-| **Security Detail** | Full profile page for a single preferred stock or baby bond: TradingView chart, key stats, all yield variants, dividend history, floating rate params, credit ratings, technical indicators, ETF exposure, related securities, user comments |
+| **Security Detail** | Full profile page for a single preferred stock or baby bond: TradingView chart, key stats, all yield variants, dividend history, floating rate params, credit ratings, technical indicators, ETF exposure, related securities, latest news, recent SEC filings, user comments |
 | **Common Stock** | Parent company page: common stock chart, fundamentals (P/E, EPS, market cap), list of all preferred issues from this company |
 | **ETF Holdings** | Track 14 preferred-stock ETFs (PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD). Daily snapshots scraped from official fund provider websites. Shows all holdings including those not in our securities database. Public page; full data for paid users. |
 | **News** | Aggregated financial news filtered for preferred stock relevance |
@@ -216,7 +216,6 @@ Preferred_Stock_Trader_WEBAPP/
 │   │   ├── first_trust_service.py# First Trust scraper: FPE holdings [TODO]
 │   │   ├── ssga_service.py       # SSGA/SPDR scraper: PSK holdings [TODO]
 │   │   ├── fred_service.py       # FRED: SOFR, Treasury rates
-│   │   └── edgar_service.py      # SEC EDGAR: filings (fallback if FMP coverage insufficient)
 │   │
 │   ├── jobs/                     # Scheduled background jobs
 │   │   ├── scheduler.py          # APScheduler configuration

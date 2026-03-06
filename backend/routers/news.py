@@ -115,6 +115,28 @@ async def _fetch_related(
     return result
 
 
+async def _resolve_symbol_filter(symbol: str, db: AsyncSession) -> str:
+    """
+    Accept either a preferred ticker or a parent common-stock ticker.
+
+    News articles are stored against FMP's common-stock symbol tags, so when the
+    UI passes a preferred ticker we translate it to Security.common_stock_symbol.
+    """
+    sym_upper = symbol.strip().upper()
+    if not sym_upper:
+        return sym_upper
+
+    stmt = (
+        select(Security.common_stock_symbol)
+        .where(func.upper(Security.symbol) == sym_upper)
+        .limit(1)
+    )
+    common_symbol = (await db.execute(stmt)).scalar_one_or_none()
+    if isinstance(common_symbol, str) and common_symbol.strip():
+        return common_symbol.strip().upper()
+    return sym_upper
+
+
 def _article_to_response(
     article: NewsArticle,
     related_map: dict[str, list[RelatedSecurity]],
@@ -196,7 +218,7 @@ async def get_news(
     if section is not None:
         conditions.append(NewsArticle.publisher_section == section)
     if symbol is not None:
-        sym_upper = symbol.strip().upper()
+        sym_upper = await _resolve_symbol_filter(symbol, db)
         # Use .contains() — generates the @> operator, correct for varchar[].
         # .any() has a type-cast issue with ARRAY(String) columns.
         conditions.append(NewsArticle.tagged_symbols.contains([sym_upper]))

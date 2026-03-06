@@ -549,7 +549,7 @@ Individual positions within a portfolio.
 
 ## 12. news_articles
 
-Financial news articles fetched from FMP every 5 minutes and stored for fast DB-served delivery. Filtered by preferred stock parent company symbols. Publisher section is computed at insert time by `news_classifier.py`.
+Financial news articles fetched from FMP every 5 minutes and stored for fast DB-served delivery on both the News page and the Security Detail page. Filtered by preferred stock parent company symbols. Publisher section is computed at insert time by `news_classifier.py`.
 
 **Primary key**: `id`
 **Unique constraint**: `source_url` (deduplicate identical articles)

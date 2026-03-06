@@ -55,12 +55,13 @@ Flat horizontal nav bar pinned to the top of every page.
 
 ```
 ┌──────────────────────────────────────────────────────────────────────────────┐
-│  [Logo] PST   Home  Screener  ETF Holdings  News  Calendar  Maps  Groups   │
-│        Yield Calculator  Portfolio   [🔍 Search...]  [Theme ☀/☽] [Login]   │
+│  [Logo] PST   Home  Screener  ETF Holdings  News  SEC Filings  Calendar    │
+│        Maps  Groups  Yield Calculator  Portfolio  [🔍 Search...] [Theme]   │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Left side**: Logo/site name + all navigation links laid out horizontally.
+- **Left side**: Logo/site name + all navigation links laid out horizontally, including the
+  dedicated `SEC Filings` page.
 - **Global search bar**: A compact search input always visible in the header (between nav links
   and the right-side controls). Allows searching by security symbol or company name from any
   page. Typing at least 2 characters opens an autocomplete dropdown (from
@@ -585,7 +586,7 @@ Columns are organized under collapsible group headers:
 ## 3. Security Detail
 
 **Route**: `/security/{symbol}`
-**Purpose**: Full profile page for a single preferred stock or baby bond, with chart, all data sections, related securities, and comments.
+**Purpose**: Full profile page for a single preferred stock or baby bond, with chart, all data sections, related securities, latest news, recent SEC filings, and comments.
 
 This page is reached by clicking any symbol link throughout the app. It is the central
 detail view that aggregates data from multiple API endpoints into one comprehensive page.
@@ -670,9 +671,13 @@ detail view that aggregates data from multiple API endpoints into one comprehens
 │  │  [View ABR Common Stock →]                                        │     │
 │  └───────────────────────────────────────────────────────────────────┘     │
 │                                                                              │
-│  ┌─── Actions ───────────────────────────────────────────────────────┐     │
-│  │  [View SEC Filings]   [Open in Yield Calculator]                  │     │
-│  └───────────────────────────────────────────────────────────────────┘     │
+│  ┌─── News ─────────────────────────┐  ┌─── SEC Filings ──────────────┐   │
+│  │  Latest issuer/parent headlines  │  │  8-K     2026-02-15         │   │
+│  │  Source • time ago     [Read →]  │  │  Dividend declaration       │   │
+│  │  ...                    [Read →] │  │  10-K    2026-02-10         │   │
+│  │  [View All News →]               │  │  Annual report     [SEC →]  │   │
+│  └──────────────────────────────────┘  │  [View All SEC Filings →]   │   │
+│                                         └─────────────────────────────┘   │
 │                                                                              │
 │  ┌─── Comments ──────────────────────────────────────────────────────┐     │
 │  │  Sort: [Newest ▾ | Top Voted]                                     │     │
@@ -702,6 +707,8 @@ detail view that aggregates data from multiple API endpoints into one comprehens
 | Dividend history | `GET /api/dividends/{symbol}?limit=12` |
 | Price chart | FMP API historical price data (proxied through backend) |
 | Related securities | `GET /api/securities?search={common_stock_symbol}` (filter by common stock) |
+| News preview | `GET /api/news?symbol={symbol}&limit=5` |
+| SEC filings preview | `GET /api/edgar/filings?symbol={symbol}&limit=5` |
 | Comments | `GET /api/securities/{symbol}/comments` (new endpoint) |
 
 ### Hero Section
@@ -807,11 +814,24 @@ Queries all securities sharing the same `common_stock_symbol`.
 - Click any other symbol → navigate to that security's detail page
 - **"View Common Stock"** button at the bottom → navigates to `/stock/{common_stock_symbol}`
 
-### Action Buttons
+### News Section
 
-- **"View SEC Filings"** → navigates to `/sec-filings?symbol={symbol}`
-- **"Open in Yield Calculator"** → navigates to `/yield-calculator?symbol={symbol}` (auto-loads
-  this security's data into the calculator)
+Shows the latest relevant news for the issuer / parent company using the existing news pipeline.
+
+- Loads the most recent 5 articles from `GET /api/news?symbol={symbol}&limit=5`
+- Displays: headline, source, relative time, and external **"Read →"** link
+- Uses the existing symbol-filter behavior: preferred symbols resolve through stored parent-company
+  tags, so filtering still operates on common-stock symbols under the hood
+- Footer link: **"View All News"** → navigates to `/news?symbol={symbol}`
+
+### SEC Filings Section
+
+Shows the latest issuer filings as an inline preview of the full SEC Filings page.
+
+- Loads the most recent 5 filings from `GET /api/edgar/filings?symbol={symbol}&limit=5`
+- Displays: Filing Type, Filed Date, Description, and SEC link
+- SEC links open the filing on the SEC website in a new tab
+- Footer link: **"View All SEC Filings"** → navigates to `/sec-filings?symbol={symbol}`
 
 ### Comments Section
 
@@ -1757,7 +1777,7 @@ Summary line: total expected income over the next 30 days.
 ## 12. SEC Filings
 
 **Route**: `/sec-filings`
-**Purpose**: Search and browse SEC EDGAR filings by company.
+**Purpose**: Search and browse SEC EDGAR filings by symbol / issuer.
 
 ### Layout
 
@@ -1767,7 +1787,7 @@ Summary line: total expected income over the next 30 days.
 ├──────────────────────────────────────────────────────────────────────────────┤
 │                                                                              │
 │  ┌─── Search ────────────────────────────────────────────────────────┐     │
-│  │  [🔍 Search by symbol or company name... ]   Type: [All ▾]       │     │
+│  │  [🔍 Search by symbol... ]                   Type: [All ▾]       │     │
 │  └───────────────────────────────────────────────────────────────────┘     │
 │                                                                              │
 │  Arbor Realty Trust Inc (CIK: 1253986)                                     │
@@ -1794,7 +1814,8 @@ Summary line: total expected income over the next 30 days.
 
 ### Search
 
-- Text input for symbol or company name. Resolves to CIK automatically via the backend.
+- Text input for preferred or common-stock symbol. The backend resolves preferred symbols to the
+  issuer / parent-company symbol automatically.
 - If the page is reached via `/sec-filings?symbol=ABRpD`, auto-search on page load.
 
 ### Filing Type Filter
@@ -1936,7 +1957,7 @@ should be incorporated into the relevant milestones when they are reached.
 |---|------|-------|------|---------------|
 | 1 | Home | `/` | Public | PFF/SPY/TLT charts, 4 breadth bars, top movers (10 each), upcoming ex-div + earnings, economic calendar, benchmark rates, news (10) |
 | 2 | Screener | `/screener` | Public | AG Grid, 5 presets, filters, save/load, 150+ columns |
-| 3 | Security Detail | `/security/{symbol}` | Public (comments require auth) | Chart, stats, yields, dividends, ratings, ETFs, related, comments |
+| 3 | Security Detail | `/security/{symbol}` | Public (comments require auth) | Chart, stats, yields, dividends, ratings, ETFs, related, news, SEC filings, comments |
 | 4 | Common Stock | `/stock/{symbol}` | Public | Chart, fundamentals, preferred issues list |
 | 5 | ETF Holdings | `/etf-holdings` | Auth | ETF selector, date selector, holdings table, compare mode |
 | 6 | News | `/news` | Public | Paginated news feed, symbol/category filters |

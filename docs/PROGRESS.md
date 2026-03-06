@@ -50,7 +50,7 @@ Get a Next.js app running in the browser.
 Build the skeleton that every page lives inside.
 
 - [x] **3.1** Create `<Header>` component with site name and horizontal nav bar
-- [x] **3.2** Add nav links: Home, Screener, ETF Holdings, News, Calendar, Maps, Groups, Yield Calculator, Portfolio
+- [x] **3.2** Add nav links: Home, Screener, ETF Holdings, News, SEC Filings, Calendar, Maps, Groups, Yield Calculator, Portfolio
 - [x] **3.3** Create placeholder pages for each (centered heading with page name)
 - [x] **3.4** Click each nav link, verify correct routing
 - [x] **3.5** Add dark/light theme toggle button in the header
@@ -506,11 +506,11 @@ Full profile page for a single preferred stock or baby bond.
 - [x] **29.4** Add Dividend section (accumulated dividend, next expected ex-date, history table)
 - [x] **29.5** Add Floating Rate section (only shown for floaters: benchmark, spread, ARRC, effective rate)
   - **Post-29.5 data fixes**: Imported `Sentian_Floater-FIX-2026-03-06.csv` to populate `floating_rate_params.fixed_rate` (spread after conversion) for all 112 floaters. Added `SOFR3M` (`SOFR90DAYAVG`) and `TB3M` (`DTB3`) to FRED daily fetch job. Renamed `fixed_spread`→`fixed_rate` throughout codebase (DB column, model, calculations, routers, frontend). Renamed `T5Y`→`TY5Y`, `T10Y`→`TY10Y` in `benchmark_rates` and `floating_rate_params` tables, FRED service, batch calculations, and frontend — now matching CSV naming convention. Fixed route collision: `dashboard.router` moved before `securities.router` in `main.py` so static paths (`/securities/breadth`, `/securities/top`, `/dividends/upcoming`) are not captured by `{symbol}` wildcard. Script: `backend/scripts/fix_floater_params.py`.
-- [ ] **29.6** Add Credit Ratings card (S&P, Moody's, Fitch with outlook and dates)
+- [x] **29.6** Add Credit Ratings card (S&P, Moody's, Fitch with outlook and dates)
 - [ ] **29.7** Add Technical Indicators card (RSI, 52W HL%, VWAP 30, Spread)
-- [ ] **29.8** Add ETF Exposure table (ETFs holding this security, with shares, weight, MV, deltas)
+- [x] **29.8** Add ETF Exposure table (ETFs holding this security, with shares, weight, MV, deltas)
 - [ ] **29.9** Add Related Securities section (other preferreds from same parent company)
-- [ ] **29.10** Add Action buttons (View SEC Filings, Open in Yield Calculator)
+- [x] **29.10** Add News section and SEC Filings section (inline previews with links to full pages)
 - [ ] **29.11** Create `comments` and `comment_votes` database tables
 - [ ] **29.12** Create comment API endpoints (list, create, vote, delete)
 - [ ] **29.13** Add Comments section to Security Detail page (threaded, votable, sorted by newest/top)
@@ -567,11 +567,11 @@ Per-user portfolio tracking.
 
 Search EDGAR filings.
 
-- [ ] **33.1** Create `backend/services/edgar_service.py` -- search by CIK
-- [ ] **33.2** Create SEC Filings page with search box
-- [ ] **33.3** Display results (type, date, description, link to SEC)
-- [ ] **33.4** Filter by filing type (8-K, 10-K, 10-Q, S-3)
-- [ ] **33.5** Link from screener: click symbol -> see its filings
+- [x] **33.1** Create `backend/routers/edgar.py` backed by `FMPService.fetch_sec_filings()` -- search issuer filings by symbol or CIK
+- [x] **33.2** Create SEC Filings page with search box
+- [x] **33.3** Display results (type, date, description, link to SEC)
+- [x] **33.4** Filter by filing type (8-K, 10-K, 10-Q, S-3)
+- [x] **33.5** Link from Security Detail to the full SEC Filings page; screener symbol clicks continue to open `/security/{symbol}`
 
 ---
 
@@ -706,11 +706,11 @@ Go live on the internet.
 | M26: Maps | 0/9 | Not Started |
 | M27: Groups | 0/8 | Not Started |
 | M28: Yield Calc | 0/8 | Not Started |
-| M29: Security Detail | 5/14 | In Progress |
+| M29: Security Detail | 6/14 | In Progress |
 | M30: Common Stock | 0/6 | Not Started |
 | M31: Auth | 0/8 | Not Started |
 | M32: Portfolio | 0/10 | Not Started |
-| M33: SEC Filings | 0/5 | Not Started |
+| M33: SEC Filings | 5/5 | Complete |
 | M34: Admin | 14/17 | In Progress |
 | M35: Redis | 0/6 | Not Started |
 | M36: Stripe | 0/8 | Not Started |

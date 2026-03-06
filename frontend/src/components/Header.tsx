@@ -9,6 +9,7 @@ const navigationLinks = [
   { href: "/screener", label: "Screener" },
   { href: "/etf-holdings", label: "ETF Holdings" },
   { href: "/news", label: "News" },
+  { href: "/sec-filings", label: "SEC Filings" },
   { href: "/calendar", label: "Calendar" },
   { href: "/maps", label: "Maps" },
   { href: "/groups", label: "Groups" },

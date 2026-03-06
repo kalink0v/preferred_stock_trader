@@ -332,7 +332,6 @@ type Security = {
   benchmark_type: string | null;
   benchmark_rate: number | null;
   fixed_rate: number | null;
-  fixed_rate: number | null;
   arrc_value: number | null;
   min_rate: number | null;
   max_rate: number | null;

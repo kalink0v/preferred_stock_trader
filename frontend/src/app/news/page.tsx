@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { apiGet } from "@/lib/apiClient";
 
 // ---------------------------------------------------------------------------
@@ -544,13 +545,21 @@ function OverviewGrid({
 // Main page
 // ---------------------------------------------------------------------------
 
-export default function NewsPage() {
+function NewsPageContent() {
+  const searchParams = useSearchParams();
+  const initialSymbol = (searchParams.get("symbol") ?? "").toUpperCase();
   // null = overview, number = full section view index
   const [activeSection, setActiveSection] = useState<number | null>(null);
-  const [symbolFilter, setSymbolFilter] = useState("");
-  const [appliedSymbol, setAppliedSymbol] = useState("");
+  const [symbolFilter, setSymbolFilter] = useState(initialSymbol);
+  const [appliedSymbol, setAppliedSymbol] = useState(initialSymbol);
 
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const nextSymbol = (searchParams.get("symbol") ?? "").toUpperCase();
+    setSymbolFilter(nextSymbol);
+    setAppliedSymbol(nextSymbol);
+  }, [searchParams]);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
@@ -635,5 +644,13 @@ export default function NewsPage() {
         />
       )}
     </main>
+  );
+}
+
+export default function NewsPage() {
+  return (
+    <Suspense fallback={<main className="px-4 py-6 max-w-[1400px] mx-auto text-sm text-slate-500">Loading news…</main>}>
+      <NewsPageContent />
+    </Suspense>
   );
 }

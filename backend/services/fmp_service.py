@@ -10,7 +10,7 @@ import json
 import os
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
@@ -757,8 +757,19 @@ class FMPService:
         self,
         symbol: str,
         form_type: str | None = None,
+        from_date: date | None = None,
+        to_date: date | None = None,
+        page: int = 0,
+        limit: int = 100,
     ) -> list[FMPSECFiling]:
-        params = {"symbol": symbol.strip().upper()}
+        today = date.today()
+        params = {
+            "symbol": symbol.strip().upper(),
+            "from": (from_date or (today - timedelta(days=365))).isoformat(),
+            "to": (to_date or today).isoformat(),
+            "page": page,
+            "limit": limit,
+        }
         if form_type:
             params["formType"] = form_type.strip().upper()
         payload = self._request_json("/stable/sec-filings-search/symbol", params)
