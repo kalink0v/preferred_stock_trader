@@ -5,6 +5,29 @@ type RequestOptions = {
   headers?: HeadersInit;
 };
 
+async function buildApiError(response: Response): Promise<Error> {
+  const fallback = `API error: ${response.status} ${response.statusText}`;
+
+  try {
+    const contentType = response.headers.get("content-type") ?? "";
+    if (contentType.includes("application/json")) {
+      const payload = (await response.json()) as { detail?: string };
+      if (payload?.detail) {
+        return new Error(`API error: ${response.status} ${payload.detail}`);
+      }
+    } else {
+      const text = (await response.text()).trim();
+      if (text) {
+        return new Error(`API error: ${response.status} ${text}`);
+      }
+    }
+  } catch {
+    // Fall back to the generic HTTP error below.
+  }
+
+  return new Error(fallback);
+}
+
 /**
  * Fetches JSON from the backend API. Use this instead of raw fetch().
  * @param path - API path (e.g. "/api/test"). Do not include the base URL.
@@ -19,7 +42,7 @@ export async function apiGet<T>(path: string, options?: RequestOptions): Promise
   });
 
   if (!response.ok) {
-    throw new Error(`API error: ${response.status} ${response.statusText}`);
+    throw await buildApiError(response);
   }
 
   return response.json() as Promise<T>;
@@ -42,7 +65,7 @@ export async function apiPost<TResponse, TBody = unknown>(
   });
 
   if (!response.ok) {
-    throw new Error(`API error: ${response.status} ${response.statusText}`);
+    throw await buildApiError(response);
   }
 
   return response.json() as Promise<TResponse>;
@@ -65,8 +88,24 @@ export async function apiPut<TResponse, TBody>(
   });
 
   if (!response.ok) {
-    throw new Error(`API error: ${response.status} ${response.statusText}`);
+    throw await buildApiError(response);
   }
 
   return response.json() as Promise<TResponse>;
+}
+
+export async function apiDelete(
+  path: string,
+  options?: RequestOptions
+): Promise<void> {
+  const baseUrl = getBaseUrl().replace(/\/$/, "");
+  const url = path.startsWith("/") ? `${baseUrl}${path}` : `${baseUrl}/${path}`;
+  const response = await fetch(url, {
+    method: "DELETE",
+    headers: options?.headers,
+  });
+
+  if (!response.ok) {
+    throw await buildApiError(response);
+  }
 }

@@ -4,7 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { apiGet } from "@/lib/apiClient";
+import { apiDelete, apiGet, apiPost } from "@/lib/apiClient";
 
 const PriceChart = dynamic(() => import("@/components/PriceChart"), { ssr: false });
 
@@ -156,6 +156,9 @@ function frequencyLabel(freq: number | null): string {
     default: return freq != null ? `${freq}×/yr` : "—";
   }
 }
+
+const COMMENT_USER_ID_STORAGE_KEY = "pst_comment_user_id";
+const COMMENT_ADMIN_KEY_STORAGE_KEY = "pst_admin_api_key";
 
 // ---------------------------------------------------------------------------
 // Hero Section (Step 29.1)
@@ -1121,19 +1124,592 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
 }
 
 // ---------------------------------------------------------------------------
-// Placeholder section card — used for sections not yet built
+// Comments Section (Step 29.13)
 // ---------------------------------------------------------------------------
 
-function PlaceholderSection({ title }: { title: string }) {
+type CommentItem = {
+  id: number;
+  user_display_name: string;
+  body: string;
+  upvotes: number;
+  downvotes: number;
+  created_at: string;
+  updated_at: string;
+  can_delete: boolean;
+  replies: CommentItem[];
+};
+
+type CommentsPageResponse = {
+  total: number;
+  page: number;
+  limit: number;
+  pages: number;
+  data: CommentItem[];
+};
+
+type VoteResponse = {
+  upvotes: number;
+  downvotes: number;
+};
+
+function mergeComments(existing: CommentItem[], incoming: CommentItem[]): CommentItem[] {
+  const seen = new Set<number>();
+  const merged: CommentItem[] = [];
+
+  for (const comment of [...existing, ...incoming]) {
+    if (seen.has(comment.id)) continue;
+    seen.add(comment.id);
+    merged.push(comment);
+  }
+
+  return merged;
+}
+
+function updateCommentVoteCounts(
+  comments: CommentItem[],
+  commentId: number,
+  vote: VoteResponse
+): CommentItem[] {
+  return comments.map((comment) => {
+    if (comment.id === commentId) {
+      return { ...comment, upvotes: vote.upvotes, downvotes: vote.downvotes };
+    }
+
+    if (comment.replies.length === 0) {
+      return comment;
+    }
+
+    return {
+      ...comment,
+      replies: updateCommentVoteCounts(comment.replies, commentId, vote),
+    };
+  });
+}
+
+type CommentCardProps = {
+  comment: CommentItem;
+  canInteract: boolean;
+  canDelete: boolean;
+  replyToId: number | null;
+  replyDrafts: Record<number, string>;
+  replyingToId: number | null;
+  votingCommentId: number | null;
+  deletingCommentId: number | null;
+  onVote: (commentId: number, value: 1 | -1) => Promise<void>;
+  onDelete: (commentId: number) => Promise<void>;
+  onOpenReply: (commentId: number | null) => void;
+  onReplyDraftChange: (commentId: number, value: string) => void;
+  onSubmitReply: (commentId: number) => Promise<void>;
+  depth?: number;
+};
+
+function CommentCard({
+  comment,
+  canInteract,
+  canDelete,
+  replyToId,
+  replyDrafts,
+  replyingToId,
+  votingCommentId,
+  deletingCommentId,
+  onVote,
+  onDelete,
+  onOpenReply,
+  onReplyDraftChange,
+  onSubmitReply,
+  depth = 0,
+}: CommentCardProps) {
+  const replyDraft = replyDrafts[comment.id] ?? "";
+  const isReplyOpen = replyToId === comment.id;
+  const isReply = depth > 0;
+
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
-      <h2 className="text-base font-semibold text-slate-300 mb-2">{title}</h2>
-      <p className="text-sm text-slate-500">Coming in a future step.</p>
+    <div
+      className={`rounded-xl border ${
+        isReply ? "border-slate-800 bg-slate-800/40" : "border-slate-700 bg-slate-900"
+      } px-4 py-4`}
+    >
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500">
+            <span className="font-semibold text-slate-200">{comment.user_display_name}</span>
+            <span>•</span>
+            <span title={new Date(comment.created_at).toLocaleString()}>{timeAgo(comment.created_at)}</span>
+            {comment.updated_at !== comment.created_at && (
+              <>
+                <span>•</span>
+                <span className="text-slate-600">edited</span>
+              </>
+            )}
+          </div>
+          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-100">
+            {comment.body}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0 text-xs">
+          <button
+            type="button"
+            onClick={() => void onVote(comment.id, 1)}
+            disabled={!canInteract || votingCommentId === comment.id}
+            className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+            title={canInteract ? "Upvote" : "Enter a User ID to vote"}
+          >
+            ▲ {comment.upvotes}
+          </button>
+          <button
+            type="button"
+            onClick={() => void onVote(comment.id, -1)}
+            disabled={!canInteract || votingCommentId === comment.id}
+            className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:border-red-500 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50"
+            title={canInteract ? "Downvote" : "Enter a User ID to vote"}
+          >
+            ▼ {comment.downvotes}
+          </button>
+          {!isReply && (
+            <button
+              type="button"
+              onClick={() => onOpenReply(isReplyOpen ? null : comment.id)}
+              disabled={!canInteract}
+              className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:border-blue-500 hover:text-blue-300 disabled:cursor-not-allowed disabled:opacity-50"
+              title={canInteract ? "Reply" : "Enter a User ID to reply"}
+            >
+              Reply
+            </button>
+          )}
+          {canDelete && (
+            <button
+              type="button"
+              onClick={() => void onDelete(comment.id)}
+              disabled={deletingCommentId === comment.id}
+              className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:border-red-500 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50"
+              title="Delete comment"
+            >
+              {deletingCommentId === comment.id ? "Deleting..." : "Delete"}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {isReplyOpen && (
+        <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+          <textarea
+            value={replyDraft}
+            onChange={(e) => onReplyDraftChange(comment.id, e.target.value)}
+            maxLength={2000}
+            rows={3}
+            placeholder="Write a reply..."
+            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-blue-500"
+          />
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <span className="text-xs text-slate-500">{replyDraft.trim().length}/2000</span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onOpenReply(null)}
+                className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-500 hover:text-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => void onSubmitReply(comment.id)}
+                disabled={replyingToId === comment.id || replyDraft.trim().length === 0}
+                className="rounded bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {replyingToId === comment.id ? "Posting..." : "Post Reply"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {comment.replies.length > 0 && (
+        <div className="mt-4 space-y-3 border-l border-slate-700 pl-4">
+          {comment.replies.map((reply) => (
+            <CommentCard
+              key={reply.id}
+              comment={reply}
+              canInteract={canInteract}
+              canDelete={reply.can_delete}
+              replyToId={replyToId}
+              replyDrafts={replyDrafts}
+              replyingToId={replyingToId}
+              votingCommentId={votingCommentId}
+              deletingCommentId={deletingCommentId}
+              onVote={onVote}
+              onDelete={onDelete}
+              onOpenReply={onOpenReply}
+              onReplyDraftChange={onReplyDraftChange}
+              onSubmitReply={onSubmitReply}
+              depth={depth + 1}
+            />
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-// ---------------------------------------------------------------------------
+function CommentsSection({ sec }: { sec: SecurityDetail }) {
+  const [comments, setComments] = useState<CommentItem[]>([]);
+  const [sort, setSort] = useState<"newest" | "top">("newest");
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(0);
+  const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [userIdInput, setUserIdInput] = useState("");
+  const [adminKeyInput, setAdminKeyInput] = useState("");
+  const [draft, setDraft] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [replyToId, setReplyToId] = useState<number | null>(null);
+  const [replyDrafts, setReplyDrafts] = useState<Record<number, string>>({});
+  const [replyingToId, setReplyingToId] = useState<number | null>(null);
+  const [votingCommentId, setVotingCommentId] = useState<number | null>(null);
+  const [deletingCommentId, setDeletingCommentId] = useState<number | null>(null);
+
+  const trimmedUserId = userIdInput.trim();
+  const trimmedAdminKey = adminKeyInput.trim();
+  const canInteract = trimmedUserId.length > 0;
+  const hasMore = page < pages;
+
+  useEffect(() => {
+    const savedUserId = localStorage.getItem(COMMENT_USER_ID_STORAGE_KEY) ?? "";
+    const savedAdminKey = localStorage.getItem(COMMENT_ADMIN_KEY_STORAGE_KEY) ?? "";
+    setUserIdInput(savedUserId);
+    setAdminKeyInput(savedAdminKey);
+  }, []);
+
+  const fetchComments = async (targetPage: number, append: boolean): Promise<void> => {
+    if (append) {
+      setLoadingMore(true);
+    } else {
+      setLoading(true);
+    }
+    setError(null);
+
+    try {
+      const response = await apiGet<CommentsPageResponse>(
+        `/api/securities/${encodeURIComponent(sec.symbol)}/comments?sort=${sort}&page=${targetPage}&limit=20`,
+        {
+          headers: {
+            ...(trimmedUserId ? { "X-User-Id": trimmedUserId } : {}),
+            ...(trimmedAdminKey ? { "X-Admin-Key": trimmedAdminKey } : {}),
+          },
+        }
+      );
+
+      setTotal(response.total);
+      setPage(response.page);
+      setPages(response.pages);
+      setComments((prev) => (append ? mergeComments(prev, response.data) : response.data));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to load comments.");
+      if (!append) {
+        setComments([]);
+      }
+    } finally {
+      setLoading(false);
+      setLoadingMore(false);
+    }
+  };
+
+  useEffect(() => {
+    void fetchComments(1, false);
+  }, [sec.symbol, sort, trimmedUserId, trimmedAdminKey]);
+
+  const authHeaders =
+    canInteract || trimmedAdminKey
+      ? {
+          ...(trimmedUserId ? { "X-User-Id": trimmedUserId } : {}),
+          ...(trimmedAdminKey ? { "X-Admin-Key": trimmedAdminKey } : {}),
+        }
+      : undefined;
+
+  const handleRootSubmit = async (): Promise<void> => {
+    if (!canInteract) {
+      setError("Enter a temporary User ID to post comments.");
+      return;
+    }
+
+    const body = draft.trim();
+    if (!body) return;
+
+    setSubmitting(true);
+    setError(null);
+    try {
+      await apiPost<CommentItem, { body: string; parent_comment_id: number | null }>(
+        `/api/securities/${encodeURIComponent(sec.symbol)}/comments`,
+        { body, parent_comment_id: null },
+        { headers: authHeaders }
+      );
+      setDraft("");
+      await fetchComments(1, false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to post comment.");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleReplySubmit = async (commentId: number): Promise<void> => {
+    if (!canInteract) {
+      setError("Enter a temporary User ID to reply.");
+      return;
+    }
+
+    const body = (replyDrafts[commentId] ?? "").trim();
+    if (!body) return;
+
+    setReplyingToId(commentId);
+    setError(null);
+    try {
+      await apiPost<CommentItem, { body: string; parent_comment_id: number | null }>(
+        `/api/securities/${encodeURIComponent(sec.symbol)}/comments`,
+        { body, parent_comment_id: commentId },
+        { headers: authHeaders }
+      );
+      setReplyDrafts((prev) => ({ ...prev, [commentId]: "" }));
+      setReplyToId(null);
+      await fetchComments(1, false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to post reply.");
+    } finally {
+      setReplyingToId(null);
+    }
+  };
+
+  const handleVote = async (commentId: number, value: 1 | -1): Promise<void> => {
+    if (!canInteract) {
+      setError("Enter a temporary User ID to vote.");
+      return;
+    }
+
+    setVotingCommentId(commentId);
+    setError(null);
+    try {
+      const response = await apiPost<VoteResponse, { value: 1 | -1 }>(
+        `/api/comments/${commentId}/vote`,
+        { value },
+        { headers: authHeaders }
+      );
+      setComments((prev) => updateCommentVoteCounts(prev, commentId, response));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to vote on comment.");
+    } finally {
+      setVotingCommentId(null);
+    }
+  };
+
+  const handleDelete = async (commentId: number): Promise<void> => {
+    if (!authHeaders) {
+      setError("Enter a User ID or admin key to delete comments.");
+      return;
+    }
+
+    const confirmed = window.confirm("Delete this comment?");
+    if (!confirmed) return;
+
+    setDeletingCommentId(commentId);
+    setError(null);
+    try {
+      await apiDelete(`/api/comments/${commentId}`, { headers: authHeaders });
+      if (replyToId === commentId) {
+        setReplyToId(null);
+      }
+      await fetchComments(1, false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Failed to delete comment.");
+    } finally {
+      setDeletingCommentId(null);
+    }
+  };
+
+  return (
+    <section className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
+      <div className="flex flex-col gap-4 border-b border-slate-800 pb-4 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h2 className="text-sm font-semibold text-slate-300">Comments</h2>
+          <p className="mt-1 text-xs text-slate-500">
+            Threaded discussion for {sec.symbol}. Top-level comments can have one reply layer.
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-slate-500">Sort:</span>
+          <button
+            type="button"
+            onClick={() => setSort("newest")}
+            className={`rounded px-3 py-1.5 text-xs font-medium ${
+              sort === "newest"
+                ? "bg-blue-600 text-white"
+                : "border border-slate-700 text-slate-300 hover:border-slate-500"
+            }`}
+          >
+            Newest
+          </button>
+          <button
+            type="button"
+            onClick={() => setSort("top")}
+            className={`rounded px-3 py-1.5 text-xs font-medium ${
+              sort === "top"
+                ? "bg-blue-600 text-white"
+                : "border border-slate-700 text-slate-300 hover:border-slate-500"
+            }`}
+          >
+            Top Voted
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950/60 p-4">
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
+          <div className="min-w-0">
+            <label htmlFor="comment-user-id" className="block text-xs font-medium text-slate-400">
+              Temporary User ID
+            </label>
+            <input
+              id="comment-user-id"
+              value={userIdInput}
+              onChange={(e) => {
+                const next = e.target.value;
+                setUserIdInput(next);
+                localStorage.setItem(COMMENT_USER_ID_STORAGE_KEY, next);
+              }}
+              placeholder="Enter your backend users.id"
+              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-blue-500"
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Temporary until Milestone 31 auth. Leave blank for read-only mode.
+            </p>
+          </div>
+          <div className="min-w-0">
+            <label htmlFor="comment-admin-key" className="block text-xs font-medium text-slate-400">
+              Admin Key (optional)
+            </label>
+            <input
+              id="comment-admin-key"
+              value={adminKeyInput}
+              onChange={(e) => {
+                const next = e.target.value;
+                setAdminKeyInput(next);
+                localStorage.setItem(COMMENT_ADMIN_KEY_STORAGE_KEY, next);
+              }}
+              placeholder="Enter X-Admin-Key to moderate any comment"
+              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-blue-500"
+            />
+            <p className="mt-1 text-xs text-slate-500">
+              Optional. When valid, delete controls appear for every comment.
+            </p>
+          </div>
+          <div className="shrink-0 rounded border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-400">
+            {trimmedAdminKey ? (
+              <span>
+                Moderation mode <span className="font-semibold text-amber-300">enabled</span>
+              </span>
+            ) : canInteract ? (
+              <span>
+                Posting as <span className="font-mono text-slate-200">User #{trimmedUserId}</span>
+              </span>
+            ) : (
+              <span>Read-only mode</span>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-4">
+          <textarea
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+            maxLength={2000}
+            rows={4}
+            disabled={!canInteract || submitting}
+            placeholder={canInteract ? "Write a comment..." : "Enter a User ID above to write a comment..."}
+            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+          />
+          <div className="mt-2 flex items-center justify-between gap-3">
+            <span className="text-xs text-slate-500">{draft.trim().length}/2000</span>
+            <button
+              type="button"
+              onClick={() => void handleRootSubmit()}
+              disabled={!canInteract || submitting || draft.trim().length === 0}
+              className="rounded bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {submitting ? "Posting..." : "Post"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {error && (
+        <div className="mt-4 rounded-lg border border-red-800 bg-red-950/40 px-4 py-3 text-sm text-red-300">
+          {error}
+        </div>
+      )}
+
+      <div className="mt-5 flex items-center justify-between gap-3 text-xs text-slate-500">
+        <span>{total} top-level comment{total === 1 ? "" : "s"}</span>
+        {pages > 0 && (
+          <span>
+            Page {page} of {pages}
+          </span>
+        )}
+      </div>
+
+      <div className="mt-4 space-y-4">
+        {loading && (
+          <div className="space-y-3 animate-pulse">
+            <div className="h-28 rounded-xl bg-slate-800" />
+            <div className="h-24 rounded-xl bg-slate-800" />
+          </div>
+        )}
+
+        {!loading && comments.length === 0 && !error && (
+          <p className="rounded-lg border border-slate-800 bg-slate-950/50 px-4 py-5 text-sm text-slate-500">
+            No comments yet. Be the first to start the discussion.
+          </p>
+        )}
+
+        {!loading &&
+          comments.map((comment) => (
+            <CommentCard
+              key={comment.id}
+              comment={comment}
+              canInteract={canInteract}
+              canDelete={comment.can_delete}
+              replyToId={replyToId}
+              replyDrafts={replyDrafts}
+              replyingToId={replyingToId}
+              votingCommentId={votingCommentId}
+              deletingCommentId={deletingCommentId}
+              onVote={handleVote}
+              onDelete={handleDelete}
+              onOpenReply={setReplyToId}
+              onReplyDraftChange={(commentId, value) =>
+                setReplyDrafts((prev) => ({ ...prev, [commentId]: value }))
+              }
+              onSubmitReply={handleReplySubmit}
+            />
+          ))}
+      </div>
+
+      {hasMore && !loading && (
+        <div className="mt-5">
+          <button
+            type="button"
+            onClick={() => void fetchComments(page + 1, true)}
+            disabled={loadingMore}
+            className="rounded border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:border-slate-500 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {loadingMore ? "Loading..." : "Load more comments..."}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 // Main Page
 // ---------------------------------------------------------------------------
 
@@ -1211,7 +1787,6 @@ export default function SecurityDetailPage() {
           )}
           {/* Step 29.6: Credit Ratings */}
           <CreditRatingsCard sec={data} />
-          <PlaceholderSection title="Technical Indicators" />
           {/* Step 29.8: ETF Exposure */}
           <EtfExposureTable sec={data} />
           {/* Step 29.9: Related Securities */}
@@ -1221,6 +1796,8 @@ export default function SecurityDetailPage() {
             <NewsSection sec={data} />
             <SecFilingsSection sec={data} />
           </div>
+          {/* Step 29.13: Comments */}
+          <CommentsSection sec={data} />
         </>
       )}
     </main>

@@ -22,8 +22,7 @@
 10. [Yield to Maturity (YTM)](#10-yield-to-maturity-ytm)
 11. [YTC30 and YT30](#11-ytc30-and-yt30)
 12. [Yield to Worst (YTW)](#12-yield-to-worst-ytw)
-13. [Technical Indicators](#13-technical-indicators)
-14. [ETF Derived Metrics](#14-etf-derived-metrics)
+13. [ETF Derived Metrics](#13-etf-derived-metrics)
 
 ---
 
@@ -486,49 +485,7 @@ YTW = min(YTC, YTM, YT30, CY)  -- ignoring null values
 
 ---
 
-## 13. Technical Indicators
-
-### RSI (Relative Strength Index) -- 14-day
-
-Standard RSI calculation:
-
-```
-1. For each of the last 14 trading days, compute daily price change
-2. Average Gain = mean of positive changes over 14 days
-3. Average Loss = mean of absolute negative changes over 14 days
-4. RS = Average Gain / Average Loss
-5. RSI = 100 - (100 / (1 + RS))
-```
-
-RSI ranges from 0 to 100. Above 70 = overbought, below 30 = oversold.
-
-### 52-Week High/Low Percentage
-
-Where the current price sits within its 52-week range:
-
-```
-52W HL% = (Last Price - 52W Low) / (52W High - 52W Low)
-```
-
-Result is 0 to 1 (or 0% to 100%). 1.0 means at the 52-week high, 0.0 means at the low.
-
-### VWAP 30 (Volume-Weighted Average Price, 30 days)
-
-```
-VWAP 30 = sum(Price_i × Volume_i for last 30 trading days) / sum(Volume_i for last 30 trading days)
-```
-
-### Spread
-
-```
-Spread = Best Ask Price - Best Bid Price
-```
-
-Sourced from real-time quote data.
-
----
-
-## 14. ETF Derived Metrics
+## 13. ETF Derived Metrics
 
 Calculated from the `etf_holdings` daily snapshots.
 
@@ -624,12 +581,6 @@ graph TD
   YT30 --> YTW
   CY --> YTW
 
-  Price --> RSI[RSI 14]
-  PriceHistory[Price History] --> RSI
-  PriceHistory --> VWAP[VWAP 30]
-  PriceHistory --> HL52[52W HL%]
-  Quote[Bid/Ask Quote] --> Spread[Spread]
-
   ETFHoldings[ETF Daily Shares] --> PctIssue[ETF % of Issue]
   Issue[Issue Count] --> PctIssue
   ETFHoldings --> MV[ETF Market Value]
@@ -645,7 +596,7 @@ graph TD
 
 | Event | What to Recalculate |
 |-------|-------------------|
-| Price update (every 1-5 min) | CY, CY Stripped, Stripped Price, YTC, YTM, YT30, YTW, RSI, VWAP, 52W HL%, Spread, ETF MV |
+| Price update (every 1-5 min) | CY, CY Stripped, Stripped Price, YTC, YTM, YT30, YTW, ETF MV |
 | Benchmark rate update (daily) | Effective Rate, Current Annual Amount, CY FLOAT, all yield calcs for floating-rate securities |
 | New dividend declared | Accumulated Dividend, CY DIV, all future dividend projections, YTC, YTM, YT30, YTW |
 | ETF holdings update (daily) | ETF % of Issue, ETF MV, ETF Deltas, ETF % Volume |

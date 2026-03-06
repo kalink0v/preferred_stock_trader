@@ -138,8 +138,6 @@ These color rules apply globally wherever the relevant data appears:
 | `is_cumulative == false` | Orange "Non-Cum" badge |
 | Price above par | Subtle yellow/amber background in par-comparison contexts |
 | Price below par | Subtle blue background in par-comparison contexts |
-| RSI > 70 | Red (overbought) |
-| RSI < 30 | Green (oversold) |
 | Days to ex-dividend <= 5 | Yellow highlight (imminent) |
 
 ### Subscription Gating
@@ -261,7 +259,6 @@ in our `securities` table -- preferred stocks, ETDs, and convertibles).
 | Indicator | Left Segment (green) | Right Segment (red) | Calculation |
 |-----------|---------------------|---------------------|-------------|
 | **Advance / Decline** | Securities with `change_pct > 0` today | Securities with `change_pct < 0` today | Count of positive vs negative daily changes |
-| **New Highs / New Lows** | Securities at or within 2% of their 52-week high | Securities at or within 2% of their 52-week low | Derived from `hl_52w_pct >= 98%` vs `hl_52w_pct <= 2%` |
 | **Above / Below SMA20** | Securities where `last > sma_20` | Securities where `last <= sma_20` | Requires SMA20 calculation (20-day simple moving average) |
 | **Above / Below SMA200** | Securities where `last > sma_200` | Securities where `last <= sma_200` | Requires SMA200 calculation (200-day simple moving average) |
 
@@ -535,7 +532,6 @@ Columns are organized under collapsible group headers:
 | **Classification** | Sector, SIC Classification, GICS Industry |
 | **Fundamentals** | Annual Amount, Current Annual Amount, Par, Coupon, Is Tax Deductible, Seniority, IPO, Years Since IPO, Security Type, Rate Type, FI Type, Issue, Market Cap, Exchange |
 | **Float** | Benchmark, Benchmark Rate, Fixed Rate, Min Rate, Max Rate, ARRC, Pro Rata |
-| **Technical** | RSI, 52W HL%, VWAP 30, Spread |
 | **Ratings** | S&P, Moody's, Fitch, S&P Dated, S&P Outlook, Moody's Dated, Moody's Outlook, Fitch Dated, Fitch Outlook |
 | **Earnings** | EPS Report Date, EPS, EPS Estimated, EPS Surprise, EPS Fiscal Period, Next Report Date, Next Estimate, Next Fiscal Period |
 | **ETF Holdings** | PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD |
@@ -554,7 +550,6 @@ Columns are organized under collapsible group headers:
 | Suspended | Red "Yes" / Green "No" |
 | Cumulative | Green "Yes" / Orange "No" |
 | CY, YTW, YTC*, YTM*, YT30 | Right-aligned, 2 decimal places, `%` suffix |
-| RSI | Color-coded: red if >70, green if <30, neutral otherwise |
 | ETF Delta columns | Mini column chart (10 bars) rendered inline. Green bars for positive, red for negative |
 | Call Date, Maturity Date | Formatted as `MMM DD, YYYY`. Red text if date is in the past |
 | Days to Ex-Div | Yellow highlight if <= 5 days |
@@ -638,12 +633,11 @@ detail view that aggregates data from multiple API endpoints into one comprehens
 │  └────────────────────────────────────┘  │  Min / Max:  — / —          │   │
 │                                           └────────────────────────────┘   │
 │                                                                              │
-│  ┌─── Credit Ratings ─────┐  ┌─── Technical Indicators ───────────────┐   │
-│  │  S&P:    —              │  │  RSI (14):      46.40                  │   │
-│  │  Moody's: —             │  │  52W HL%:       23.81%                 │   │
-│  │  Fitch:  —              │  │  VWAP 30:       $17.64                 │   │
-│  └─────────────────────────┘  │  Spread:        $0.08                  │   │
-│                                └───────────────────────────────────────┘   │
+│  ┌─── Credit Ratings ────────────────────────────────────────────────┐      │
+│  │  S&P:    —                                                        │      │
+│  │  Moody's: —                                                       │      │
+│  │  Fitch:  —                                                        │      │
+│  └───────────────────────────────────────────────────────────────────┘      │
 │                                                                              │
 │  ┌─── ETF Exposure ─────────────────────────────────────────────────┐      │
 │  │  ETF   │ Shares   │ Weight%  │ Market Value  │ 10-Day Delta      │      │
@@ -796,14 +790,6 @@ Sorted by weight% descending.
 
 Displays the most recent parent company earnings data and next expected report.
 If no earnings data exists, shows "No earnings data available" in muted text.
-
-### Technical Indicators Card
-
-Four key technical metrics in a 2x2 grid:
-- RSI (14) with overbought/oversold color coding
-- 52W HL% with a visual progress bar (0% = at low, 100% = at high)
-- VWAP 30 compared to current price (above/below indicator)
-- Spread with liquidity assessment (tight <$0.10 = green, wide >$0.50 = red)
 
 ### Related Securities Section
 

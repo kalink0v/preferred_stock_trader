@@ -2,6 +2,7 @@
 
 from models.benchmark_rate import BenchmarkRate
 from models.calculated_metric import CalculatedMetric
+from models.comment import Comment, CommentVote
 from models.credit_rating import CreditRating
 from models.dividend import Dividend
 from models.etf_holding import EtfHolding
@@ -22,6 +23,8 @@ __all__ = [
     "FloatingRateParam",
     "Price",
     "RateResetSchedule",
+    "Comment",
+    "CommentVote",
     "Dividend",
     "BenchmarkRate",
     "CreditRating",

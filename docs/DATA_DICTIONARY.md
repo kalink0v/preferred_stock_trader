@@ -105,10 +105,6 @@ importer (`backend/scripts/import_csv.py`).
 | Dividend Until 30 Days | calculated_metrics | dividends_until_30 |
 | YTW | calculated_metrics | ytw |
 | Current Annual Amount | calculated_metrics | current_annual_amount |
-| RSI | calculated_metrics | rsi_14 |
-| 52W HL | calculated_metrics | hl_52w_pct |
-| VWAP 30 | calculated_metrics | vwap_30 |
-| Spread | calculated_metrics | bid_ask_spread |
 | S&P | credit_ratings | sp_rating |
 | Moody's | credit_ratings | moodys_rating |
 | Fitch | credit_ratings | fitch_rating |
@@ -448,15 +444,6 @@ See `FORMULAS.md` for the exact formulas behind each of these fields.
 | `yt30` | DECIMAL(8,4) | YES | YT30 | Yield assuming redemption at par exactly 30 days from today. |
 | `dividends_until_30` | DECIMAL(10,4) | YES | Dividend Until 30 Days | Projected dividends over the next 30 days. |
 | `ytw` | DECIMAL(8,4) | YES | YTW | Yield to Worst: `min(ytc_xirr, ytm_xirr, yt30, cy)` ignoring `NULL` values. |
-
-### Technical Indicators
-
-| Column | Type | Nullable | CSV Column | Description |
-|--------|------|----------|------------|-------------|
-| `rsi_14` | DECIMAL(6,2) | YES | RSI | Relative Strength Index over 14 periods. Range 0–100. Above 70 = overbought, below 30 = oversold. |
-| `hl_52w_pct` | DECIMAL(8,4) | YES | 52W HL | Position within the 52-week range: `(last - low_52w) / (high_52w - low_52w) × 100`. 0% = at 52W low, 100% = at 52W high. |
-| `vwap_30` | DECIMAL(10,4) | YES | VWAP 30 | Volume-Weighted Average Price over the trailing 30 trading days. |
-| `bid_ask_spread` | DECIMAL(8,4) | YES | Spread | `ask - bid`. Measures liquidity; narrow spread = liquid, wide = illiquid. |
 
 ### ETF Aggregate Metrics
 

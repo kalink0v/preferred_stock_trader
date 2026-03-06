@@ -280,10 +280,6 @@ Paginated list of all securities with price and yield data. Powers the Screener 
       "yt30": 543.9376,
       "dividends_until_30": 0.2462,
       "ytw": 9.1398,
-      "rsi_14": 46.40,
-      "hl_52w_pct": 23.81,
-      "vwap_30": 17.64,
-      "bid_ask_spread": 0.08,
       "etf_volume_pct": null
     }
   ]
@@ -334,7 +330,7 @@ Full detail record for a single security. Returns all fields including ETF holdi
   "distribution_dates": "1/30, 4/30, 7/30 & 10/30",
   "frequency": 4,
   "price": { "last": 17.45, "close": 17.48, "net_change": -0.03, "change_pct": -0.1716, "volume": 2579, "avg_volume_10d": 10079.74, "bid": 17.44, "ask": 17.52, "high_52w": 20.50, "low_52w": 16.10, "fetched_at": "2026-02-26T14:00:00Z" },
-  "calculated": { "cy": 9.1335, "ytw": 9.1398, "ytc_xirr": 317.3047, "ytm_xirr": null, "accumulated_dividend": 0.1119, "last_stripped": 17.3381, "rsi_14": 46.40 },
+  "calculated": { "cy": 9.1335, "ytw": 9.1398, "ytc_xirr": 317.3047, "ytm_xirr": null, "accumulated_dividend": 0.1119, "last_stripped": 17.3381 },
   "floating_rate_params": null,
   "credit_ratings": { "sp_rating": null, "moodys_rating": null, "fitch_rating": null },
   "recent_dividends": [

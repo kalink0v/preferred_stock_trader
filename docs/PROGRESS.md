@@ -271,21 +271,6 @@ Near-real-time prices from Financial Modeling Prep (FMP).
 
 ---
 
-## Milestone 18: Technical Indicators (7 steps)
-
-RSI, VWAP, 52W range from price history.
-
-- [x] **18.1** Fetch 52-week price history from FMP API (one-time backfill)
-- [ ] **18.2** Create RSI-14 calculation
-- [ ] **18.3** Create VWAP-30 calculation
-- [ ] **18.4** Create 52W HL%: `(Last - Low) / (High - Low)`
-- [ ] **18.5** Spread = Ask - Bid
-  - Note: FMP provides RSI natively via `/stable/technical-indicators/rsi`; this step can use FMP RSI directly or compute RSI from historical prices.
-- [ ] **18.6** Add all four columns to screener
-- [ ] **18.7** Verify against CSV values
-
----
-
 ## Milestone 19: Dividend Data Pipeline (6 steps)
 
 Automated dividend information.
@@ -496,7 +481,7 @@ Interactive yield calculator page.
 
 ---
 
-## Milestone 29: Security Detail Page (14 steps)
+## Milestone 29: Security Detail Page (13 steps)
 
 Full profile page for a single preferred stock or baby bond.
 
@@ -507,14 +492,13 @@ Full profile page for a single preferred stock or baby bond.
 - [x] **29.5** Add Floating Rate section (only shown for floaters: benchmark, spread, ARRC, effective rate)
   - **Post-29.5 data fixes**: Imported `Sentian_Floater-FIX-2026-03-06.csv` to populate `floating_rate_params.fixed_rate` (spread after conversion) for all 112 floaters. Added `SOFR3M` (`SOFR90DAYAVG`) and `TB3M` (`DTB3`) to FRED daily fetch job. Renamed `fixed_spread`→`fixed_rate` throughout codebase (DB column, model, calculations, routers, frontend). Renamed `T5Y`→`TY5Y`, `T10Y`→`TY10Y` in `benchmark_rates` and `floating_rate_params` tables, FRED service, batch calculations, and frontend — now matching CSV naming convention. Fixed route collision: `dashboard.router` moved before `securities.router` in `main.py` so static paths (`/securities/breadth`, `/securities/top`, `/dividends/upcoming`) are not captured by `{symbol}` wildcard. Script: `backend/scripts/fix_floater_params.py`.
 - [x] **29.6** Add Credit Ratings card (S&P, Moody's, Fitch with outlook and dates)
-- [ ] **29.7** Add Technical Indicators card (RSI, 52W HL%, VWAP 30, Spread)
 - [x] **29.8** Add ETF Exposure table (ETFs holding this security, with shares, weight, MV, deltas)
-- [ ] **29.9** Add Related Securities section (other preferreds from same parent company)
+- [x] **29.9** Add Related Securities section (other preferreds from same parent company)
 - [x] **29.10** Add News section and SEC Filings section (inline previews with links to full pages)
-- [ ] **29.11** Create `comments` and `comment_votes` database tables
-- [ ] **29.12** Create comment API endpoints (list, create, vote, delete)
-- [ ] **29.13** Add Comments section to Security Detail page (threaded, votable, sorted by newest/top)
-- [ ] **29.14** Add comment moderation (users delete own, admins delete any)
+- [x] **29.11** Create `comments` and `comment_votes` database tables
+- [x] **29.12** Create comment API endpoints (list, create, vote, delete)
+- [x] **29.13** Add Comments section to Security Detail page (threaded, votable, sorted by newest/top)
+- [x] **29.14** Add comment moderation (users delete own, admins delete any)
 
 ---
 
@@ -692,7 +676,6 @@ Go live on the internet.
 | M15: YTW Suite | 0/8 | Not Started |
 | M16: FRED API | 0/6 | Not Started |
 | M17: FMP API | 8/8 | Complete |
-| M18: Technicals | 1/7 | In Progress |
 | M19: Dividends | 6/6 | Complete |
 | M20: All Columns | 0/11 | Not Started |
 | M21A: PFF Scraper (iShares) | 11/11 | Complete |
@@ -706,7 +689,7 @@ Go live on the internet.
 | M26: Maps | 0/9 | Not Started |
 | M27: Groups | 0/8 | Not Started |
 | M28: Yield Calc | 0/8 | Not Started |
-| M29: Security Detail | 6/14 | In Progress |
+| M29: Security Detail | 13/13 | Complete |
 | M30: Common Stock | 0/6 | Not Started |
 | M31: Auth | 0/8 | Not Started |
 | M32: Portfolio | 0/10 | Not Started |

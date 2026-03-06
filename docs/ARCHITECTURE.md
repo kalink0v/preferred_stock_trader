@@ -18,7 +18,7 @@ It is a **public paid SaaS product** with free and paid subscription tiers (via 
 |------|---------|
 | **Home** | Dashboard with PFF/SPY/TLT benchmark charts, market breadth indicators, top movers (gainers/losers/unusual volume), upcoming events (ex-dividend/earnings), economic calendar, benchmark rates, latest news |
 | **Screener** | AG Grid table with 150+ columns. 5 preset views (Overview, Yield, Dividend, ETF Exposure, Fundamentals). Save/load screener configs. Sortable, filterable, columns togglable. |
-| **Security Detail** | Full profile page for a single preferred stock or baby bond: TradingView chart, key stats, all yield variants, dividend history, floating rate params, credit ratings, technical indicators, ETF exposure, related securities, latest news, recent SEC filings, user comments |
+| **Security Detail** | Full profile page for a single preferred stock or baby bond: TradingView chart, key stats, all yield variants, dividend history, floating rate params, credit ratings, ETF exposure, related securities, latest news, recent SEC filings, user comments |
 | **Common Stock** | Parent company page: common stock chart, fundamentals (P/E, EPS, market cap), list of all preferred issues from this company |
 | **ETF Holdings** | Track 14 preferred-stock ETFs (PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD). Daily snapshots scraped from official fund provider websites. Shows all holdings including those not in our securities database. Public page; full data for paid users. |
 | **News** | Aggregated financial news filtered for preferred stock relevance |
@@ -61,7 +61,7 @@ data table (AG Grid) and charting libraries. App Router provides clean file-base
 | **Pydantic** | 2+ | Request/response validation, settings management |
 | **APScheduler** | 3.10+ | Background job scheduler (price fetching, ETF holdings sync, yield recalculation) |
 | **SciPy** | Latest | XIRR solver for YTC/YTM calculations (scipy.optimize.brentq) |
-| **NumPy** | Latest | Numerical calculations (RSI, VWAP, etc.) |
+| **NumPy** | Latest | Numerical calculations and array operations |
 | **Pandas** | Latest | CSV import, data manipulation |
 | **httpx** | Latest | Async HTTP client for external API calls |
 | **redis-py** | Latest | Redis client for caching |
@@ -86,7 +86,7 @@ proper indexing, JSONB for flexible fields (ETF delta arrays), full-text search 
 
 | Source | Cost | Data Provided |
 |--------|------|---------------|
-| **Financial Modeling Prep (FMP)** | ~$149/mo (Ultimate) | **Primary unified data provider.** Base URL: `financialmodelingprep.com`. Real-time stock quotes (batch), historical prices (EOD + intraday), dividends (history + calendar), earnings (reports + calendar), company profiles and fundamentals (P/E, EPS, revenue), technical indicators (RSI, SMA, EMA), SEC filings, financial news, economic calendar, treasury rates. **Not used for ETF holdings.** |
+| **Financial Modeling Prep (FMP)** | ~$149/mo (Ultimate) | **Primary unified data provider.** Base URL: `financialmodelingprep.com`. Real-time stock quotes (batch), historical prices (EOD + intraday), dividends (history + calendar), earnings (reports + calendar), company profiles and fundamentals (P/E, EPS, revenue), SEC filings, financial news, economic calendar, treasury rates. **Not used for ETF holdings.** |
 | **iShares / BlackRock website** | Free (scraping) | PFF daily holdings with CUSIP, ISIN, shares, weight, market value. Endpoint: internal JSON API (`/1467271812596.ajax?tab=all&fileType=json`). No key required. |
 | **Invesco website** | Free (scraping) | PGX, PGF, VRP daily holdings CSV. Holdings page: `https://www.invesco.com/us/financial-products/etfs/holdings?audienceType=Investor&ticker=PGX`. Direct download URL is Cloudflare-protected — requires **Playwright** (headless Chromium). Uses `sync_playwright` wrapped in `asyncio.to_thread()` to avoid the Windows asyncio `SelectorEventLoop` subprocess limitation. Dismisses country/audience splash modal, clicks "Export data", captures CSV. Browser storage state cached in `.invesco_browser_state.json`. 100% CUSIP coverage. |
 | **First Trust website** | Free (scraping) | FPE holdings. URL: `https://www.ftportfolios.com/Retail/Etf/EtfHoldings.aspx?Ticker=FPE`. Likely HTML scraping or AJAX endpoint. |
@@ -206,7 +206,6 @@ Preferred_Stock_Trader_WEBAPP/
 │   │   ├── floating_rate.py      # Effective coupon, pro rata
 │   │   ├── dividends_until_date.py # Project future dividends
 │   │   ├── xirr.py               # XIRR solver using scipy
-│   │   └── technical_indicators.py # RSI, VWAP, 52W HL%, Spread
 │   │
 │   ├── services/                 # External data integrations
 │   │   ├── fmp_service.py        # FMP: prices, dividends, earnings, fundamentals, news, SEC filings
@@ -329,7 +328,7 @@ graph TB
 3. Job writes updated prices to `prices` table in PostgreSQL
 4. Job triggers `recalculate_yields` for any symbols whose price changed
 5. Calculation engine reads security data + new prices + dividend data + benchmark rates
-6. Engine computes: CY, CY Stripped, YTC (simple + XIRR), YTM (simple + XIRR), YT30, YTW, accumulated dividend, stripped price, technical indicators
+6. Engine computes: CY, CY Stripped, YTC (simple + XIRR), YTM (simple + XIRR), YT30, YTW, accumulated dividend, stripped price
 7. Engine writes results to `calculated_metrics` table
 8. Redis cache for screener queries is invalidated
 9. Next time a user loads the screener, they see updated data
