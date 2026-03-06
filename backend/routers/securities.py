@@ -429,6 +429,7 @@ async def get_securities(
     sort: str = Query("symbol", description="Column to sort by"),
     order: str = Query("asc", description="asc or desc"),
     search: str | None = Query(None, description="Filter by symbol or company name"),
+    common_stock: str | None = Query(None, description="Filter by parent common stock symbol"),
     filter_model_json: str | None = Query(
         None, alias="filter", description="AG Grid filter model JSON"
     ),
@@ -560,6 +561,11 @@ async def get_securities(
                 Security.company_name.ilike(q),
             )
         )
+
+    if common_stock and common_stock.strip():
+        cs = common_stock.strip().upper()
+        stmt = stmt.where(Security.common_stock_symbol == cs)
+        count_stmt = count_stmt.where(Security.common_stock_symbol == cs)
 
     # Apply AG Grid filter model (Step 10.7)
     _extra_filter_cols = {

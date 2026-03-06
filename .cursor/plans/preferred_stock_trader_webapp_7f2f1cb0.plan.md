@@ -159,7 +159,7 @@ Expand from 10 columns to the complete schema with all tables.
 - **Step 8.5**: Create the `benchmark_rates` model (benchmark_type, date, rate_value)
 - **Step 8.6**: Create the `credit_ratings` model (agency, rating, outlook, date_assigned)
 - **Step 8.7**: Create the `etf_holdings` model (etf_symbol, held_symbol, date, shares, weight)
-- **Step 8.8**: Create the `calculated_metrics` model (all yield fields, technical indicators, ETF derived fields)
+- **Step 8.8**: Create the `calculated_metrics` model (all yield fields and ETF derived fields)
 - **Step 8.9**: Create the `users`, `portfolios`, `portfolio_holdings` models
 - **Step 8.10**: Create the `news_articles` and `saved_screeners` models
 - **Step 8.11**: Generate Alembic migration for all new tables, run it, verify all tables exist
@@ -325,22 +325,6 @@ Replace static CSV prices with near-real-time data from Financial Modeling Prep 
 - **Step 17.8**: Create a scheduled job that fetches prices every 5 minutes during market hours
 
 **QA**: Screener shows live-ish prices. Refresh after 5 min, see prices change. Yields recalculate.
-
----
-
-## Milestone 18: Technical Indicators
-
-Calculate RSI, VWAP, 52W range from price history.
-
-- **Step 18.1**: Fetch 52-week price history from FMP API for all symbols (one-time backfill)
-- **Step 18.2**: Create RSI-14 calculation from price history
-- **Step 18.3**: Create VWAP-30 calculation
-- **Step 18.4**: Create 52W HL% calculation: `(Last - 52W Low) / (52W High - 52W Low)`
-- **Step 18.5**: Spread = Ask - Bid (from live price data)
-- **Step 18.6**: Add all four columns to the screener
-- **Step 18.7**: Verify against CSV values
-
-**QA**: Screener shows RSI, VWAP 30, 52W HL%, Spread columns with reasonable values.
 
 ---
 
@@ -553,7 +537,6 @@ Full profile page for a single preferred stock or baby bond.
 - **Step 29.4**: Add Dividend section (accumulated dividend, next expected ex-date, history table)
 - **Step 29.5**: Add Floating Rate section (only shown for floaters: benchmark, spread, ARRC, effective rate)
 - **Step 29.6**: Add Credit Ratings card (S&P, Moody's, Fitch with outlook and dates)
-- **Step 29.7**: Add Technical Indicators card (RSI, 52W HL%, VWAP 30, Spread)
 - **Step 29.8**: Add ETF Exposure table (ETFs holding this security, with shares, weight, market value, deltas)
 - **Step 29.9**: Add Related Securities section (other preferreds from same parent company)
 - **Step 29.10**: Add News section and SEC Filings section (inline previews with links to full pages)
@@ -733,7 +716,6 @@ Parent company page.
 | M15: YTW Suite        | 8              | Complete yield engine                            |
 | M16: FRED API         | 6              | Live benchmark rates                             |
 | M17: FMP API          | 8              | Live stock prices                                |
-| M18: Technicals       | 7              | RSI, VWAP, etc.                                  |
 | M19: Dividends        | 6              | Live dividend data                               |
 | M20: All Columns      | 11             | Full 150+ column screener                        |
 | M21: ETF Holdings API | 8              | Automated ETF data via FMP                       |
