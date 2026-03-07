@@ -72,10 +72,38 @@ class OHLCBar(BaseModel):
 
 class StockChartResponse(BaseModel):
     symbol: str
+    company_name: str | None = None
     price: float | None
     change: float | None
     change_pct: float | None
+    net_change: float | None = None
     candles: list[OHLCBar]
+    # Fundamentals (populated for common stock page, None for homepage benchmark cards)
+    market_cap: float | None = None
+    pe_ratio: float | None = None
+    eps: float | None = None
+    dividend_yield: float | None = None    # percentage (e.g. 17.14 for 17.14%)
+    dividend_per_share: float | None = None
+    revenue_ttm: float | None = None
+    net_income: float | None = None
+    shares_outstanding: float | None = None
+    high_52w: float | None = None
+    low_52w: float | None = None
+    beta: float | None = None
+    book_value_per_share: float | None = None
+    price_to_book: float | None = None
+    return_on_equity: float | None = None  # fraction (e.g. 0.05 = 5%)
+    net_profit_margin: float | None = None # fraction
+    debt_to_equity: float | None = None
+    sector: str | None = None
+    industry: str | None = None
+    exchange: str | None = None
+    ipo_date: str | None = None
+    website: str | None = None
+    ceo: str | None = None
+    employees: str | None = None
+    description: str | None = None
+    sparkline_30d: list[float] = []
 
 
 class BreadthResponse(BaseModel):
@@ -167,10 +195,15 @@ class EconomicEventItem(BaseModel):
 # ---------------------------------------------------------------------------
 
 @router.get("/stocks/{symbol}", response_model=StockChartResponse)
-async def get_stock_chart(symbol: str, db: AsyncSession = Depends(get_db)) -> StockChartResponse:
+async def get_stock_chart(
+    symbol: str,
+    full: bool = Query(False, description="Include fundamentals (company profile + income statement)"),
+    db: AsyncSession = Depends(get_db),
+) -> StockChartResponse:
     """
     Returns current price/change and 3-month daily OHLC candles for any symbol.
     Used by the homepage benchmark chart cards (PFF, SPY, TLT).
+    Pass ?full=true to also include fundamentals (for the Common Stock page).
     Tries to use FMP API; falls back to price_history table if FMP is unavailable.
     """
     sym = symbol.strip().upper()
@@ -183,6 +216,7 @@ async def get_stock_chart(symbol: str, db: AsyncSession = Depends(get_db)) -> St
     price: float | None = None
     change: float | None = None
     change_pct: float | None = None
+    net_change: float | None = None
 
     if fmp is not None:
         try:
@@ -204,8 +238,9 @@ async def get_stock_chart(symbol: str, db: AsyncSession = Depends(get_db)) -> St
                 price = last_bar.close
                 prev_bar = candles[-2] if len(candles) >= 2 else None
                 if prev_bar and prev_bar.close and last_bar.close:
-                    change = round(last_bar.close - prev_bar.close, 4)
-                    change_pct = round((change / prev_bar.close) * 100, 4)
+                    net_change = round(last_bar.close - prev_bar.close, 4)
+                    change = net_change
+                    change_pct = round((net_change / prev_bar.close) * 100, 4)
         except FMPServiceError as exc:
             logger.warning("FMP error fetching chart for %s: %s", sym, exc)
 
@@ -241,15 +276,178 @@ async def get_stock_chart(symbol: str, db: AsyncSession = Depends(get_db)) -> St
                 price = candles[-1].close
                 prev = candles[-2] if len(candles) >= 2 else None
                 if prev and prev.close and price:
-                    change = round(price - prev.close, 4)
-                    change_pct = round((change / prev.close) * 100, 4)
+                    net_change = round(price - prev.close, 4)
+                    change = net_change
+                    change_pct = round((net_change / prev.close) * 100, 4)
+
+    # --- Fundamentals (only when ?full=true) ---
+    company_name: str | None = None
+    market_cap: float | None = None
+    pe_ratio: float | None = None
+    eps: float | None = None
+    dividend_yield: float | None = None
+    dividend_per_share: float | None = None
+    revenue_ttm: float | None = None
+    net_income: float | None = None
+    shares_outstanding: float | None = None
+    high_52w: float | None = None
+    low_52w: float | None = None
+    beta: float | None = None
+    book_value_per_share: float | None = None
+    price_to_book: float | None = None
+    return_on_equity: float | None = None
+    net_profit_margin: float | None = None
+    debt_to_equity: float | None = None
+    sector: str | None = None
+    industry: str | None = None
+    exchange: str | None = None
+    ipo_date: str | None = None
+    website: str | None = None
+    ceo: str | None = None
+    employees: str | None = None
+    description: str | None = None
+    sparkline_30d: list[float] = []
+    _found_any_data = False  # track if FMP returned anything useful
+
+    if full and fmp is not None:
+        # 1. Fetch current quote for live price, net_change, change_pct, 52W range, market cap
+        try:
+            quote = fmp.fetch_latest_price(sym)
+            _found_any_data = True
+            if price is None:
+                price = quote.price
+            if net_change is None and quote.change is not None:
+                net_change = quote.change
+                change = net_change
+            if change_pct is None and quote.change_pct is not None:
+                change_pct = quote.change_pct
+            if quote.market_cap is not None:
+                market_cap = quote.market_cap
+            if quote.year_high is not None:
+                high_52w = quote.year_high
+            if quote.year_low is not None:
+                low_52w = quote.year_low
+        except FMPServiceError as exc:
+            logger.warning("FMP quote error for %s: %s", sym, exc)
+
+        # 2. Fetch company profile for name, sector, industry, description, beta, 52W, extra fields
+        try:
+            raw_profile = fmp._request_json("/stable/profile", {"symbol": sym})
+            profile_rows = fmp._as_list(raw_profile)
+            if profile_rows:
+                _found_any_data = True
+                row = profile_rows[0]
+                company_name = fmp._to_str_or_none(row.get("companyName") or row.get("name"))
+                if market_cap is None:
+                    market_cap = fmp._to_float(row.get("marketCap"))
+                sector = fmp._to_str_or_none(row.get("sector"))
+                industry = fmp._to_str_or_none(row.get("industry"))
+                description = fmp._to_str_or_none(row.get("description"))
+                beta = fmp._to_float(row.get("beta"))
+                exchange = fmp._to_str_or_none(row.get("exchange") or row.get("exchangeFullName"))
+                ipo_date = fmp._to_str_or_none(row.get("ipoDate"))
+                website = fmp._to_str_or_none(row.get("website"))
+                ceo = fmp._to_str_or_none(row.get("ceo"))
+                employees = fmp._to_str_or_none(row.get("fullTimeEmployees"))
+                # lastDividend from profile is the annual dividend cash amount
+                last_div = fmp._to_float(row.get("lastDividend"))
+                if last_div is not None and last_div > 0:
+                    dividend_per_share = last_div
+                    if price and price > 0:
+                        dividend_yield = round(last_div / price * 100, 4)
+                # 52W range fallback
+                range_52w = fmp._to_str_or_none(row.get("range"))
+                if range_52w and (high_52w is None or low_52w is None):
+                    parts = range_52w.split("-")
+                    if len(parts) == 2:
+                        try:
+                            low_52w = float(parts[0].strip())
+                            high_52w = float(parts[1].strip())
+                        except ValueError:
+                            pass
+        except FMPServiceError as exc:
+            logger.warning("FMP profile error for %s: %s", sym, exc)
+
+        # 3. Fetch financial ratios for PE, EPS, dividend yield (precise), P/B, ROE, margins, D/E
+        try:
+            ratios = fmp.fetch_financial_ratios(sym)
+            _found_any_data = True
+            if ratios.pe_ratio is not None:
+                pe_ratio = ratios.pe_ratio
+            if ratios.eps is not None:
+                eps = ratios.eps
+            # Ratios dividend_yield_pct is already a percentage — prefer over profile-derived
+            if ratios.dividend_yield_pct is not None and ratios.dividend_yield_pct > 0:
+                dividend_yield = round(ratios.dividend_yield_pct, 4)
+            if ratios.dividend_per_share is not None and dividend_per_share is None:
+                dividend_per_share = ratios.dividend_per_share
+            if ratios.book_value_per_share is not None:
+                book_value_per_share = ratios.book_value_per_share
+            if ratios.price_to_book is not None:
+                price_to_book = ratios.price_to_book
+            if ratios.return_on_equity is not None:
+                return_on_equity = ratios.return_on_equity
+            if ratios.net_profit_margin is not None:
+                net_profit_margin = ratios.net_profit_margin
+            if ratios.debt_to_equity is not None:
+                debt_to_equity = ratios.debt_to_equity
+        except FMPServiceError as exc:
+            logger.warning("FMP ratios error for %s: %s", sym, exc)
+
+        # 4. Fetch income statement for TTM revenue, net income, EPS, shares outstanding
+        try:
+            income = fmp.fetch_income_statement(sym)
+            _found_any_data = True
+            revenue_ttm = income.revenue
+            net_income = income.net_income
+            if income.shares_outstanding is not None:
+                shares_outstanding = income.shares_outstanding
+            if eps is None and income.eps is not None:
+                eps = income.eps
+        except FMPServiceError as exc:
+            logger.warning("FMP income statement error for %s: %s", sym, exc)
+
+        # 5. Sparkline: last 30 close prices from candles
+        sparkline_30d = [c.close for c in candles[-30:] if c.close is not None]
+
+        # If we got zero data from FMP (invalid/unknown symbol), raise 404
+        if not _found_any_data and not candles:
+            from fastapi import HTTPException
+            raise HTTPException(status_code=404, detail=f"Symbol '{sym}' not found.")
 
     return StockChartResponse(
         symbol=sym,
+        company_name=company_name,
         price=price,
         change=change,
         change_pct=change_pct,
+        net_change=net_change,
         candles=candles,
+        market_cap=market_cap,
+        pe_ratio=pe_ratio,
+        eps=eps,
+        dividend_yield=dividend_yield,
+        dividend_per_share=dividend_per_share,
+        revenue_ttm=revenue_ttm,
+        net_income=net_income,
+        shares_outstanding=shares_outstanding,
+        high_52w=high_52w,
+        low_52w=low_52w,
+        beta=beta,
+        book_value_per_share=book_value_per_share,
+        price_to_book=price_to_book,
+        return_on_equity=return_on_equity,
+        net_profit_margin=net_profit_margin,
+        debt_to_equity=debt_to_equity,
+        sector=sector,
+        industry=industry,
+        exchange=exchange,
+        ipo_date=ipo_date,
+        website=website,
+        ceo=ceo,
+        employees=employees,
+        description=description,
+        sparkline_30d=sparkline_30d,
     )
 
 

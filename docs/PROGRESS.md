@@ -506,12 +506,12 @@ Full profile page for a single preferred stock or baby bond.
 
 Parent company page.
 
-- [ ] **30.1** Create `/stock/{symbol}` page with hero section (common stock symbol, name, price, change)
-- [ ] **30.2** Add Lightweight Charts price chart (same as security detail)
-- [ ] **30.3** Add Fundamentals grid (market cap, P/E, EPS, dividend yield, revenue, net income, shares outstanding, 52W range)
-- [ ] **30.4** Create `GET /api/stocks/{symbol}` backend endpoint (proxy FMP API for common stock data)
-- [ ] **30.5** Add Preferred Issues table (list all preferreds sharing this common stock)
-- [ ] **30.6** Add `common_stock` query param to `GET /api/securities` for filtering by parent company
+- [x] **30.1** Create `/stock/{symbol}` page with hero section (common stock symbol, name, price, change)
+- [x] **30.2** Add Lightweight Charts price chart (same as security detail)
+- [x] **30.3** Add Fundamentals grid (market cap, P/E, EPS, dividend yield, revenue, net income, shares outstanding, 52W range)
+- [x] **30.4** Create `GET /api/stocks/{symbol}` backend endpoint (proxy FMP API for common stock data)
+- [x] **30.5** Add Preferred Issues table (list all preferreds sharing this common stock)
+- [x] **30.6** Add `common_stock` query param to `GET /api/securities` for filtering by parent company
 
 ---
 
@@ -690,7 +690,7 @@ Go live on the internet.
 | M27: Groups | 0/8 | Not Started |
 | M28: Yield Calc | 0/8 | Not Started |
 | M29: Security Detail | 13/13 | Complete |
-| M30: Common Stock | 0/6 | Not Started |
+| M30: Common Stock | 6/6 | Complete |
 | M31: Auth | 0/8 | Not Started |
 | M32: Portfolio | 0/10 | Not Started |
 | M33: SEC Filings | 5/5 | Complete |
@@ -699,4 +699,4 @@ Go live on the internet.
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
 | M38: Deploy | 0/10 | Not Started |
-| **TOTAL** | **108/~312** | **~35% complete** |
+| **TOTAL** | **114/~312** | **~37% complete** |

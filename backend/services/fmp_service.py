@@ -137,6 +137,24 @@ class FMPCompanyProfile:
 class FMPIncomeStatement:
     revenue: float | None
     net_income: float | None
+    eps: float | None
+    shares_outstanding: float | None
+    period: str | None
+    date: date | None
+
+
+@dataclass(frozen=True)
+class FMPFinancialRatios:
+    """Key financial ratios from /stable/ratios endpoint."""
+    pe_ratio: float | None
+    eps: float | None
+    dividend_yield_pct: float | None       # already as percentage (e.g. 17.14)
+    dividend_per_share: float | None
+    book_value_per_share: float | None
+    price_to_book: float | None
+    return_on_equity: float | None         # fraction (e.g. 0.05)
+    net_profit_margin: float | None        # fraction
+    debt_to_equity: float | None
     period: str | None
     date: date | None
 
@@ -671,7 +689,33 @@ class FMPService:
 
         return FMPIncomeStatement(
             revenue=self._to_float(row.get("revenue")),
-            net_income=self._to_float(row.get("netIncome")),
+            net_income=self._to_float(row.get("netIncome") or row.get("bottomLineNetIncome")),
+            eps=self._to_float(row.get("eps") or row.get("epsDiluted")),
+            shares_outstanding=self._to_float(
+                row.get("weightedAverageShsOut") or row.get("weightedAverageShsOutDil")
+            ),
+            period=self._to_str_or_none(row.get("period")),
+            date=self._to_date(row.get("date")),
+        )
+
+    def fetch_financial_ratios(self, symbol: str) -> FMPFinancialRatios:
+        common_symbol = symbol.strip().upper()
+        payload = self._request_json("/stable/ratios", {"symbol": common_symbol})
+        rows = self._as_list(payload)
+        if not rows:
+            raise FMPServiceError(f"No financial ratios returned for symbol {common_symbol}.")
+        row = rows[0]
+
+        return FMPFinancialRatios(
+            pe_ratio=self._to_float(row.get("priceToEarningsRatio")),
+            eps=self._to_float(row.get("netIncomePerShare")),
+            dividend_yield_pct=self._to_float(row.get("dividendYieldPercentage")),
+            dividend_per_share=self._to_float(row.get("dividendPerShare")),
+            book_value_per_share=self._to_float(row.get("bookValuePerShare") or row.get("tangibleBookValuePerShare")),
+            price_to_book=self._to_float(row.get("priceToBookRatio")),
+            return_on_equity=self._to_float(row.get("returnOnEquity")),
+            net_profit_margin=self._to_float(row.get("netProfitMargin") or row.get("bottomLineProfitMargin")),
+            debt_to_equity=self._to_float(row.get("debtToEquityRatio")),
             period=self._to_str_or_none(row.get("period")),
             date=self._to_date(row.get("date")),
         )
