@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
 from jobs.scheduler import start_scheduler, stop_scheduler
-from routers import admin, calculations, comments, dashboard, edgar, etf_holdings, news, securities
+from routers import admin, calculations, comments, dashboard, edgar, etf_holdings, groups, maps, news, securities
 
 
 def configure_app_logging() -> None:
@@ -152,6 +152,8 @@ app.include_router(etf_holdings.router)
 app.include_router(admin.router)
 app.include_router(news.router)
 app.include_router(edgar.router)
+app.include_router(maps.router)
+app.include_router(groups.router)
 
 
 @app.get("/health")

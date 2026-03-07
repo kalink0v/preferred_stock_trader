@@ -439,15 +439,15 @@ Backend endpoints live in `backend/routers/dashboard.py` (shared with dashboard 
 
 D3.js treemap of parent companies (common stocks) grouped by GICS Industry.
 
-- [ ] **26.1** Install D3.js in frontend
-- [ ] **26.2** Create `GET /api/maps/common-stocks` backend endpoint
-- [ ] **26.3** Create treemap with test data (5 rectangles with labels)
-- [ ] **26.4** Feed real data: one tile per unique common stock, grouped by GICS Industry
-- [ ] **26.5** Color tiles by common stock daily change% (red → gray → green)
-- [ ] **26.6** Add tooltip on hover (symbol, company, price, change%, preferred count, avg CY, avg YTW)
-- [ ] **26.7** Add color toggle: change% vs average preferred CY
-- [ ] **26.8** Add size toggle: market cap vs preferred issue count
-- [ ] **26.9** Make tiles clickable (navigate to `/stock/{common_stock_symbol}`)
+- [x] **26.1** Install D3.js in frontend
+- [x] **26.2** Create `GET /api/maps/common-stocks` backend endpoint
+- [x] **26.3** Create treemap with test data (5 rectangles with labels)
+- [x] **26.4** Feed real data: one tile per unique common stock, grouped by GICS Industry
+- [x] **26.5** Color tiles by common stock daily change% (red → gray → green)
+- [x] **26.6** Add tooltip on hover (symbol, company, price, change%, preferred count, avg CY, avg YTW)
+- [x] **26.7** Add color toggle: change% vs average preferred CY
+- [x] **26.8** Add size toggle: market cap vs preferred issue count
+- [x] **26.9** Make tiles clickable (navigate to `/stock/{common_stock_symbol}`)
 
 ---
 
@@ -455,14 +455,14 @@ D3.js treemap of parent companies (common stocks) grouped by GICS Industry.
 
 Aggregate statistics by dimension.
 
-- [ ] **27.1** Create Groups page layout -- dropdown for grouping dimension
-- [ ] **27.2** Group by Sector (count, avg CY, avg YTW, total market cap)
-- [ ] **27.3** Group by Security Type
-- [ ] **27.4** Group by Seniority
-- [ ] **27.5** Group by Credit Rating bucket
-- [ ] **27.6** Group by Benchmark Type
-- [ ] **27.7** Group by Exchange
-- [ ] **27.8** Click a group row -> link to filtered screener
+- [x] **27.1** Create Groups page layout -- dropdown for grouping dimension
+- [x] **27.2** Group by Sector (count, avg CY, avg YTW, total market cap)
+- [x] **27.3** Group by Security Type
+- [x] **27.4** Group by Seniority
+- [x] **27.5** Group by Credit Rating bucket
+- [x] **27.6** Group by Benchmark Type
+- [x] **27.7** Group by Exchange
+- [x] **27.8** Click a group row -> link to filtered screener
 
 ---
 
@@ -686,8 +686,8 @@ Go live on the internet.
 | M23: Homepage | 11/11 | Complete |
 | M24: News | 0/9 | Not Started |
 | M25: Calendar | 7/7 | Complete |
-| M26: Maps | 0/9 | Not Started |
-| M27: Groups | 0/8 | Not Started |
+| M26: Maps | 9/9 | Complete |
+| M27: Groups | 8/8 | Complete |
 | M28: Yield Calc | 0/8 | Not Started |
 | M29: Security Detail | 13/13 | Complete |
 | M30: Common Stock | 6/6 | Complete |
@@ -699,4 +699,4 @@ Go live on the internet.
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
 | M38: Deploy | 0/10 | Not Started |
-| **TOTAL** | **114/~312** | **~37% complete** |
+| **TOTAL** | **123/~312** | **~39% complete** |

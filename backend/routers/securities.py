@@ -29,6 +29,7 @@ from models.price import Price
 from models.price_history import PriceHistory
 from models.security import Security
 from services.fmp_service import FMPService, FMPServiceError
+from services.grouping import grouping_expression_for_dimension
 
 # Step 20.6: 14 ETFs for ETF Holdings columns (shares)
 ETF_SYMBOLS = [
@@ -85,6 +86,17 @@ RATING_COLUMNS = {
     "fitch_outlook",
     "fitch_date",
 }
+GROUP_FILTER_QUERY_PARAMS = (
+    "sector",
+    "gics_industry",
+    "security_type",
+    "fi_type",
+    "rate_type",
+    "seniority",
+    "exchange",
+    "sp_rating_bucket",
+    "benchmark_type",
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["securities"])
@@ -107,6 +119,24 @@ async def _fetch_latest_benchmark_rates(db: AsyncSession) -> dict[str, float]:
         if row.benchmark_type not in latest:
             latest[row.benchmark_type] = float(row.rate_value)
     return latest
+
+
+def _apply_group_dimension_filters(
+    stmt,
+    count_stmt,
+    query_filters: dict[str, str | None],
+):
+    for dimension, raw_value in query_filters.items():
+        cleaned_value = (raw_value or "").strip()
+        if not cleaned_value:
+            continue
+
+        expr = grouping_expression_for_dimension(dimension)
+        condition = func.upper(expr) == cleaned_value.upper()
+        stmt = stmt.where(condition)
+        count_stmt = count_stmt.where(condition)
+
+    return stmt, count_stmt
 
 
 def _compute_etf_volume_pct(
@@ -430,6 +460,15 @@ async def get_securities(
     order: str = Query("asc", description="asc or desc"),
     search: str | None = Query(None, description="Filter by symbol or company name"),
     common_stock: str | None = Query(None, description="Filter by parent common stock symbol"),
+    sector: str | None = Query(None, description="Filter by sector"),
+    gics_industry: str | None = Query(None, description="Filter by GICS industry"),
+    security_type: str | None = Query(None, description="Filter by security type"),
+    fi_type: str | None = Query(None, description="Filter by FI type"),
+    rate_type: str | None = Query(None, description="Filter by rate type"),
+    seniority: str | None = Query(None, description="Filter by seniority"),
+    exchange: str | None = Query(None, description="Filter by exchange"),
+    sp_rating_bucket: str | None = Query(None, description="Filter by derived S&P rating bucket"),
+    benchmark_type: str | None = Query(None, description="Filter by benchmark type"),
     filter_model_json: str | None = Query(
         None, alias="filter", description="AG Grid filter model JSON"
     ),
@@ -566,6 +605,22 @@ async def get_securities(
         cs = common_stock.strip().upper()
         stmt = stmt.where(Security.common_stock_symbol == cs)
         count_stmt = count_stmt.where(Security.common_stock_symbol == cs)
+
+    stmt, count_stmt = _apply_group_dimension_filters(
+        stmt,
+        count_stmt,
+        {
+            "sector": sector,
+            "gics_industry": gics_industry,
+            "security_type": security_type,
+            "fi_type": fi_type,
+            "rate_type": rate_type,
+            "seniority": seniority,
+            "exchange": exchange,
+            "sp_rating_bucket": sp_rating_bucket,
+            "benchmark_type": benchmark_type,
+        },
+    )
 
     # Apply AG Grid filter model (Step 10.7)
     _extra_filter_cols = {

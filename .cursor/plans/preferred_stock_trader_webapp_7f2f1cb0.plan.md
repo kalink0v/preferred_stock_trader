@@ -696,46 +696,46 @@ Parent company page.
 ## Total Step Count
 
 
-| Milestone             | Steps          | What You Get                                     |
-| --------------------- | -------------- | ------------------------------------------------ |
-| M0: Reference Docs    | 7              | Context files for all agents                     |
-| M1: Dev Environment   | 5              | Tools installed                                  |
-| M2: Hello Frontend    | 4              | Next.js running in browser                       |
-| M3: App Shell         | 7              | Navigation + all page routes                     |
-| M4: Hello Backend     | 4              | FastAPI running                                  |
-| M5: Connect           | 5              | Frontend talks to backend                        |
-| M6: Database          | 8              | PostgreSQL + first table + test data             |
-| M7: Display Data      | 5              | Real data visible in browser                     |
-| M8: Full Schema       | 11             | All database tables                              |
-| M9: CSV Import        | 9              | All 700 securities loaded                        |
-| M10: AG Grid          | 10             | Professional screener table                      |
-| M11: CY Calc          | 9              | First yield calculation                          |
-| M12: Accum/Stripped   | 8              | Stripped prices + accrued div                    |
-| M13: YTC/YTM          | 12             | Most complex yield calcs                         |
-| M14: Float Logic      | 8              | Floating rate support                            |
-| M15: YTW Suite        | 8              | Complete yield engine                            |
-| M16: FRED API         | 6              | Live benchmark rates                             |
-| M17: FMP API          | 8              | Live stock prices                                |
-| M19: Dividends        | 6              | Live dividend data                               |
-| M20: All Columns      | 11             | Full 150+ column screener                        |
-| M21: ETF Holdings API | 8              | Automated ETF data via FMP                       |
-| M22: ETF Page         | 6              | ETF Holdings page                                |
-| M23: Homepage         | 11             | Dashboard with widgets                           |
-| M24: News             | 9              | News page + sections + audit + fetch             |
-| M25: Calendar         | 7              | Dividend + earnings calendar                     |
-| M26: Maps             | 9              | Treemap heatmap                                  |
-| M27: Groups           | 8              | Group statistics page                            |
-| M28: Yield Calc       | 8              | Interactive calculator                           |
-| M29: Security Detail  | 14             | Full security profile page                       |
-| M30: Common Stock     | 6              | Parent company page                              |
-| M31: Auth             | 8              | User login/register                              |
-| M32: Portfolio        | 10             | Portfolio tracking                               |
-| M33: SEC Filings      | 5              | SEC filings page                                 |
+| Milestone             | Steps          | What You Get                                      |
+| --------------------- | -------------- | ------------------------------------------------- |
+| M0: Reference Docs    | 7              | Context files for all agents                      |
+| M1: Dev Environment   | 5              | Tools installed                                   |
+| M2: Hello Frontend    | 4              | Next.js running in browser                        |
+| M3: App Shell         | 7              | Navigation + all page routes                      |
+| M4: Hello Backend     | 4              | FastAPI running                                   |
+| M5: Connect           | 5              | Frontend talks to backend                         |
+| M6: Database          | 8              | PostgreSQL + first table + test data              |
+| M7: Display Data      | 5              | Real data visible in browser                      |
+| M8: Full Schema       | 11             | All database tables                               |
+| M9: CSV Import        | 9              | All 700 securities loaded                         |
+| M10: AG Grid          | 10             | Professional screener table                       |
+| M11: CY Calc          | 9              | First yield calculation                           |
+| M12: Accum/Stripped   | 8              | Stripped prices + accrued div                     |
+| M13: YTC/YTM          | 12             | Most complex yield calcs                          |
+| M14: Float Logic      | 8              | Floating rate support                             |
+| M15: YTW Suite        | 8              | Complete yield engine                             |
+| M16: FRED API         | 6              | Live benchmark rates                              |
+| M17: FMP API          | 8              | Live stock prices                                 |
+| M19: Dividends        | 6              | Live dividend data                                |
+| M20: All Columns      | 11             | Full 150+ column screener                         |
+| M21: ETF Holdings API | 8              | Automated ETF data via FMP                        |
+| M22: ETF Page         | 6              | ETF Holdings page                                 |
+| M23: Homepage         | 11             | Dashboard with widgets                            |
+| M24: News             | 9              | News page + sections + audit + fetch              |
+| M25: Calendar         | 7              | Dividend + earnings calendar                      |
+| M26: Maps             | 9              | Treemap heatmap                                   |
+| M27: Groups           | 8              | Group statistics page                             |
+| M28: Yield Calc       | 8              | Interactive calculator                            |
+| M29: Security Detail  | 14             | Full security profile page                        |
+| M30: Common Stock     | 6              | Parent company page                               |
+| M31: Auth             | 8              | User login/register                               |
+| M32: Portfolio        | 10             | Portfolio tracking                                |
+| M33: SEC Filings      | 5              | SEC filings page                                  |
 | M34: Admin            | 17             | Admin data entry + ETF + news audit + job runners |
-| M35: Redis            | 6              | Caching layer                                    |
-| M36: Stripe           | 8              | Paid subscriptions                               |
-| M37: Polish           | 9              | Mobile, SEO, error handling                      |
-| M38: Deploy           | 10             | Live on the internet                             |
-| **TOTAL**             | **~312 steps** | **Complete product**                             |
+| M35: Redis            | 6              | Caching layer                                     |
+| M36: Stripe           | 8              | Paid subscriptions                                |
+| M37: Polish           | 9              | Mobile, SEO, error handling                       |
+| M38: Deploy           | 10             | Live on the internet                              |
+| **TOTAL**             | **~312 steps** | **Complete product**                              |
 
 

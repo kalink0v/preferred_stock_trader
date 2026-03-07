@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { AgGridReact } from "ag-grid-react";
 import { AllCommunityModule } from "ag-grid-community";
 import { AgGridProvider } from "ag-grid-react";
@@ -115,6 +117,49 @@ type SavedScreener = {
   columnState: object[];
   savedAt: string;
 };
+
+type SupportedGroupQueryParam =
+  | "sector"
+  | "gics_industry"
+  | "security_type"
+  | "fi_type"
+  | "rate_type"
+  | "seniority"
+  | "exchange"
+  | "sp_rating_bucket"
+  | "benchmark_type";
+
+type GroupPrefilter = {
+  key: SupportedGroupQueryParam;
+  label: string;
+  value: string;
+};
+
+const GROUP_QUERY_LABELS: Record<SupportedGroupQueryParam, string> = {
+  sector: "Sector",
+  gics_industry: "GICS Industry",
+  security_type: "Security Type",
+  fi_type: "FI Type",
+  rate_type: "Rate Type",
+  seniority: "Seniority",
+  exchange: "Exchange",
+  sp_rating_bucket: "S&P Rating Bucket",
+  benchmark_type: "Benchmark Type",
+};
+
+function buildGroupPrefilters(searchParams: { get(name: string): string | null }): GroupPrefilter[] {
+  return (Object.keys(GROUP_QUERY_LABELS) as SupportedGroupQueryParam[])
+    .map((key) => {
+      const value = searchParams.get(key)?.trim() ?? "";
+      if (!value) return null;
+      return {
+        key,
+        label: GROUP_QUERY_LABELS[key],
+        value,
+      };
+    })
+    .filter((value): value is GroupPrefilter => value !== null);
+}
 
 function loadSavedScreeners(): SavedScreener[] {
   try {
@@ -1226,7 +1271,8 @@ function buildSecuritiesUrl(
   sort: string,
   order: string,
   search: string | null,
-  filterModel: object | null
+  filterModel: object | null,
+  groupPrefilters: GroupPrefilter[]
 ): string {
   const params = new URLSearchParams();
   params.set("page", String(page));
@@ -1237,10 +1283,15 @@ function buildSecuritiesUrl(
   if (filterModel && Object.keys(filterModel).length > 0) {
     params.set("filter", JSON.stringify(filterModel));
   }
+  groupPrefilters.forEach((prefilter) => {
+    params.set(prefilter.key, prefilter.value);
+  });
   return `/api/securities?${params.toString()}`;
 }
 
-export default function ScreenerPage() {
+function ScreenerPageContent() {
+  const searchParams = useSearchParams();
+  const searchParamsKey = searchParams.toString();
   const [securities, setSecurities] = useState<Security[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1263,6 +1314,10 @@ export default function ScreenerPage() {
   const [pages, setPages] = useState(1);
   const limit = 50;
   const staleVisibleCount = securities.filter((row) => row.price_stale).length;
+  const groupPrefilters = useMemo(() => buildGroupPrefilters(searchParams), [searchParamsKey]);
+  const groupPrefilterKey = groupPrefilters
+    .map((prefilter) => `${prefilter.key}:${prefilter.value}`)
+    .join("|");
 
   const fetchSecurities = useCallback(() => {
     setLoading(true);
@@ -1272,7 +1327,8 @@ export default function ScreenerPage() {
       sortColumn,
       sortOrder,
       searchQuery || null,
-      filterModel
+      filterModel,
+      groupPrefilters
     );
     apiGet<PaginatedResponse>(url)
       .then((res) => {
@@ -1282,11 +1338,15 @@ export default function ScreenerPage() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load"))
       .finally(() => setLoading(false));
-  }, [page, limit, sortColumn, sortOrder, searchQuery, filterModel]);
+  }, [page, limit, sortColumn, sortOrder, searchQuery, filterModel, groupPrefilters]);
 
   useEffect(() => {
     fetchSecurities();
   }, [fetchSecurities]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [groupPrefilterKey]);
 
   useEffect(() => {
     setSavedScreeners(loadSavedScreeners());
@@ -1442,6 +1502,22 @@ export default function ScreenerPage() {
   return (
     <main className="p-6">
       <h1 className="mb-6 text-2xl font-bold">Screener</h1>
+      {groupPrefilters.length > 0 && (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-sky-800 bg-sky-950/30 px-4 py-3 text-sm text-sky-100">
+          <span className="font-medium">Applied group filter:</span>
+          {groupPrefilters.map((prefilter) => (
+            <span
+              key={`${prefilter.key}:${prefilter.value}`}
+              className="rounded border border-sky-700 bg-sky-900/40 px-2 py-1 text-xs"
+            >
+              {prefilter.label}: {prefilter.value}
+            </span>
+          ))}
+          <Link href="/screener" className="text-sky-300 underline hover:text-sky-200">
+            Clear
+          </Link>
+        </div>
+      )}
       <div className="mb-4 flex flex-wrap items-center gap-4">
         <input
           type="search"
@@ -1668,5 +1744,13 @@ export default function ScreenerPage() {
         </div>
       </div>
     </main>
+  );
+}
+
+export default function ScreenerPage() {
+  return (
+    <Suspense fallback={<main className="p-6 text-slate-300">Loading screener...</main>}>
+      <ScreenerPageContent />
+    </Suspense>
   );
 }
