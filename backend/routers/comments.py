@@ -2,25 +2,20 @@
 Comments API router.
 
 Step 29.12: list, create, vote, and delete comments for security detail pages.
-
-Auth note:
-    Full JWT auth is planned for Milestone 31. Until then, write endpoints use
-    a temporary `X-User-Id` header to identify the acting user. Admin deletes
-    can additionally use the same `X-Admin-Key` header pattern as admin routes.
 """
 
 from __future__ import annotations
 
 import math
-import os
 from collections import defaultdict
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from auth import get_current_user, get_optional_current_user
 from database import get_db
 from models.comment import Comment, CommentVote
 from models.security import Security
@@ -75,11 +70,6 @@ def _display_name_for_user(user: User) -> str:
     return f"User {user.id}"
 
 
-def _is_admin_request(x_admin_key: str | None) -> bool:
-    expected_key = os.getenv("ADMIN_API_KEY", "dev-admin-key-change-me")
-    return bool(x_admin_key and x_admin_key == expected_key)
-
-
 async def _get_security_by_symbol(db: AsyncSession, symbol: str) -> Security:
     normalized = symbol.strip().lower()
     result = await db.execute(
@@ -89,50 +79,6 @@ async def _get_security_by_symbol(db: AsyncSession, symbol: str) -> Security:
     if security is None:
         raise HTTPException(status_code=404, detail=f"Security '{symbol}' not found.")
     return security
-
-
-async def _get_current_user(
-    db: AsyncSession,
-    x_user_id: str | None,
-) -> User:
-    if not x_user_id:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Authentication required. Provide X-User-Id header.",
-        )
-
-    try:
-        user_id = int(x_user_id)
-    except (TypeError, ValueError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid X-User-Id header.",
-        ) from exc
-
-    result = await db.execute(select(User).where(User.id == user_id))
-    user = result.scalar_one_or_none()
-    if user is None:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="User not found for supplied X-User-Id header.",
-        )
-    return user
-
-
-async def _get_optional_current_user_id(
-    db: AsyncSession,
-    x_user_id: str | None,
-) -> int | None:
-    if not x_user_id:
-        return None
-
-    try:
-        user_id = int(x_user_id)
-    except (TypeError, ValueError):
-        return None
-
-    result = await db.execute(select(User.id).where(User.id == user_id))
-    return result.scalar_one_or_none()
 
 
 async def _get_comment_or_404(db: AsyncSession, comment_id: int) -> Comment:
@@ -194,12 +140,11 @@ async def list_comments(
     page: int = Query(1, ge=1),
     limit: int = Query(_DEFAULT_LIMIT, ge=1, le=_MAX_LIMIT),
     db: AsyncSession = Depends(get_db),
-    x_user_id: str | None = Header(None, alias="X-User-Id"),
-    x_admin_key: str | None = Header(None, alias="X-Admin-Key"),
+    current_user: User | None = Depends(get_optional_current_user),
 ) -> CommentPageResponse:
     security = await _get_security_by_symbol(db, symbol)
-    acting_user_id = await _get_optional_current_user_id(db, x_user_id)
-    is_admin = _is_admin_request(x_admin_key)
+    acting_user_id = current_user.id if current_user is not None else None
+    is_admin = bool(current_user and current_user.is_admin)
 
     normalized_sort = sort.strip().lower()
     if normalized_sort not in _ALLOWED_SORTS:
@@ -287,10 +232,10 @@ async def create_comment(
     symbol: str,
     body: CreateCommentRequest,
     db: AsyncSession = Depends(get_db),
-    x_user_id: str | None = Header(None, alias="X-User-Id"),
+    current_user: User = Depends(get_current_user),
 ) -> CommentResponse:
     security = await _get_security_by_symbol(db, symbol)
-    user = await _get_current_user(db, x_user_id)
+    user = current_user
 
     cleaned_body = body.body.strip()
     if not cleaned_body:
@@ -328,12 +273,12 @@ async def vote_on_comment(
     comment_id: int,
     body: VoteRequest,
     db: AsyncSession = Depends(get_db),
-    x_user_id: str | None = Header(None, alias="X-User-Id"),
+    current_user: User = Depends(get_current_user),
 ) -> VoteResponse:
     if body.value not in (-1, 1):
         raise HTTPException(status_code=400, detail="Vote value must be 1 or -1.")
 
-    user = await _get_current_user(db, x_user_id)
+    user = current_user
     comment = await _get_comment_or_404(db, comment_id)
 
     existing_vote = (
@@ -383,15 +328,13 @@ async def vote_on_comment(
 async def delete_comment(
     comment_id: int,
     db: AsyncSession = Depends(get_db),
-    x_user_id: str | None = Header(None, alias="X-User-Id"),
-    x_admin_key: str | None = Header(None, alias="X-Admin-Key"),
+    current_user: User = Depends(get_current_user),
 ) -> Response:
     comment = await _get_comment_or_404(db, comment_id)
-    is_admin = _is_admin_request(x_admin_key)
+    is_admin = current_user.is_admin
 
     if not is_admin:
-        user = await _get_current_user(db, x_user_id)
-        if comment.user_id != user.id:
+        if comment.user_id != current_user.id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="You may only delete your own comments unless you are an admin.",

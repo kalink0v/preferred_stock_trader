@@ -5,6 +5,17 @@ type RequestOptions = {
   headers?: HeadersInit;
 };
 
+export function buildAuthHeaders(accessToken?: string, headers?: HeadersInit): HeadersInit | undefined {
+  if (!accessToken) {
+    return headers;
+  }
+
+  return {
+    ...(headers ?? {}),
+    Authorization: `Bearer ${accessToken}`,
+  };
+}
+
 async function buildApiError(response: Response): Promise<Error> {
   const fallback = `API error: ${response.status} ${response.statusText}`;
 

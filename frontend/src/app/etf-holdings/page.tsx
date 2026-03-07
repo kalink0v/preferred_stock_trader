@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { apiGet } from "@/lib/apiClient";
+import { useSession } from "next-auth/react";
+import RequireAuth from "@/components/RequireAuth";
+import { apiGet, buildAuthHeaders } from "@/lib/apiClient";
 
 // 14 tracked preferred-stock ETFs (DATA_DICTIONARY.md §7)
 const ETF_OPTIONS: { symbol: string; name: string }[] = [
@@ -137,7 +139,9 @@ function ChangeBadge({ change }: { change: ChangeType }) {
 
 // ---- page ----
 
-export default function EtfHoldingsPage() {
+function EtfHoldingsPageContent() {
+  const { data: session } = useSession();
+  const accessToken = session?.accessToken;
   const [selectedEtf, setSelectedEtf] = useState<string>("PFF");
   const [availableDates, setAvailableDates] = useState<string[]>([]);
   const [selectedDate, setSelectedDate] = useState<string>("");
@@ -156,12 +160,15 @@ export default function EtfHoldingsPage() {
   const [compareFilter, setCompareFilter] = useState<ChangeType | "all">("all");
 
   const fetchHoldings = useCallback(async (etfSymbol: string, snapshotDate?: string) => {
+    if (!accessToken) return;
+
     setLoading(true);
     setError(null);
     try {
       const query = snapshotDate ? `?date=${encodeURIComponent(snapshotDate)}` : "";
       const res = await apiGet<HoldingsResponse>(
-        `/api/etf-holdings/${encodeURIComponent(etfSymbol)}${query}`
+        `/api/etf-holdings/${encodeURIComponent(etfSymbol)}${query}`,
+        { headers: buildAuthHeaders(accessToken) },
       );
       setHoldings(res);
     } catch (e) {
@@ -170,19 +177,22 @@ export default function EtfHoldingsPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [accessToken]);
 
   // Load available dates whenever ETF changes
   useEffect(() => {
     let cancelled = false;
 
     async function loadEtfData(): Promise<void> {
+      if (!accessToken) return;
+
       setLoading(true);
       setError(null);
       setCompareResult(null);
       try {
         const datesRes = await apiGet<DatesResponse>(
-          `/api/etf-holdings/${encodeURIComponent(selectedEtf)}/dates`
+          `/api/etf-holdings/${encodeURIComponent(selectedEtf)}/dates`,
+          { headers: buildAuthHeaders(accessToken) },
         );
         if (cancelled) return;
 
@@ -212,7 +222,7 @@ export default function EtfHoldingsPage() {
     return () => {
       cancelled = true;
     };
-  }, [selectedEtf, fetchHoldings]);
+  }, [accessToken, selectedEtf, fetchHoldings]);
 
   useEffect(() => {
     if (!selectedDate) return;
@@ -222,12 +232,13 @@ export default function EtfHoldingsPage() {
 
   // Run comparison
   const runCompare = useCallback(async () => {
-    if (!compareDateA || !compareDateB || compareDateA === compareDateB) return;
+    if (!accessToken || !compareDateA || !compareDateB || compareDateA === compareDateB) return;
     setCompareLoading(true);
     setCompareError(null);
     try {
       const res = await apiGet<CompareResponse>(
-        `/api/etf-holdings/${encodeURIComponent(selectedEtf)}/compare?date_a=${encodeURIComponent(compareDateA)}&date_b=${encodeURIComponent(compareDateB)}`
+        `/api/etf-holdings/${encodeURIComponent(selectedEtf)}/compare?date_a=${encodeURIComponent(compareDateA)}&date_b=${encodeURIComponent(compareDateB)}`,
+        { headers: buildAuthHeaders(accessToken) },
       );
       setCompareResult(res);
     } catch (e) {
@@ -236,7 +247,7 @@ export default function EtfHoldingsPage() {
     } finally {
       setCompareLoading(false);
     }
-  }, [selectedEtf, compareDateA, compareDateB]);
+  }, [accessToken, selectedEtf, compareDateA, compareDateB]);
 
   const totalMarketValue =
     holdings?.data?.reduce((sum, r) => sum + (r.market_value ?? 0), 0) ?? 0;
@@ -720,5 +731,17 @@ export default function EtfHoldingsPage() {
         )}
       </div>
     </main>
+  );
+}
+
+export default function EtfHoldingsPage() {
+  return (
+    <RequireAuth
+      redirectPath="/etf-holdings"
+      title="ETF Holdings"
+      description="ETF holdings snapshots and compare mode require a logged-in account."
+    >
+      <EtfHoldingsPageContent />
+    </RequireAuth>
   );
 }

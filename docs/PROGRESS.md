@@ -519,14 +519,14 @@ Parent company page.
 
 Login, register, JWT.
 
-- [ ] **31.1** Install NextAuth.js in frontend
-- [ ] **31.2** Create registration page (email + password)
-- [ ] **31.3** Create login page
-- [ ] **31.4** Create user table in DB with hashed passwords (bcrypt)
-- [ ] **31.5** Issue JWT tokens on login, validate in FastAPI
-- [ ] **31.6** Add Login/Register buttons to header (show username when logged in)
-- [ ] **31.7** Protect certain API routes (require auth)
-- [ ] **31.8** Add logout functionality
+- [x] **31.1** Install NextAuth.js in frontend
+- [x] **31.2** Create registration page (email + password)
+- [x] **31.3** Create login page
+- [x] **31.4** Create user table in DB with hashed passwords (bcrypt)
+- [x] **31.5** Issue JWT tokens on login, validate in FastAPI
+- [x] **31.6** Add Login/Register buttons to header (show username when logged in)
+- [x] **31.7** Protect certain API routes (require auth)
+- [x] **31.8** Add logout functionality
 
 ---
 
@@ -691,7 +691,7 @@ Go live on the internet.
 | M28: Yield Calc | 0/8 | Not Started |
 | M29: Security Detail | 13/13 | Complete |
 | M30: Common Stock | 6/6 | Complete |
-| M31: Auth | 0/8 | Not Started |
+| M31: Auth | 8/8 | Complete |
 | M32: Portfolio | 0/10 | Not Started |
 | M33: SEC Filings | 5/5 | Complete |
 | M34: Admin | 14/17 | In Progress |
@@ -699,4 +699,4 @@ Go live on the internet.
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
 | M38: Deploy | 0/10 | Not Started |
-| **TOTAL** | **123/~312** | **~39% complete** |
+| **TOTAL** | **131/~312** | **~42% complete** |

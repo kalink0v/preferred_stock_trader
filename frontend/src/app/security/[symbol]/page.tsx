@@ -4,7 +4,8 @@ import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { apiDelete, apiGet, apiPost } from "@/lib/apiClient";
+import { useSession } from "next-auth/react";
+import { apiDelete, apiGet, apiPost, buildAuthHeaders } from "@/lib/apiClient";
 
 const PriceChart = dynamic(() => import("@/components/PriceChart"), { ssr: false });
 
@@ -156,9 +157,6 @@ function frequencyLabel(freq: number | null): string {
     default: return freq != null ? `${freq}×/yr` : "—";
   }
 }
-
-const COMMENT_USER_ID_STORAGE_KEY = "pst_comment_user_id";
-const COMMENT_ADMIN_KEY_STORAGE_KEY = "pst_admin_api_key";
 
 // ---------------------------------------------------------------------------
 // Hero Section (Step 29.1)
@@ -1253,7 +1251,7 @@ function CommentCard({
             onClick={() => void onVote(comment.id, 1)}
             disabled={!canInteract || votingCommentId === comment.id}
             className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
-            title={canInteract ? "Upvote" : "Enter a User ID to vote"}
+            title={canInteract ? "Upvote" : "Log in to vote"}
           >
             ▲ {comment.upvotes}
           </button>
@@ -1262,7 +1260,7 @@ function CommentCard({
             onClick={() => void onVote(comment.id, -1)}
             disabled={!canInteract || votingCommentId === comment.id}
             className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:border-red-500 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50"
-            title={canInteract ? "Downvote" : "Enter a User ID to vote"}
+            title={canInteract ? "Downvote" : "Log in to vote"}
           >
             ▼ {comment.downvotes}
           </button>
@@ -1272,7 +1270,7 @@ function CommentCard({
               onClick={() => onOpenReply(isReplyOpen ? null : comment.id)}
               disabled={!canInteract}
               className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:border-blue-500 hover:text-blue-300 disabled:cursor-not-allowed disabled:opacity-50"
-              title={canInteract ? "Reply" : "Enter a User ID to reply"}
+              title={canInteract ? "Reply" : "Log in to reply"}
             >
               Reply
             </button>
@@ -1352,6 +1350,14 @@ function CommentCard({
 }
 
 function CommentsSection({ sec }: { sec: SecurityDetail }) {
+  const { data: session, status } = useSession();
+  const accessToken = session?.accessToken;
+  const userLabel =
+    session?.user?.displayName?.trim() ||
+    session?.user?.name?.trim() ||
+    session?.user?.email?.split("@", 1)[0] ||
+    "Your account";
+  const authLinksTarget = encodeURIComponent(`/security/${sec.symbol}`);
   const [comments, setComments] = useState<CommentItem[]>([]);
   const [sort, setSort] = useState<"newest" | "top">("newest");
   const [total, setTotal] = useState(0);
@@ -1360,8 +1366,6 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [userIdInput, setUserIdInput] = useState("");
-  const [adminKeyInput, setAdminKeyInput] = useState("");
   const [draft, setDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [replyToId, setReplyToId] = useState<number | null>(null);
@@ -1370,17 +1374,8 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
   const [votingCommentId, setVotingCommentId] = useState<number | null>(null);
   const [deletingCommentId, setDeletingCommentId] = useState<number | null>(null);
 
-  const trimmedUserId = userIdInput.trim();
-  const trimmedAdminKey = adminKeyInput.trim();
-  const canInteract = trimmedUserId.length > 0;
+  const canInteract = Boolean(accessToken);
   const hasMore = page < pages;
-
-  useEffect(() => {
-    const savedUserId = localStorage.getItem(COMMENT_USER_ID_STORAGE_KEY) ?? "";
-    const savedAdminKey = localStorage.getItem(COMMENT_ADMIN_KEY_STORAGE_KEY) ?? "";
-    setUserIdInput(savedUserId);
-    setAdminKeyInput(savedAdminKey);
-  }, []);
 
   const fetchComments = async (targetPage: number, append: boolean): Promise<void> => {
     if (append) {
@@ -1394,11 +1389,8 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
       const response = await apiGet<CommentsPageResponse>(
         `/api/securities/${encodeURIComponent(sec.symbol)}/comments?sort=${sort}&page=${targetPage}&limit=20`,
         {
-          headers: {
-            ...(trimmedUserId ? { "X-User-Id": trimmedUserId } : {}),
-            ...(trimmedAdminKey ? { "X-Admin-Key": trimmedAdminKey } : {}),
-          },
-        }
+          headers: buildAuthHeaders(accessToken),
+        },
       );
 
       setTotal(response.total);
@@ -1418,19 +1410,13 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
 
   useEffect(() => {
     void fetchComments(1, false);
-  }, [sec.symbol, sort, trimmedUserId, trimmedAdminKey]);
+  }, [accessToken, sec.symbol, sort]);
 
-  const authHeaders =
-    canInteract || trimmedAdminKey
-      ? {
-          ...(trimmedUserId ? { "X-User-Id": trimmedUserId } : {}),
-          ...(trimmedAdminKey ? { "X-Admin-Key": trimmedAdminKey } : {}),
-        }
-      : undefined;
+  const authHeaders = buildAuthHeaders(accessToken);
 
   const handleRootSubmit = async (): Promise<void> => {
     if (!canInteract) {
-      setError("Enter a temporary User ID to post comments.");
+      setError("Log in to post comments.");
       return;
     }
 
@@ -1456,7 +1442,7 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
 
   const handleReplySubmit = async (commentId: number): Promise<void> => {
     if (!canInteract) {
-      setError("Enter a temporary User ID to reply.");
+      setError("Log in to reply.");
       return;
     }
 
@@ -1483,7 +1469,7 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
 
   const handleVote = async (commentId: number, value: 1 | -1): Promise<void> => {
     if (!canInteract) {
-      setError("Enter a temporary User ID to vote.");
+      setError("Log in to vote on comments.");
       return;
     }
 
@@ -1504,8 +1490,8 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
   };
 
   const handleDelete = async (commentId: number): Promise<void> => {
-    if (!authHeaders) {
-      setError("Enter a User ID or admin key to delete comments.");
+    if (!authHeaders || !canInteract) {
+      setError("Log in to delete comments.");
       return;
     }
 
@@ -1564,58 +1550,32 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
       </div>
 
       <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] lg:items-end">
-          <div className="min-w-0">
-            <label htmlFor="comment-user-id" className="block text-xs font-medium text-slate-400">
-              Temporary User ID
-            </label>
-            <input
-              id="comment-user-id"
-              value={userIdInput}
-              onChange={(e) => {
-                const next = e.target.value;
-                setUserIdInput(next);
-                localStorage.setItem(COMMENT_USER_ID_STORAGE_KEY, next);
-              }}
-              placeholder="Enter your backend users.id"
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-blue-500"
-            />
-            <p className="mt-1 text-xs text-slate-500">
-              Temporary until Milestone 31 auth. Leave blank for read-only mode.
-            </p>
-          </div>
-          <div className="min-w-0">
-            <label htmlFor="comment-admin-key" className="block text-xs font-medium text-slate-400">
-              Admin Key (optional)
-            </label>
-            <input
-              id="comment-admin-key"
-              value={adminKeyInput}
-              onChange={(e) => {
-                const next = e.target.value;
-                setAdminKeyInput(next);
-                localStorage.setItem(COMMENT_ADMIN_KEY_STORAGE_KEY, next);
-              }}
-              placeholder="Enter X-Admin-Key to moderate any comment"
-              className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-blue-500"
-            />
-            <p className="mt-1 text-xs text-slate-500">
-              Optional. When valid, delete controls appear for every comment.
-            </p>
-          </div>
-          <div className="shrink-0 rounded border border-slate-800 bg-slate-900 px-3 py-2 text-xs text-slate-400">
-            {trimmedAdminKey ? (
-              <span>
-                Moderation mode <span className="font-semibold text-amber-300">enabled</span>
-              </span>
-            ) : canInteract ? (
-              <span>
-                Posting as <span className="font-mono text-slate-200">User #{trimmedUserId}</span>
-              </span>
-            ) : (
-              <span>Read-only mode</span>
-            )}
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-sm">
+          {status === "loading" ? (
+            <span className="text-slate-400">Checking your session...</span>
+          ) : canInteract ? (
+            <span className="text-slate-300">
+              Posting as <span className="font-semibold text-slate-100">{userLabel}</span>
+            </span>
+          ) : (
+            <span className="text-slate-400">
+              Read-only mode.{" "}
+              <Link
+                href={`/login?callbackUrl=${authLinksTarget}`}
+                className="text-blue-400 hover:text-blue-300 hover:underline"
+              >
+                Log in
+              </Link>{" "}
+              or{" "}
+              <Link
+                href={`/register?callbackUrl=${authLinksTarget}`}
+                className="text-blue-400 hover:text-blue-300 hover:underline"
+              >
+                register
+              </Link>{" "}
+              to comment.
+            </span>
+          )}
         </div>
 
         <div className="mt-4">
@@ -1625,7 +1585,7 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
             maxLength={2000}
             rows={4}
             disabled={!canInteract || submitting}
-            placeholder={canInteract ? "Write a comment..." : "Enter a User ID above to write a comment..."}
+            placeholder={canInteract ? "Write a comment..." : "Log in to write a comment..."}
             className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
           />
           <div className="mt-2 flex items-center justify-between gap-3">

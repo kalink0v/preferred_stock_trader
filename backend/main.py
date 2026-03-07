@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
 from jobs.scheduler import start_scheduler, stop_scheduler
-from routers import admin, calculations, comments, dashboard, edgar, etf_holdings, groups, maps, news, securities
+from routers import admin, auth, calculations, comments, dashboard, edgar, etf_holdings, groups, maps, news, securities
 
 
 def configure_app_logging() -> None:
@@ -145,6 +145,7 @@ app.add_middleware(
 )
 
 app.include_router(dashboard.router)   # must come before securities to avoid {symbol} wildcard swallowing static paths
+app.include_router(auth.router)
 app.include_router(securities.router)
 app.include_router(comments.router)
 app.include_router(calculations.router)

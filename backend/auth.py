@@ -1,0 +1,107 @@
+"""
+Authentication helpers and FastAPI auth dependencies.
+"""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime, timedelta, timezone
+
+import bcrypt
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from jose import JWTError, jwt
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from database import get_db
+from models.user import User
+
+JWT_ALGORITHM = "HS256"
+JWT_EXPIRES_SECONDS = 60 * 60 * 24
+JWT_SECRET = os.getenv("JWT_SECRET", "dev-jwt-secret-change-me")
+
+_bearer_scheme = HTTPBearer(auto_error=False)
+
+
+def hash_password(password: str) -> str:
+    """Hash a password with bcrypt."""
+    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+
+
+def verify_password(password: str, hashed_password: str) -> bool:
+    """Verify a plaintext password against a bcrypt hash."""
+    try:
+        return bcrypt.checkpw(password.encode("utf-8"), hashed_password.encode("utf-8"))
+    except ValueError:
+        return False
+
+
+def create_access_token(user: User, expires_seconds: int = JWT_EXPIRES_SECONDS) -> tuple[str, int]:
+    """Create a signed JWT for a user account."""
+    now = datetime.now(timezone.utc)
+    expires_at = now + timedelta(seconds=expires_seconds)
+    payload = {
+        "sub": str(user.id),
+        "email": user.email,
+        "is_admin": user.is_admin,
+        "iat": int(now.timestamp()),
+        "exp": int(expires_at.timestamp()),
+    }
+    token = jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+    return token, expires_seconds
+
+
+def _unauthorized(detail: str = "Authentication required.") -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=detail,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+async def _resolve_user_from_credentials(
+    db: AsyncSession,
+    credentials: HTTPAuthorizationCredentials | None,
+) -> User | None:
+    if credentials is None:
+        return None
+
+    if credentials.scheme.lower() != "bearer":
+        raise _unauthorized("Invalid authentication scheme.")
+
+    try:
+        payload = jwt.decode(
+            credentials.credentials,
+            JWT_SECRET,
+            algorithms=[JWT_ALGORITHM],
+        )
+        user_id = int(payload.get("sub", ""))
+    except (JWTError, TypeError, ValueError) as exc:
+        raise _unauthorized("Invalid or expired token.") from exc
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if user is None:
+        raise _unauthorized("User not found for supplied token.")
+
+    return user
+
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    db: AsyncSession = Depends(get_db),
+) -> User:
+    """Require a valid bearer token and return the current user."""
+    user = await _resolve_user_from_credentials(db, credentials)
+    if user is None:
+        raise _unauthorized()
+    return user
+
+
+async def get_optional_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    db: AsyncSession = Depends(get_db),
+) -> User | None:
+    """Return the current user when a bearer token is provided."""
+    return await _resolve_user_from_credentials(db, credentials)

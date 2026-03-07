@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { signOut, useSession } from "next-auth/react";
 import ThemeToggle from "@/components/ThemeToggle";
 
 const navigationLinks = [
@@ -15,11 +16,21 @@ const navigationLinks = [
   { href: "/groups", label: "Groups" },
   { href: "/yield-calculator", label: "Yield Calculator" },
   { href: "/portfolio", label: "Portfolio" },
-  { href: "/admin", label: "Admin" },
+  { href: "/admin", label: "Admin", adminOnly: true },
 ];
 
 export default function Header() {
   const pathname = usePathname();
+  const { data: session, status } = useSession();
+
+  const visibleLinks = navigationLinks.filter(
+    (link) => !link.adminOnly || session?.user?.isAdmin,
+  );
+  const userLabel =
+    session?.user?.displayName?.trim() ||
+    session?.user?.name?.trim() ||
+    session?.user?.email?.split("@", 1)[0] ||
+    "Account";
 
   const isLinkActive = (href: string): boolean => {
     if (href === "/") {
@@ -38,7 +49,7 @@ export default function Header() {
         <div className="flex items-center gap-4">
           <nav aria-label="Primary navigation" className="flex items-center">
             <ul className="flex flex-wrap items-center justify-end gap-x-5 gap-y-2 text-sm text-slate-700 dark:text-slate-300">
-              {navigationLinks.map((link) => (
+              {visibleLinks.map((link) => (
                 <li key={link.href}>
                   <Link
                     href={link.href}
@@ -55,6 +66,35 @@ export default function Header() {
               ))}
             </ul>
           </nav>
+          {status === "authenticated" ? (
+            <div className="flex items-center gap-2 text-sm">
+              <span className="rounded-full border border-slate-300 px-3 py-1 text-slate-700 dark:border-slate-700 dark:text-slate-200">
+                {userLabel}
+              </span>
+              <button
+                type="button"
+                onClick={() => void signOut({ callbackUrl: "/" })}
+                className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:border-slate-400 hover:text-slate-900 dark:border-slate-700 dark:text-slate-200 dark:hover:border-slate-500 dark:hover:text-slate-50"
+              >
+                Logout
+              </button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 text-sm">
+              <Link
+                href="/login"
+                className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:border-slate-400 hover:text-slate-900 dark:border-slate-700 dark:text-slate-200 dark:hover:border-slate-500 dark:hover:text-slate-50"
+              >
+                Login
+              </Link>
+              <Link
+                href="/register"
+                className="rounded-lg bg-blue-600 px-3 py-1.5 font-medium text-white hover:bg-blue-500"
+              >
+                Register
+              </Link>
+            </div>
+          )}
           <ThemeToggle />
         </div>
       </div>
