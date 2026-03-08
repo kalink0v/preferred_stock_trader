@@ -38,7 +38,7 @@ Install Node.js, Python, Git, Docker on Windows.
 
 Get a Next.js app running in the browser.
 
-- [x] **2.1** Create Next.js 14 app inside `frontend/` with TypeScript and App Router
+- [x] **2.1** Create Next.js app inside `frontend/` with TypeScript and App Router
 - [x] **2.2** Run it, open `http://localhost:3000`, see the default Next.js page
 - [x] **2.3** Add Tailwind CSS, show "Preferred Stock Trader" in styled text
 - [x] **2.4** Add dark background with light text (dark theme like Finviz)
@@ -563,18 +563,18 @@ Search EDGAR filings.
 
 Manual data entry for ratings, corrections, new securities, and operational ETF/news/data-pipeline controls.
 
-- [x] **34.1** Create `/admin` route protected by `X-Admin-Key` header (`ADMIN_API_KEY` env var)
+- [x] **34.1** Create `/admin` route protected for authenticated admin accounts
 - [x] **34.2** Credit Ratings entry form (S&P, Moody's, Fitch + outlook + date)
-- [ ] **34.3** Bulk CSV upload for ratings
+- [x] **34.3** Bulk CSV upload for ratings
 - [x] **34.4** Security data correction form (edit any field — 20 fields + 3 booleans)
-- [ ] **34.5** New security entry form
-- [ ] **34.6** Data quality dashboard (missing ratings, dividends, etc.)
+- [x] **34.5** New security entry form
+- [x] **34.6** Data quality dashboard (missing ratings, dividends, etc.)
 - [x] **34.7** ETF Holdings control panel: `GET /api/admin/etf-holdings/status` + `POST /api/admin/etf-holdings/fetch`; per-ETF status table with "Up to date" / "Missing YYYY-MM-DD" / "Running" badges; "Fetch Now" per ETF + "Fetch All Now"; auto-polls every 4 s while running. Expected-date logic: fund providers publish the *previous* weekday's data — "up to date" = `latest_date == expected_date`, not today.
 - [x] **34.8** Startup auto-fetch (`backend/main.py`): on every backend start, checks if all scraper ETFs have data for the expected date; triggers `run_scheduled_etf_holdings_fetch()` automatically if any are missing (5 s delay, skips weekends)
 - [x] **34.9** News Publisher Audit section in Admin: `GET /api/admin/news-publisher-audit` returns all `news_publisher_discoveries` rows; table shows site, first_seen, last_seen, article_count, is_classified, example_headline for analysis and classifier updates
 - [x] **34.10** News Fetch section in Admin: `POST /api/admin/news/fetch` runs `fetch_and_store_news()` once (blocks until complete; 409 if already running). "Run News Fetch" button and result panel (symbols_queried, articles_fetched, new, updated, skipped, errors).
 
-**Job Runner Extensions (added post-34.10):** All jobs that fetch or update data are now manually triggerable from the Admin panel. Each has a dedicated backend endpoint (all `POST`, all `X-Admin-Key`-protected, all return 409 if already running) and a corresponding UI section with a run button and a live results panel.
+**Job Runner Extensions (added post-34.10):** All jobs that fetch or update data are now manually triggerable from the Admin panel. Each has a dedicated backend endpoint (all `POST`, all admin-authenticated, all return 409 if already running) and a corresponding UI section with a run button and a live results panel.
 
 - [x] **34.11** **Prices Fetch** — `POST /api/admin/prices/fetch`: runs `fetch_and_store_prices_for_universe()`, upserts latest quotes into `prices` table, triggers CY recalculation. Result panel shows: requested_symbols, fetched_quotes, inserted, updated, missing, errors, recalculation_symbols.
 - [x] **34.12** **Dividends Fetch (daily)** — `POST /api/admin/dividends/fetch`: runs `fetch_and_store_dividends_daily()`, upserts recent dividend history, triggers CY recalculation for changed symbols. Result panel shows: requested, processed, inserted, updated, empty, failed, errors, recalculated.
@@ -583,6 +583,10 @@ Manual data entry for ratings, corrections, new securities, and operational ETF/
 - [x] **34.15** **Benchmark Rates Fetch** — `POST /api/admin/benchmarks/fetch`: runs `fetch_and_store_benchmark_rates()` (SOFR, T5Y, T10Y from FRED), triggers CY recalculation for all floaters. Result panel shows rates fetched, inserted/updated/failed, floaters recalculated.
 - [x] **34.16** **News Publisher Scout** — `POST /api/admin/news/scout`: runs `scout_news_publishers()` once. Result panel shows symbols_queried, articles_fetched, sites_seen, classified, unclassified, upserted.
 - [x] **34.17** **CY Calculations** — `POST /api/admin/calculations/run`: runs `run_cy_batch()` for all or specified symbols (comma/space-separated symbols input, blank = all). Result panel shows processed, updated, created, skipped.
+
+**Post-34 tooling update:** Frontend linting migrated to the current `Next.js 16` / `ESLint 9` setup. Replaced legacy `frontend/.eslintrc.json` + `next lint` with flat config in `frontend/eslint.config.mjs` and direct ESLint CLI via `npm run lint` (`eslint .`).
+
+**Post-34 admin auth hardening:** Admin access now uses authenticated user roles end-to-end. `/admin` is middleware-protected for admin accounts, the Admin link remains hidden for non-admin users, and backend `/api/admin/*` endpoints now require a valid bearer token with `users.is_admin = true` instead of a browser-entered shared `X-Admin-Key`.
 
 ---
 

@@ -82,6 +82,26 @@ export async function apiPost<TResponse, TBody = unknown>(
   return response.json() as Promise<TResponse>;
 }
 
+export async function apiPostForm<TResponse>(
+  path: string,
+  body: FormData,
+  options?: RequestOptions
+): Promise<TResponse> {
+  const baseUrl = getBaseUrl().replace(/\/$/, "");
+  const url = path.startsWith("/") ? `${baseUrl}${path}` : `${baseUrl}/${path}`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: options?.headers,
+    body,
+  });
+
+  if (!response.ok) {
+    throw await buildApiError(response);
+  }
+
+  return response.json() as Promise<TResponse>;
+}
+
 export async function apiPut<TResponse, TBody>(
   path: string,
   body: TBody,

@@ -1832,24 +1832,21 @@ The company name and CIK are displayed above the table as context.
 **Route**: `/admin`
 **Purpose**: Administrative panel for manual data entry, data quality monitoring, and operational controls (manual ETF fetch).
 
-**Authentication**: Protected by `X-Admin-Key` HTTP header matching the `ADMIN_API_KEY` environment variable (default: `dev-admin-key-change-me`). Key is saved to `localStorage` in the browser.
-
-> **Note**: Full data-quality dashboard and new security entry (Steps 34.5–34.6) are planned for a future sprint.
+**Authentication**: Protected for authenticated admin accounts only. The `/admin` route is gated in the frontend, and all `/api/admin/*` requests require a valid bearer token for a user with `is_admin = true`.
 
 ### Sections
 
 | Section | Status | Purpose |
 |---------|--------|---------|
-| **Access** | ✅ Live | Password field for `X-Admin-Key`; saved to `localStorage` |
 | **Load Security** | ✅ Live | Type-ahead search; loads a security's fields into the edit forms |
 | **Security Field Corrections** | ✅ Live | Edit 20 fields + 3 booleans for any security; `PUT /api/admin/securities/{symbol}` |
 | **Credit Ratings** | ✅ Live | Enter/update S&P, Moody's, Fitch ratings + outlook + date; `PUT /api/admin/credit-ratings/{symbol}` |
 | **ETF Holdings Data** | ✅ Live | Status table for all scraper ETFs; manual fetch trigger |
 | **News Fetch** | ✅ Live | "Run News Fetch" button runs `POST /api/admin/news/fetch` (same as scheduled job). Result panel shows symbols_queried, articles_fetched, new, updated, skipped, errors. Only one run at a time (409 if already running). |
 | **News Publisher Audit** | ✅ Live | Table of all rows from `news_publisher_discoveries` (site, first_seen, last_seen, article_count, is_classified, example_headline); use to add unclassified sites to `news_classifier.py` |
-| **Bulk CSV Upload** | 🔲 Planned | Upload a CSV of credit ratings for batch import |
-| **New Security Entry** | 🔲 Planned | Add a newly listed preferred stock |
-| **Data Quality Dashboard** | 🔲 Planned | Missing ratings, stale calculations, missing dividends counts |
+| **Bulk CSV Upload** | ✅ Live | Upload a UTF-8 CSV of credit ratings for batch import; `POST /api/admin/credit-ratings/bulk` |
+| **New Security Entry** | ✅ Live | Add a newly listed preferred stock and auto-load it into the edit forms; `POST /api/admin/securities` |
+| **Data Quality Dashboard** | ✅ Live | Counts + symbol lists for missing prices, ratings, dividends, dates, and stale calculations; `GET /api/admin/data-quality` |
 
 ### ETF Holdings Data Section
 
@@ -1888,7 +1885,10 @@ Displays all rows from `news_publisher_discoveries` (populated by the `scout_new
 | `GET /api/admin/securities/search?q=` | GET | Type-ahead security search |
 | `GET /api/admin/securities/{symbol}` | GET | Load full security + credit ratings |
 | `PUT /api/admin/securities/{symbol}` | PUT | Update security fields |
+| `POST /api/admin/securities` | POST | Create a new security |
 | `PUT /api/admin/credit-ratings/{symbol}` | PUT | Upsert credit ratings |
+| `POST /api/admin/credit-ratings/bulk` | POST | Bulk import ratings from CSV upload |
+| `GET /api/admin/data-quality` | GET | Data-completeness summary with counts + symbol samples |
 | `GET /api/admin/etf-holdings/status` | GET | Per-ETF status: `is_current`, `expected_date`, `latest_date`, `row_count`, `is_running` |
 | `POST /api/admin/etf-holdings/fetch` | POST | Trigger background fetch for `etf_symbols` (or all scraper ETFs if omitted) |
 | `POST /api/admin/news/fetch` | POST | Run news fetch job once; returns symbols_queried, articles_fetched, articles_inserted, articles_updated, articles_skipped, errors, message. 409 if already running. |

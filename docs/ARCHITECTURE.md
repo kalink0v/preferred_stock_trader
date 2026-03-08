@@ -113,7 +113,7 @@ proper indexing, JSONB for flexible fields (ETF delta arrays), full-text search 
 ```
 Preferred_Stock_Trader_WEBAPP/
 │
-├── frontend/                     # Next.js 14 application
+├── frontend/                     # Next.js 16 application
 │   ├── src/
 │   │   ├── app/                  # App Router pages
 │   │   │   ├── page.tsx          # Homepage
@@ -190,7 +190,7 @@ Preferred_Stock_Trader_WEBAPP/
 │   │   ├── calendar.py           # GET /api/calendar/dividends, /api/calendar/earnings, /api/economic-calendar (NOTE: calendar endpoints migrated to dashboard.py in M25)
 │   │   ├── portfolio.py          # CRUD /api/portfolios
 │   │   ├── auth.py               # POST /api/auth/login, /api/auth/register
-│   │   ├── admin.py              # Admin-only routes (X-Admin-Key): securities, credit-ratings, ETF holdings status/fetch, news/fetch, news-publisher-audit
+│   │   ├── admin.py              # Admin-only routes (bearer token + users.is_admin): securities, credit-ratings, ETF holdings status/fetch, news/fetch, news-publisher-audit
 │   │   ├── comments.py           # GET/POST /api/securities/{symbol}/comments, votes
 │   │   ├── stocks.py             # GET /api/stocks/{symbol} (common stock data via FMP)
 │   │   ├── maps.py               # GET /api/maps/common-stocks

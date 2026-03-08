@@ -2,6 +2,7 @@
 fastapi>=0.100.0
 uvicorn[standard]>=0.20.0
 apscheduler
+python-multipart
 
 # Testing (Step 11.2)
 pytest>=7.0.0

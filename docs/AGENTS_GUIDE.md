@@ -50,11 +50,12 @@ If these are unfamiliar, read `docs/FORMULAS.md` thoroughly — it has worked ex
 ### Frontend (Next.js + TypeScript)
 
 - **Language**: TypeScript in strict mode. No `any` types unless absolutely unavoidable (and add a comment explaining why).
-- **Framework**: Next.js 14 with App Router. Pages live in `frontend/src/app/`.
+- **Framework**: Next.js 16 with App Router. Pages live in `frontend/src/app/`.
 - **Styling**: Tailwind CSS only. No CSS modules, no styled-components, no inline style objects.
 - **Components**: Functional components only (no class components). Use React hooks.
 - **State management**: React state + context for now. No Redux or Zustand unless the project owner requests it.
 - **Data fetching**: Use the `apiClient` utility in `frontend/src/lib/apiClient.ts`. Do not use raw `fetch()` directly in components.
+- **Linting**: Frontend linting uses ESLint 9 flat config in `frontend/eslint.config.mjs`. Run `npm run lint` from `frontend/` (it calls `eslint .`).
 - **File naming**: `PascalCase` for components (`Header.tsx`), `camelCase` for utilities (`apiClient.ts`), `kebab-case` for route folders (`etf-holdings/`).
 
 ### Backend (Python + FastAPI)

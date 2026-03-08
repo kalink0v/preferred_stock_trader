@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { apiGet, apiPost, apiPut } from "@/lib/apiClient";
-
-const ADMIN_KEY_STORAGE_KEY = "pst_admin_api_key";
+import { useSession } from "next-auth/react";
+import RequireAdmin from "@/components/RequireAdmin";
+import { apiGet, apiPost, apiPostForm, apiPut, buildAuthHeaders } from "@/lib/apiClient";
 
 type EtfStatusEntry = {
   etf_symbol: string;
@@ -114,6 +114,13 @@ type CalculationsRunResponse = {
   message: string;
 };
 
+type BulkCreditRatingsUploadResponse = {
+  rows_processed: number;
+  rows_updated: number;
+  rows_skipped: number;
+  errors: string[];
+};
+
 type NewsPublisherAuditEntry = {
   id: number;
   site: string;
@@ -208,6 +215,33 @@ type RatingsForm = {
   fitch_date: string;
 };
 
+type NewSecurityForm = SecurityForm & {
+  symbol: string;
+};
+
+type DataQualityBucket = {
+  count: number;
+  symbols: SecuritySearchResult[];
+};
+
+type DataQualityResponse = {
+  total_securities: number;
+  missing_prices: number;
+  missing_credit_ratings: number;
+  missing_dividends_last_90d: number;
+  suspended_dividends: number;
+  stale_calculations: number;
+  missing_call_date: number;
+  missing_maturity_date: number;
+  missing_prices_details: DataQualityBucket;
+  missing_credit_ratings_details: DataQualityBucket;
+  missing_dividends_last_90d_details: DataQualityBucket;
+  suspended_dividends_details: DataQualityBucket;
+  stale_calculations_details: DataQualityBucket;
+  missing_call_date_details: DataQualityBucket;
+  missing_maturity_date_details: DataQualityBucket;
+};
+
 const EMPTY_SECURITY_FORM: SecurityForm = {
   company_name: "",
   common_stock_symbol: "",
@@ -246,6 +280,11 @@ const EMPTY_RATINGS_FORM: RatingsForm = {
   fitch_date: "",
 };
 
+const EMPTY_NEW_SECURITY_FORM: NewSecurityForm = {
+  symbol: "",
+  ...EMPTY_SECURITY_FORM,
+};
+
 const stringOrNull = (value: string): string | null => {
   const trimmed = value.trim();
   return trimmed ? trimmed : null;
@@ -258,9 +297,36 @@ const numberOrNull = (value: string): number | null => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
+const buildSecurityPayload = (form: SecurityForm) => ({
+  company_name: stringOrNull(form.company_name),
+  common_stock_symbol: stringOrNull(form.common_stock_symbol),
+  cusip: stringOrNull(form.cusip),
+  sector: stringOrNull(form.sector),
+  sic_classification: stringOrNull(form.sic_classification),
+  gics_industry: stringOrNull(form.gics_industry),
+  security_type: stringOrNull(form.security_type),
+  rate_type: stringOrNull(form.rate_type),
+  fi_type: stringOrNull(form.fi_type),
+  exchange: stringOrNull(form.exchange),
+  par: numberOrNull(form.par),
+  coupon: numberOrNull(form.coupon),
+  annual_amount: numberOrNull(form.annual_amount),
+  frequency: numberOrNull(form.frequency),
+  distribution_dates: stringOrNull(form.distribution_dates),
+  call_date: stringOrNull(form.call_date),
+  maturity_date: stringOrNull(form.maturity_date),
+  issue_size: numberOrNull(form.issue_size),
+  market_cap: numberOrNull(form.market_cap),
+  seniority: stringOrNull(form.seniority),
+  is_cumulative: form.is_cumulative,
+  is_suspended: form.is_suspended,
+  is_tax_deductible: form.is_tax_deductible,
+});
+
 export default function AdminPage() {
-  const [adminKeyInput, setAdminKeyInput] = useState("");
-  const [adminKey, setAdminKey] = useState("");
+  const { data: session } = useSession();
+  const accessToken = session?.accessToken;
+  const canUseAdminApi = Boolean(session?.user?.isAdmin && accessToken);
   const [symbolInput, setSymbolInput] = useState("");
   const [searchResults, setSearchResults] = useState<SecuritySearchResult[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -270,6 +336,12 @@ export default function AdminPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  // New Security section
+  const [newSecurityForm, setNewSecurityForm] = useState<NewSecurityForm>(EMPTY_NEW_SECURITY_FORM);
+  const [createSecurityLoading, setCreateSecurityLoading] = useState(false);
+  const [createSecurityError, setCreateSecurityError] = useState<string | null>(null);
+  const [createSecuritySuccess, setCreateSecuritySuccess] = useState<string | null>(null);
 
   // ETF Holdings section
   const [etfStatus, setEtfStatus] = useState<EtfHoldingsStatusResponse | null>(null);
@@ -287,6 +359,17 @@ export default function AdminPage() {
   const [auditData, setAuditData] = useState<NewsPublisherAuditResponse | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState<string | null>(null);
+
+  // Bulk CSV ratings upload
+  const [ratingsCsvFile, setRatingsCsvFile] = useState<File | null>(null);
+  const [ratingsCsvUploading, setRatingsCsvUploading] = useState(false);
+  const [ratingsCsvResult, setRatingsCsvResult] = useState<BulkCreditRatingsUploadResponse | null>(null);
+  const [ratingsCsvError, setRatingsCsvError] = useState<string | null>(null);
+
+  // Data quality dashboard
+  const [dataQuality, setDataQuality] = useState<DataQualityResponse | null>(null);
+  const [dataQualityLoading, setDataQualityLoading] = useState(false);
+  const [dataQualityError, setDataQualityError] = useState<string | null>(null);
 
   // Prices Fetch section
   const [pricesFetchRunning, setPricesFetchRunning] = useState(false);
@@ -327,14 +410,8 @@ export default function AdminPage() {
   const [calcError, setCalcError] = useState<string | null>(null);
 
   useEffect(() => {
-    const saved = localStorage.getItem(ADMIN_KEY_STORAGE_KEY) ?? "";
-    setAdminKey(saved);
-    setAdminKeyInput(saved);
-  }, []);
-
-  useEffect(() => {
     const query = symbolInput.trim();
-    if (!adminKey || query.length < 2) {
+    if (!canUseAdminApi || query.length < 2) {
       setSearchResults([]);
       setSearchLoading(false);
       return;
@@ -345,7 +422,7 @@ export default function AdminPage() {
       try {
         const results = await apiGet<SecuritySearchResult[]>(
           `/api/admin/securities/search?q=${encodeURIComponent(query)}&limit=8`,
-          { headers: { "X-Admin-Key": adminKey } }
+          { headers: buildAuthHeaders(accessToken) }
         );
         setSearchResults(results);
       } catch {
@@ -356,9 +433,9 @@ export default function AdminPage() {
     }, 250);
 
     return () => clearTimeout(timeoutId);
-  }, [symbolInput, adminKey]);
+  }, [symbolInput, canUseAdminApi, accessToken]);
 
-  const authHeaders = adminKey ? { "X-Admin-Key": adminKey } : undefined;
+  const authHeaders = buildAuthHeaders(accessToken);
 
   const applyResponseToForms = (data: AdminSecurityResponse) => {
     setActiveSymbol(data.symbol);
@@ -400,24 +477,15 @@ export default function AdminPage() {
     });
   };
 
-  const saveAdminKey = () => {
-    const next = adminKeyInput.trim();
-    localStorage.setItem(ADMIN_KEY_STORAGE_KEY, next);
-    setAdminKey(next);
-    setError(null);
-    setSuccess("Admin key saved locally.");
-  };
-
   // ── ETF Holdings helpers ──────────────────────────────────────────────────
 
-  const loadEtfStatus = async (key?: string) => {
-    const k = key ?? adminKey;
-    if (!k) return;
+  const loadEtfStatus = async () => {
+    if (!authHeaders) return;
     setEtfStatusLoading(true);
     try {
       const data = await apiGet<EtfHoldingsStatusResponse>(
         "/api/admin/etf-holdings/status",
-        { headers: { "X-Admin-Key": k } }
+        { headers: authHeaders }
       );
       setEtfStatus(data);
     } catch (err) {
@@ -428,8 +496,8 @@ export default function AdminPage() {
   };
 
   const triggerEtfFetch = async (symbols?: string[]) => {
-    if (!adminKey) {
-      setEtfError("Set your admin key first.");
+    if (!authHeaders) {
+      setEtfError("Your admin session is not ready.");
       return;
     }
     setEtfError(null);
@@ -438,7 +506,7 @@ export default function AdminPage() {
       const resp = await apiPost<EtfFetchResponse, { etf_symbols?: string[] }>(
         "/api/admin/etf-holdings/fetch",
         symbols ? { etf_symbols: symbols } : {},
-        { headers: { "X-Admin-Key": adminKey } }
+        { headers: authHeaders }
       );
       setEtfSuccess(resp.message);
       // Refresh status immediately, then poll while fetches are running
@@ -452,11 +520,11 @@ export default function AdminPage() {
   const startEtfPoll = () => {
     if (etfPollRef.current) return;
     etfPollRef.current = setInterval(async () => {
-      if (!adminKey) return;
+      if (!authHeaders) return;
       try {
         const data = await apiGet<EtfHoldingsStatusResponse>(
           "/api/admin/etf-holdings/status",
-          { headers: { "X-Admin-Key": adminKey } }
+          { headers: authHeaders }
         );
         setEtfStatus(data);
         const anyRunning = data.etfs.some((e) => e.is_running);
@@ -474,8 +542,8 @@ export default function AdminPage() {
   // ── News Fetch (manual run) helpers ────────────────────────────────────────
 
   const runNewsFetch = async () => {
-    if (!adminKey) {
-      setNewsFetchError("Set your admin key first.");
+    if (!authHeaders) {
+      setNewsFetchError("Your admin session is not ready.");
       return;
     }
     setNewsFetchError(null);
@@ -485,7 +553,7 @@ export default function AdminPage() {
       const data = await apiPost<NewsFetchResponse, void>(
         "/api/admin/news/fetch",
         undefined,
-        { headers: { "X-Admin-Key": adminKey } }
+        { headers: authHeaders }
       );
       setNewsFetchResult(data);
     } catch (err) {
@@ -497,15 +565,14 @@ export default function AdminPage() {
 
   // ── News Publisher Audit helpers ───────────────────────────────────────────
 
-  const loadAudit = async (key?: string) => {
-    const k = key ?? adminKey;
-    if (!k) return;
+  const loadAudit = async () => {
+    if (!authHeaders) return;
     setAuditLoading(true);
     setAuditError(null);
     try {
       const data = await apiGet<NewsPublisherAuditResponse>(
         "/api/admin/news-publisher-audit",
-        { headers: { "X-Admin-Key": k } }
+        { headers: authHeaders }
       );
       setAuditData(data);
     } catch (err) {
@@ -515,11 +582,29 @@ export default function AdminPage() {
     }
   };
 
-  // Load ETF status and audit when admin key becomes available
+  const loadDataQuality = async () => {
+    if (!authHeaders) return;
+    setDataQualityLoading(true);
+    setDataQualityError(null);
+    try {
+      const data = await apiGet<DataQualityResponse>(
+        "/api/admin/data-quality",
+        { headers: authHeaders }
+      );
+      setDataQuality(data);
+    } catch (err) {
+      setDataQualityError(err instanceof Error ? err.message : "Failed to load data quality.");
+    } finally {
+      setDataQualityLoading(false);
+    }
+  };
+
+  // Load admin data when an authenticated admin session is available
   useEffect(() => {
-    if (adminKey) {
-      loadEtfStatus(adminKey);
-      loadAudit(adminKey);
+    if (canUseAdminApi) {
+      loadEtfStatus();
+      loadAudit();
+      loadDataQuality();
     }
     return () => {
       if (etfPollRef.current) {
@@ -528,18 +613,18 @@ export default function AdminPage() {
       }
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [adminKey]);
+  }, [canUseAdminApi]);
 
   // ── Prices Fetch helpers ────────────────────────────────────────────────
 
   const runPricesFetch = async () => {
-    if (!adminKey) { setPricesFetchError("Set your admin key first."); return; }
+    if (!authHeaders) { setPricesFetchError("Your admin session is not ready."); return; }
     setPricesFetchError(null);
     setPricesFetchResult(null);
     setPricesFetchRunning(true);
     try {
       const data = await apiPost<PricesFetchResponse, void>(
-        "/api/admin/prices/fetch", undefined, { headers: { "X-Admin-Key": adminKey } }
+        "/api/admin/prices/fetch", undefined, { headers: authHeaders }
       );
       setPricesFetchResult(data);
     } catch (err) {
@@ -552,13 +637,13 @@ export default function AdminPage() {
   // ── Dividends Fetch helpers ─────────────────────────────────────────────
 
   const runDividendsFetch = async () => {
-    if (!adminKey) { setDividendsFetchError("Set your admin key first."); return; }
+    if (!authHeaders) { setDividendsFetchError("Your admin session is not ready."); return; }
     setDividendsFetchError(null);
     setDividendsFetchResult(null);
     setDividendsFetchRunning(true);
     try {
       const data = await apiPost<DividendsFetchResponse, void>(
-        "/api/admin/dividends/fetch", undefined, { headers: { "X-Admin-Key": adminKey } }
+        "/api/admin/dividends/fetch", undefined, { headers: authHeaders }
       );
       setDividendsFetchResult(data);
     } catch (err) {
@@ -571,13 +656,13 @@ export default function AdminPage() {
   // ── Dividends Backfill helpers ──────────────────────────────────────────
 
   const runDividendsBackfill = async () => {
-    if (!adminKey) { setDividendsBackfillError("Set your admin key first."); return; }
+    if (!authHeaders) { setDividendsBackfillError("Your admin session is not ready."); return; }
     setDividendsBackfillError(null);
     setDividendsBackfillResult(null);
     setDividendsBackfillRunning(true);
     try {
       const data = await apiPost<DividendsBackfillResponse, void>(
-        "/api/admin/dividends/backfill", undefined, { headers: { "X-Admin-Key": adminKey } }
+        "/api/admin/dividends/backfill", undefined, { headers: authHeaders }
       );
       setDividendsBackfillResult(data);
     } catch (err) {
@@ -590,7 +675,7 @@ export default function AdminPage() {
   // ── Price History Backfill helpers ─────────────────────────────────────
 
   const runPriceHistoryBackfill = async () => {
-    if (!adminKey) { setPriceHistoryError("Set your admin key first."); return; }
+    if (!authHeaders) { setPriceHistoryError("Your admin session is not ready."); return; }
     setPriceHistoryError(null);
     setPriceHistoryResult(null);
     setPriceHistoryRunning(true);
@@ -601,7 +686,7 @@ export default function AdminPage() {
           from_date: priceHistoryFromDate.trim() || undefined,
           to_date: priceHistoryToDate.trim() || undefined,
         },
-        { headers: { "X-Admin-Key": adminKey } }
+        { headers: authHeaders }
       );
       setPriceHistoryResult(data);
     } catch (err) {
@@ -614,13 +699,13 @@ export default function AdminPage() {
   // ── Benchmarks Fetch helpers ────────────────────────────────────────────
 
   const runBenchmarksFetch = async () => {
-    if (!adminKey) { setBenchmarksFetchError("Set your admin key first."); return; }
+    if (!authHeaders) { setBenchmarksFetchError("Your admin session is not ready."); return; }
     setBenchmarksFetchError(null);
     setBenchmarksFetchResult(null);
     setBenchmarksFetchRunning(true);
     try {
       const data = await apiPost<BenchmarksFetchResponse, void>(
-        "/api/admin/benchmarks/fetch", undefined, { headers: { "X-Admin-Key": adminKey } }
+        "/api/admin/benchmarks/fetch", undefined, { headers: authHeaders }
       );
       setBenchmarksFetchResult(data);
     } catch (err) {
@@ -633,13 +718,13 @@ export default function AdminPage() {
   // ── News Scout helpers ──────────────────────────────────────────────────
 
   const runNewsScout = async () => {
-    if (!adminKey) { setNewsScoutError("Set your admin key first."); return; }
+    if (!authHeaders) { setNewsScoutError("Your admin session is not ready."); return; }
     setNewsScoutError(null);
     setNewsScoutResult(null);
     setNewsScoutRunning(true);
     try {
       const data = await apiPost<NewsScoutResponse, void>(
-        "/api/admin/news/scout", undefined, { headers: { "X-Admin-Key": adminKey } }
+        "/api/admin/news/scout", undefined, { headers: authHeaders }
       );
       setNewsScoutResult(data);
     } catch (err) {
@@ -652,7 +737,7 @@ export default function AdminPage() {
   // ── Calculations helpers ────────────────────────────────────────────────
 
   const runCalculations = async () => {
-    if (!adminKey) { setCalcError("Set your admin key first."); return; }
+    if (!authHeaders) { setCalcError("Your admin session is not ready."); return; }
     setCalcError(null);
     setCalcResult(null);
     setCalcRunning(true);
@@ -663,7 +748,7 @@ export default function AdminPage() {
       const data = await apiPost<CalculationsRunResponse, { symbols: string[] | null }>(
         "/api/admin/calculations/run",
         { symbols },
-        { headers: { "X-Admin-Key": adminKey } }
+        { headers: authHeaders }
       );
       setCalcResult(data);
     } catch (err) {
@@ -679,8 +764,8 @@ export default function AdminPage() {
       setError("Enter a symbol to load.");
       return;
     }
-    if (!adminKey) {
-      setError("Set your admin key first.");
+    if (!authHeaders) {
+      setError("Your admin session is not ready.");
       return;
     }
 
@@ -701,13 +786,45 @@ export default function AdminPage() {
     }
   };
 
+  const createSecurity = async () => {
+    if (!authHeaders) {
+      setCreateSecurityError("Your admin session is not ready.");
+      return;
+    }
+
+    setCreateSecurityLoading(true);
+    setCreateSecurityError(null);
+    setCreateSecuritySuccess(null);
+    try {
+      const payload = {
+        symbol: newSecurityForm.symbol.trim().toUpperCase(),
+        ...buildSecurityPayload(newSecurityForm),
+      };
+      const created = await apiPost<AdminSecurityResponse, typeof payload>(
+        "/api/admin/securities",
+        payload,
+        { headers: authHeaders }
+      );
+      applyResponseToForms(created);
+      setSymbolInput(created.symbol);
+      setSearchResults([]);
+      setNewSecurityForm(EMPTY_NEW_SECURITY_FORM);
+      setCreateSecuritySuccess(`Created ${created.symbol} and loaded it into the editor.`);
+      await loadDataQuality();
+    } catch (err) {
+      setCreateSecurityError(err instanceof Error ? err.message : "Failed to create security.");
+    } finally {
+      setCreateSecurityLoading(false);
+    }
+  };
+
   const saveSecurityFields = async () => {
     if (!activeSymbol) {
       setError("Load a symbol first.");
       return;
     }
-    if (!adminKey) {
-      setError("Set your admin key first.");
+    if (!authHeaders) {
+      setError("Your admin session is not ready.");
       return;
     }
 
@@ -715,31 +832,7 @@ export default function AdminPage() {
     setError(null);
     setSuccess(null);
     try {
-      const payload = {
-        company_name: stringOrNull(securityForm.company_name),
-        common_stock_symbol: stringOrNull(securityForm.common_stock_symbol),
-        cusip: stringOrNull(securityForm.cusip),
-        sector: stringOrNull(securityForm.sector),
-        sic_classification: stringOrNull(securityForm.sic_classification),
-        gics_industry: stringOrNull(securityForm.gics_industry),
-        security_type: stringOrNull(securityForm.security_type),
-        rate_type: stringOrNull(securityForm.rate_type),
-        fi_type: stringOrNull(securityForm.fi_type),
-        exchange: stringOrNull(securityForm.exchange),
-        par: numberOrNull(securityForm.par),
-        coupon: numberOrNull(securityForm.coupon),
-        annual_amount: numberOrNull(securityForm.annual_amount),
-        frequency: numberOrNull(securityForm.frequency),
-        distribution_dates: stringOrNull(securityForm.distribution_dates),
-        call_date: stringOrNull(securityForm.call_date),
-        maturity_date: stringOrNull(securityForm.maturity_date),
-        issue_size: numberOrNull(securityForm.issue_size),
-        market_cap: numberOrNull(securityForm.market_cap),
-        seniority: stringOrNull(securityForm.seniority),
-        is_cumulative: securityForm.is_cumulative,
-        is_suspended: securityForm.is_suspended,
-        is_tax_deductible: securityForm.is_tax_deductible,
-      };
+      const payload = buildSecurityPayload(securityForm);
       const updated = await apiPut<AdminSecurityResponse, typeof payload>(
         `/api/admin/securities/${encodeURIComponent(activeSymbol)}`,
         payload,
@@ -747,6 +840,7 @@ export default function AdminPage() {
       );
       applyResponseToForms(updated);
       setSuccess(`Updated security fields for ${updated.symbol}.`);
+      await loadDataQuality();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save security fields.");
     } finally {
@@ -759,8 +853,8 @@ export default function AdminPage() {
       setError("Load a symbol first.");
       return;
     }
-    if (!adminKey) {
-      setError("Set your admin key first.");
+    if (!authHeaders) {
+      setError("Your admin session is not ready.");
       return;
     }
 
@@ -786,6 +880,7 @@ export default function AdminPage() {
       );
       applyResponseToForms(updated);
       setSuccess(`Updated credit ratings for ${updated.symbol}.`);
+      await loadDataQuality();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save ratings.");
     } finally {
@@ -793,35 +888,164 @@ export default function AdminPage() {
     }
   };
 
+  const uploadRatingsCsv = async () => {
+    if (!authHeaders) {
+      setRatingsCsvError("Your admin session is not ready.");
+      return;
+    }
+    if (!ratingsCsvFile) {
+      setRatingsCsvError("Choose a CSV file first.");
+      return;
+    }
+
+    setRatingsCsvUploading(true);
+    setRatingsCsvError(null);
+    setRatingsCsvResult(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", ratingsCsvFile);
+      const result = await apiPostForm<BulkCreditRatingsUploadResponse>(
+        "/api/admin/credit-ratings/bulk",
+        formData,
+        { headers: authHeaders }
+      );
+      setRatingsCsvResult(result);
+      await loadDataQuality();
+    } catch (err) {
+      setRatingsCsvError(err instanceof Error ? err.message : "CSV upload failed.");
+    } finally {
+      setRatingsCsvUploading(false);
+    }
+  };
+
   return (
-    <main className="mx-auto w-full max-w-7xl space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-100">Admin Panel</h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Protected data correction workspace for manual edits.
-        </p>
-      </div>
+    <RequireAdmin
+      redirectPath="/admin"
+      title="Admin Panel"
+      description="Log in with an admin account to access admin tools."
+    >
+      <main className="mx-auto w-full max-w-7xl space-y-6 p-6">
+        <div>
+          <h1 className="text-2xl font-bold text-slate-100">Admin Panel</h1>
+          <p className="mt-1 text-sm text-slate-400">
+            Protected data correction workspace for admin accounts.
+          </p>
+        </div>
 
       <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
-        <h2 className="mb-3 text-lg font-semibold text-slate-100">Access</h2>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="min-w-[320px] flex-1">
-            <span className="mb-1 block text-sm text-slate-300">Admin API Key</span>
+        <div className="mb-3 flex items-center justify-between">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">New Security Entry</h2>
+            <p className="mt-1 text-xs text-slate-400">
+              Add a newly listed preferred stock or baby bond, then continue editing it below.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setNewSecurityForm(EMPTY_NEW_SECURITY_FORM);
+                setCreateSecurityError(null);
+                setCreateSecuritySuccess(null);
+              }}
+              className="rounded bg-slate-700 px-4 py-2 text-sm font-medium text-slate-100 hover:bg-slate-600"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              onClick={createSecurity}
+              disabled={!canUseAdminApi || createSecurityLoading}
+              className="rounded bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-60"
+            >
+              {createSecurityLoading ? "Creating..." : "Create Security"}
+            </button>
+          </div>
+        </div>
+        {createSecurityError ? <p className="mb-3 text-sm text-red-400">{createSecurityError}</p> : null}
+        {createSecuritySuccess ? <p className="mb-3 text-sm text-green-400">{createSecuritySuccess}</p> : null}
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+          <label>
+            <span className="mb-1 block text-sm text-slate-300">Symbol</span>
             <input
-              type="password"
-              value={adminKeyInput}
-              onChange={(e) => setAdminKeyInput(e.target.value)}
+              type="text"
+              value={newSecurityForm.symbol}
+              onChange={(e) =>
+                setNewSecurityForm((prev) => ({ ...prev, symbol: e.target.value.toUpperCase() }))
+              }
               className="w-full rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
-              placeholder="Enter X-Admin-Key value"
+              placeholder="ABRPD"
             />
           </label>
-          <button
-            type="button"
-            onClick={saveAdminKey}
-            className="rounded bg-slate-700 px-4 py-2 text-sm font-medium text-slate-100 hover:bg-slate-600"
-          >
-            Save Key
-          </button>
+          {(
+            [
+              ["company_name", "Company Name"],
+              ["common_stock_symbol", "Common Stock Symbol"],
+              ["cusip", "CUSIP"],
+              ["sector", "Sector"],
+              ["sic_classification", "SIC Classification"],
+              ["gics_industry", "GICS Industry"],
+              ["security_type", "Security Type"],
+              ["rate_type", "Rate Type"],
+              ["fi_type", "FI Type"],
+              ["exchange", "Exchange"],
+              ["par", "Par"],
+              ["coupon", "Coupon"],
+              ["annual_amount", "Annual Amount"],
+              ["frequency", "Frequency"],
+              ["distribution_dates", "Distribution Dates"],
+              ["call_date", "Call Date (YYYY-MM-DD)"],
+              ["maturity_date", "Maturity Date (YYYY-MM-DD)"],
+              ["issue_size", "Issue Size"],
+              ["market_cap", "Market Cap"],
+              ["seniority", "Seniority"],
+            ] as Array<[keyof SecurityForm, string]>
+          ).map(([key, label]) => (
+            <label key={key}>
+              <span className="mb-1 block text-sm text-slate-300">{label}</span>
+              <input
+                type="text"
+                value={String(newSecurityForm[key])}
+                onChange={(e) =>
+                  setNewSecurityForm((prev) => ({ ...prev, [key]: e.target.value }))
+                }
+                className="w-full rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
+              />
+            </label>
+          ))}
+          <label className="flex items-center gap-2 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={newSecurityForm.is_cumulative}
+              onChange={(e) =>
+                setNewSecurityForm((prev) => ({ ...prev, is_cumulative: e.target.checked }))
+              }
+            />
+            Is Cumulative
+          </label>
+          <label className="flex items-center gap-2 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={newSecurityForm.is_suspended}
+              onChange={(e) =>
+                setNewSecurityForm((prev) => ({ ...prev, is_suspended: e.target.checked }))
+              }
+            />
+            Is Suspended
+          </label>
+          <label className="flex items-center gap-2 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={newSecurityForm.is_tax_deductible}
+              onChange={(e) =>
+                setNewSecurityForm((prev) => ({
+                  ...prev,
+                  is_tax_deductible: e.target.checked,
+                }))
+              }
+            />
+            Is Tax Deductible
+          </label>
         </div>
       </section>
 
@@ -875,6 +1099,94 @@ export default function AdminPage() {
 
       {error ? <p className="text-sm text-red-400">{error}</p> : null}
       {success ? <p className="text-sm text-green-400">{success}</p> : null}
+
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Data Quality Dashboard</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Summary counts for missing prices, ratings, dividends, dates, and stale calculations.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => loadDataQuality()}
+            disabled={!canUseAdminApi || dataQualityLoading}
+            className="rounded bg-slate-700 px-3 py-2 text-sm font-medium text-slate-100 hover:bg-slate-600 disabled:opacity-50"
+          >
+            {dataQualityLoading ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
+
+        {dataQualityError ? <p className="mb-3 text-sm text-red-400">{dataQualityError}</p> : null}
+
+        {dataQuality ? (
+          <>
+            <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+              {[
+                ["Total Securities", dataQuality.total_securities, "text-slate-100"],
+                ["Missing Prices", dataQuality.missing_prices, "text-amber-300"],
+                ["Missing Ratings", dataQuality.missing_credit_ratings, "text-amber-300"],
+                ["Missing Dividends (90d)", dataQuality.missing_dividends_last_90d, "text-amber-300"],
+                ["Suspended Dividends", dataQuality.suspended_dividends, "text-red-300"],
+                ["Stale Calculations", dataQuality.stale_calculations, "text-amber-300"],
+                ["Missing Call Date", dataQuality.missing_call_date, "text-slate-300"],
+                ["Missing Maturity Date", dataQuality.missing_maturity_date, "text-slate-300"],
+              ].map(([label, value, valueClass]) => (
+                <div key={label} className="rounded border border-slate-700 bg-slate-800/60 p-3">
+                  <div className="text-xs uppercase tracking-wide text-slate-500">{label}</div>
+                  <div className={`mt-2 text-2xl font-semibold ${valueClass}`}>{value}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+              {[
+                { label: "Missing Prices", bucket: dataQuality.missing_prices_details },
+                { label: "Missing Credit Ratings", bucket: dataQuality.missing_credit_ratings_details },
+                { label: "Missing Dividends (Last 90d)", bucket: dataQuality.missing_dividends_last_90d_details },
+                { label: "Suspended Dividends", bucket: dataQuality.suspended_dividends_details },
+                { label: "Stale Calculations", bucket: dataQuality.stale_calculations_details },
+                { label: "Missing Call Date", bucket: dataQuality.missing_call_date_details },
+                { label: "Missing Maturity Date", bucket: dataQuality.missing_maturity_date_details },
+              ].map(({ label, bucket }) => (
+                <div key={label} className="rounded border border-slate-700 bg-slate-800/40 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <h3 className="text-sm font-semibold text-slate-200">{label}</h3>
+                    <span className="text-xs text-slate-500">{bucket.count} total</span>
+                  </div>
+                  {bucket.symbols.length > 0 ? (
+                    <div className="max-h-56 overflow-auto">
+                      <table className="w-full border-collapse text-sm">
+                        <thead>
+                          <tr className="border-b border-slate-700">
+                            <th className="py-2 pr-3 text-left font-medium text-slate-400">Symbol</th>
+                            <th className="py-2 text-left font-medium text-slate-400">Company</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {bucket.symbols.map((item: SecuritySearchResult) => (
+                            <tr key={`${label}-${item.symbol}`} className="border-b border-slate-800 last:border-b-0">
+                              <td className="py-2 pr-3 font-mono text-slate-200">{item.symbol}</td>
+                              <td className="py-2 text-slate-400">{item.company_name}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-slate-500">No symbols in this bucket.</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </>
+        ) : canUseAdminApi ? (
+          <p className="text-sm text-slate-400">Loading data quality…</p>
+        ) : (
+          <p className="text-sm text-slate-500">Checking admin access…</p>
+        )}
+      </section>
 
       <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
         <div className="mb-3 flex items-center justify-between">
@@ -983,7 +1295,7 @@ export default function AdminPage() {
             <button
               type="button"
               onClick={() => loadEtfStatus()}
-              disabled={!adminKey || etfStatusLoading}
+              disabled={!canUseAdminApi || etfStatusLoading}
               className="rounded bg-slate-700 px-3 py-2 text-sm font-medium text-slate-100 hover:bg-slate-600 disabled:opacity-50"
             >
               {etfStatusLoading ? "Refreshing…" : "Refresh Status"}
@@ -991,7 +1303,7 @@ export default function AdminPage() {
             <button
               type="button"
               onClick={() => triggerEtfFetch()}
-              disabled={!adminKey || (etfStatus?.etfs.every((e) => e.is_running) ?? false)}
+              disabled={!canUseAdminApi || (etfStatus?.etfs.every((e) => e.is_running) ?? false)}
               className="rounded bg-blue-700 px-3 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
             >
               Fetch All Now
@@ -1057,7 +1369,7 @@ export default function AdminPage() {
                       <button
                         type="button"
                         onClick={() => triggerEtfFetch([etf.etf_symbol])}
-                        disabled={!adminKey || etf.is_running}
+                        disabled={!canUseAdminApi || etf.is_running}
                         className="rounded bg-slate-700 px-3 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-600 disabled:opacity-50"
                       >
                         {etf.is_running ? "Running…" : "Fetch Now"}
@@ -1068,10 +1380,10 @@ export default function AdminPage() {
               </tbody>
             </table>
           </div>
-        ) : adminKey ? (
+        ) : canUseAdminApi ? (
           <p className="text-sm text-slate-400">Loading ETF status…</p>
         ) : (
-          <p className="text-sm text-slate-500">Set your admin key to view ETF status.</p>
+          <p className="text-sm text-slate-500">Checking admin access…</p>
         )}
       </section>
 
@@ -1087,7 +1399,7 @@ export default function AdminPage() {
           <button
             type="button"
             onClick={runNewsFetch}
-            disabled={!adminKey || newsFetchRunning}
+            disabled={!canUseAdminApi || newsFetchRunning}
             className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {newsFetchRunning ? "Running…" : "Run News Fetch"}
@@ -1154,7 +1466,7 @@ export default function AdminPage() {
           <button
             type="button"
             onClick={() => loadAudit()}
-            disabled={!adminKey || auditLoading}
+            disabled={!canUseAdminApi || auditLoading}
             className="rounded bg-slate-700 px-3 py-2 text-sm font-medium text-slate-100 hover:bg-slate-600 disabled:opacity-50"
           >
             {auditLoading ? "Refreshing…" : "Refresh"}
@@ -1216,10 +1528,10 @@ export default function AdminPage() {
               {auditData.total} publisher(s) total
             </p>
           </div>
-        ) : adminKey ? (
+        ) : canUseAdminApi ? (
           <p className="text-sm text-slate-400">Loading audit…</p>
         ) : (
-          <p className="text-sm text-slate-500">Set your admin key to view news publisher audit.</p>
+          <p className="text-sm text-slate-500">Checking admin access…</p>
         )}
       </section>
 
@@ -1265,6 +1577,73 @@ export default function AdminPage() {
         </div>
       </section>
 
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Bulk Ratings CSV Upload</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Upload a UTF-8 CSV with a <code className="rounded bg-slate-800 px-1 text-slate-300">symbol</code> column plus any rating columns:
+              {" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">sp_rating</code>,
+              {" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">sp_outlook</code>,
+              {" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">sp_date</code>,
+              {" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">moodys_rating</code>,
+              {" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">moodys_outlook</code>,
+              {" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">moodys_date</code>,
+              {" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">fitch_rating</code>,
+              {" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">fitch_outlook</code>,
+              {" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">fitch_date</code>.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={uploadRatingsCsv}
+            disabled={!canUseAdminApi || ratingsCsvUploading}
+            className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50"
+          >
+            {ratingsCsvUploading ? "Uploading…" : "Upload CSV"}
+          </button>
+        </div>
+        <div className="mb-3">
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(e) => setRatingsCsvFile(e.target.files?.[0] ?? null)}
+            className="block w-full text-sm text-slate-300 file:mr-4 file:rounded file:border-0 file:bg-slate-700 file:px-3 file:py-2 file:text-sm file:font-medium file:text-slate-100 hover:file:bg-slate-600"
+          />
+        </div>
+        {ratingsCsvError ? <p className="mb-3 text-sm text-red-400">{ratingsCsvError}</p> : null}
+        {ratingsCsvResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">CSV upload complete.</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+              <div><dt className="text-slate-500">Rows processed</dt><dd className="text-slate-200">{ratingsCsvResult.rows_processed}</dd></div>
+              <div><dt className="text-slate-500">Rows updated</dt><dd className="text-emerald-400">{ratingsCsvResult.rows_updated}</dd></div>
+              <div><dt className="text-slate-500">Rows skipped</dt><dd className="text-amber-400">{ratingsCsvResult.rows_skipped}</dd></div>
+              <div><dt className="text-slate-500">Errors</dt><dd className={ratingsCsvResult.errors.length > 0 ? "text-red-400" : "text-slate-400"}>{ratingsCsvResult.errors.length}</dd></div>
+            </dl>
+            {ratingsCsvResult.errors.length > 0 ? (
+              <div className="mt-3 max-h-32 overflow-y-auto rounded bg-slate-900/80 p-2 text-xs text-red-300">
+                {ratingsCsvResult.errors.slice(0, 20).map((entry, index) => (
+                  <div key={`${entry}-${index}`} className="break-all">{entry}</div>
+                ))}
+                {ratingsCsvResult.errors.length > 20 ? (
+                  <div className="mt-1 text-slate-500">… and {ratingsCsvResult.errors.length - 20} more</div>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+
       {/* ── Prices Fetch ────────────────────────────────────────────────────── */}
       <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -1279,7 +1658,7 @@ export default function AdminPage() {
           <button
             type="button"
             onClick={runPricesFetch}
-            disabled={!adminKey || pricesFetchRunning}
+            disabled={!canUseAdminApi || pricesFetchRunning}
             className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {pricesFetchRunning ? "Running…" : "Run Prices Fetch"}
@@ -1316,7 +1695,7 @@ export default function AdminPage() {
           <button
             type="button"
             onClick={runDividendsFetch}
-            disabled={!adminKey || dividendsFetchRunning}
+            disabled={!canUseAdminApi || dividendsFetchRunning}
             className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {dividendsFetchRunning ? "Running…" : "Run Dividends Fetch"}
@@ -1355,7 +1734,7 @@ export default function AdminPage() {
           <button
             type="button"
             onClick={runDividendsBackfill}
-            disabled={!adminKey || dividendsBackfillRunning}
+            disabled={!canUseAdminApi || dividendsBackfillRunning}
             className="rounded bg-amber-700 px-4 py-2 text-sm font-medium text-white hover:bg-amber-600 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {dividendsBackfillRunning ? "Running…" : "Run Dividends Backfill"}
@@ -1414,7 +1793,7 @@ export default function AdminPage() {
           <button
             type="button"
             onClick={runPriceHistoryBackfill}
-            disabled={!adminKey || priceHistoryRunning}
+            disabled={!canUseAdminApi || priceHistoryRunning}
             className="rounded bg-amber-700 px-4 py-2 text-sm font-medium text-white hover:bg-amber-600 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {priceHistoryRunning ? "Running…" : "Run Price History Backfill"}
@@ -1452,7 +1831,7 @@ export default function AdminPage() {
           <button
             type="button"
             onClick={runBenchmarksFetch}
-            disabled={!adminKey || benchmarksFetchRunning}
+            disabled={!canUseAdminApi || benchmarksFetchRunning}
             className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {benchmarksFetchRunning ? "Running…" : "Run Benchmarks Fetch"}
@@ -1496,7 +1875,7 @@ export default function AdminPage() {
           <button
             type="button"
             onClick={runNewsScout}
-            disabled={!adminKey || newsScoutRunning}
+            disabled={!canUseAdminApi || newsScoutRunning}
             className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {newsScoutRunning ? "Running…" : "Run News Scout"}
@@ -1547,7 +1926,7 @@ export default function AdminPage() {
           <button
             type="button"
             onClick={runCalculations}
-            disabled={!adminKey || calcRunning}
+            disabled={!canUseAdminApi || calcRunning}
             className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {calcRunning ? "Running…" : "Run Calculations"}
@@ -1566,6 +1945,7 @@ export default function AdminPage() {
           </div>
         ) : null}
       </section>
-    </main>
+      </main>
+    </RequireAdmin>
   );
 }

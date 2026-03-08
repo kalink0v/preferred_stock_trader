@@ -1256,7 +1256,7 @@ Search SEC EDGAR filings by company symbol or CIK. Used by both the full SEC Fil
 
 **Router**: `backend/routers/admin.py` | **Milestone**: 34
 
-Admin endpoints are protected by the `X-Admin-Key` header (value from `ADMIN_API_KEY` env). Requests without a valid key receive `403 Forbidden`.
+Admin endpoints are protected by authenticated bearer-token auth and `users.is_admin = true`. Requests without a valid token receive `401 Unauthorized`; authenticated non-admin users receive `403 Forbidden`.
 
 ---
 
@@ -1264,7 +1264,7 @@ Admin endpoints are protected by the `X-Admin-Key` header (value from `ADMIN_API
 
 Returns holdings status for every scraper-sourced ETF (PFF, PGX, PGF, VRP, etc.): expected date, latest date, row count, and whether a fetch is currently running.
 
-- **Auth**: Admin (`X-Admin-Key`)
+- **Auth**: Admin bearer token
 
 **Response** `200 OK`: `{ "today", "expected_date", "etfs": [ { "etf_symbol", "source", "is_current", "expected_date", "latest_date", "row_count", "is_running" }, ... ] }`
 
@@ -1274,7 +1274,7 @@ Returns holdings status for every scraper-sourced ETF (PFF, PGX, PGF, VRP, etc.)
 
 Trigger a background ETF holdings fetch for the requested symbols (or all scraper ETFs if body omitted).
 
-- **Auth**: Admin (`X-Admin-Key`)
+- **Auth**: Admin bearer token
 - **Request Body**: `{ "etf_symbols": ["PFF", "PGX"] }` (optional)
 
 **Response** `200 OK`: `{ "triggered", "already_running", "message" }`
@@ -1285,7 +1285,7 @@ Trigger a background ETF holdings fetch for the requested symbols (or all scrape
 
 Returns all rows from `news_publisher_discoveries` for admin analysis. Populated by the `scout_news_publishers` job (3×/day). Use to identify classified vs unclassified publishers and add new sites to `news_classifier.py` `PUBLISHER_SECTION_MAP`.
 
-- **Auth**: Admin (`X-Admin-Key`)
+- **Auth**: Admin bearer token
 
 **Response** `200 OK`:
 ```json
@@ -1311,7 +1311,7 @@ Returns all rows from `news_publisher_discoveries` for admin analysis. Populated
 
 Run the news fetch job once: fetch FMP stock news for all DB common-stock symbols and upsert into `news_articles`. Same logic as the scheduled job (every 5 min). Blocks until complete. Returns 409 if a run is already in progress.
 
-- **Auth**: Admin (`X-Admin-Key`)
+- **Auth**: Admin bearer token
 - **Request Body**: None
 
 **Response** `200 OK`:
@@ -1333,7 +1333,7 @@ Run the news fetch job once: fetch FMP stock news for all DB common-stock symbol
 
 Run the news publisher scout job once: fetch a large FMP article batch, tally publishers, and upsert into `news_publisher_discoveries`. Blocks until complete. Returns 409 if already running.
 
-- **Auth**: Admin (`X-Admin-Key`)
+- **Auth**: Admin bearer token
 - **Request Body**: None
 
 **Response** `200 OK`:
@@ -1356,7 +1356,7 @@ Run the news publisher scout job once: fetch a large FMP article batch, tally pu
 
 Fetch latest quotes for all securities from FMP and upsert into the `prices` table. Also triggers CY recalculation for all stored symbols. Blocks until complete. Returns 409 if already running.
 
-- **Auth**: Admin (`X-Admin-Key`)
+- **Auth**: Admin bearer token
 - **Request Body**: None
 
 **Response** `200 OK`:
@@ -1380,7 +1380,7 @@ Fetch latest quotes for all securities from FMP and upsert into the `prices` tab
 
 Run the daily dividend fetch job: fetch recent dividend history for every symbol from FMP and upsert into `dividends`. Triggers CY recalculation for changed symbols. Blocks until complete. Returns 409 if already running.
 
-- **Auth**: Admin (`X-Admin-Key`)
+- **Auth**: Admin bearer token
 - **Request Body**: None
 
 **Response** `200 OK`:
@@ -1404,7 +1404,7 @@ Run the daily dividend fetch job: fetch recent dividend history for every symbol
 
 Full dividend history backfill from FMP for all symbols. Use to initially populate or repair the `dividends` table. Blocks until complete. Returns 409 if already running.
 
-- **Auth**: Admin (`X-Admin-Key`)
+- **Auth**: Admin bearer token
 - **Request Body**: None
 
 **Response** `200 OK`: Same shape as `/api/admin/dividends/fetch` minus `recalculation_symbols`.
@@ -1415,7 +1415,7 @@ Full dividend history backfill from FMP for all symbols. Use to initially popula
 
 Backfill 52-week (or custom date range) daily OHLC history from FMP for all symbols. Blocks until complete. Returns 409 if already running.
 
-- **Auth**: Admin (`X-Admin-Key`)
+- **Auth**: Admin bearer token
 - **Request Body** (optional):
 ```json
 { "from_date": "2025-01-01", "to_date": "2025-12-31" }
@@ -1443,7 +1443,7 @@ Backfill 52-week (or custom date range) daily OHLC history from FMP for all symb
 
 Fetch SOFR, T5Y, and T10Y rates from FRED and upsert into `benchmark_rates`. Triggers CY recalculation for all floating-rate securities. Blocks until complete. Returns 409 if already running.
 
-- **Auth**: Admin (`X-Admin-Key`)
+- **Auth**: Admin bearer token
 - **Request Body**: None
 
 **Response** `200 OK`:
@@ -1465,7 +1465,7 @@ Fetch SOFR, T5Y, and T10Y rates from FRED and upsert into `benchmark_rates`. Tri
 
 Run batch CY (current yield) recalculation for all or specified securities. Blocks until complete. Returns 409 if already running.
 
-- **Auth**: Admin (`X-Admin-Key`)
+- **Auth**: Admin bearer token
 - **Request Body**:
 ```json
 { "symbols": ["ABRpD", "ABRpF"] }
@@ -1506,7 +1506,7 @@ Add a new security (newly listed preferred stock).
 
 - **Auth**: Admin
 
-**Request Body**: Full security object (same fields as `securities` table).
+**Request Body**: New security payload (symbol + the same core admin-editable fields used by the correction form).
 
 **Response** `201 Created`: Returns created security object.
 
@@ -1571,7 +1571,11 @@ Dashboard showing data completeness: which securities are missing ratings, divid
   "suspended_dividends": 6,
   "stale_calculations": 0,
   "missing_call_date": 220,
-  "missing_maturity_date": 580
+  "missing_maturity_date": 580,
+  "missing_prices_details": {
+    "count": 4,
+    "symbols": [{ "symbol": "ABRPD", "company_name": "Arbor Realty Trust" }]
+  }
 }
 ```
 

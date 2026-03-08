@@ -6,16 +6,18 @@ Includes practical edit endpoints for data correction workflows.
 """
 
 import asyncio
+import csv
+import io
 import logging
 from datetime import date, timedelta
-import os
 from typing import Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from auth import get_current_user
 from database import get_db
 from jobs.backfill_dividends import backfill_dividend_history
 from jobs.backfill_price_history import backfill_price_history_52w
@@ -31,10 +33,14 @@ from jobs.fetch_news import fetch_and_store_news
 from jobs.fetch_prices import fetch_and_store_prices_for_universe
 from jobs.scout_news_publishers import scout_news_publishers
 from calculations.batch_cy import run_cy_batch
+from models.calculated_metric import CalculatedMetric
 from models.credit_rating import CreditRating
+from models.dividend import Dividend
 from models.etf_holding import EtfHolding
 from models.news_publisher_discovery import NewsPublisherDiscovery
+from models.price import Price
 from models.security import Security
+from models.user import User
 
 logger = logging.getLogger(__name__)
 
@@ -69,18 +75,22 @@ def _expected_data_date(today: date) -> date:
 router = APIRouter(prefix="/api/admin", tags=["admin"])
 
 
-def require_admin(x_admin_key: str | None = Header(None)) -> None:
-    """
-    Temporary admin guard until JWT roles are implemented.
-
-    Uses X-Admin-Key header and ADMIN_API_KEY env var.
-    """
-    expected_key = os.getenv("ADMIN_API_KEY", "dev-admin-key-change-me")
-    if not x_admin_key or x_admin_key != expected_key:
+def _ensure_admin_user(current_user: User) -> User:
+    if not current_user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Admin access required.",
         )
+    return current_user
+
+
+async def require_admin(current_user: User = Depends(get_current_user)) -> User:
+    """
+    Admin guard backed by authenticated user roles.
+
+    Requires a valid bearer token and `users.is_admin = true`.
+    """
+    return _ensure_admin_user(current_user)
 
 
 class SecuritySummary(BaseModel):
@@ -151,6 +161,11 @@ class SecurityUpdateRequest(BaseModel):
     is_tax_deductible: bool | None = None
 
 
+class SecurityCreateRequest(SecurityUpdateRequest):
+    symbol: str
+    company_name: str
+
+
 class CreditRatingsUpdateRequest(BaseModel):
     sp_rating: str | None = None
     sp_outlook: str | None = None
@@ -161,6 +176,36 @@ class CreditRatingsUpdateRequest(BaseModel):
     fitch_rating: str | None = None
     fitch_outlook: str | None = None
     fitch_date: date | None = None
+
+
+class BulkCreditRatingsUploadResponse(BaseModel):
+    rows_processed: int
+    rows_updated: int
+    rows_skipped: int
+    errors: list[str]
+
+
+class DataQualityBucket(BaseModel):
+    count: int
+    symbols: list[SecuritySummary]
+
+
+class DataQualityResponse(BaseModel):
+    total_securities: int
+    missing_prices: int
+    missing_credit_ratings: int
+    missing_dividends_last_90d: int
+    suspended_dividends: int
+    stale_calculations: int
+    missing_call_date: int
+    missing_maturity_date: int
+    missing_prices_details: DataQualityBucket
+    missing_credit_ratings_details: DataQualityBucket
+    missing_dividends_last_90d_details: DataQualityBucket
+    suspended_dividends_details: DataQualityBucket
+    stale_calculations_details: DataQualityBucket
+    missing_call_date_details: DataQualityBucket
+    missing_maturity_date_details: DataQualityBucket
 
 
 async def _get_security_by_symbol(db: AsyncSession, symbol: str) -> Security:
@@ -180,40 +225,43 @@ async def _get_credit_rating(db: AsyncSession, security_id: int) -> CreditRating
     return result.scalar_one_or_none()
 
 
-@router.get("/securities/search", response_model=list[SecuritySummary])
-async def search_securities(
-    q: str = Query(..., min_length=1, description="Search by symbol or company name"),
-    limit: int = Query(20, ge=1, le=100),
-    db: AsyncSession = Depends(get_db),
-    _: None = Depends(require_admin),
-) -> list[SecuritySummary]:
-    query = q.strip()
-    if not query:
-        return []
-
-    ilike = f"%{query}%"
-    stmt = (
-        select(Security.symbol, Security.company_name)
-        .where((Security.symbol.ilike(ilike)) | (Security.company_name.ilike(ilike)))
-        .order_by(Security.symbol.asc())
-        .limit(limit)
-    )
-    result = await db.execute(stmt)
-    return [
-        SecuritySummary(symbol=row.symbol, company_name=row.company_name)
-        for row in result.all()
-    ]
+def _trim_string(value: str | None) -> str | None:
+    if value is None:
+        return None
+    trimmed = value.strip()
+    return trimmed or None
 
 
-@router.get("/securities/{symbol}", response_model=AdminSecurityResponse)
-async def get_security_for_admin(
-    symbol: str,
-    db: AsyncSession = Depends(get_db),
-    _: None = Depends(require_admin),
+def _normalize_security_fields(data: dict[str, Any]) -> dict[str, Any]:
+    normalized = dict(data)
+    if "symbol" in normalized and normalized["symbol"] is not None:
+        normalized["symbol"] = normalized["symbol"].strip().upper()
+    if "company_name" in normalized and normalized["company_name"] is not None:
+        normalized["company_name"] = normalized["company_name"].strip()
+    if "common_stock_symbol" in normalized and normalized["common_stock_symbol"] is not None:
+        normalized["common_stock_symbol"] = normalized["common_stock_symbol"].strip().upper()
+    if "cusip" in normalized and normalized["cusip"] is not None:
+        normalized["cusip"] = normalized["cusip"].strip().upper()
+    for key in (
+        "sector",
+        "sic_classification",
+        "gics_industry",
+        "security_type",
+        "rate_type",
+        "fi_type",
+        "exchange",
+        "distribution_dates",
+        "seniority",
+    ):
+        if key in normalized:
+            normalized[key] = _trim_string(normalized[key])
+    return normalized
+
+
+def _build_admin_security_response(
+    security: Security,
+    credit_rating: CreditRating | None,
 ) -> AdminSecurityResponse:
-    security = await _get_security_by_symbol(db, symbol)
-    credit_rating = await _get_credit_rating(db, security.id)
-
     return AdminSecurityResponse(
         symbol=security.symbol,
         company_name=security.company_name,
@@ -251,6 +299,58 @@ async def get_security_for_admin(
     )
 
 
+def _parse_csv_date(value: str, row_number: int, field_name: str) -> date:
+    try:
+        return date.fromisoformat(value)
+    except ValueError as exc:
+        raise ValueError(
+            f"Row {row_number}: invalid {field_name} '{value}'. Expected YYYY-MM-DD."
+        ) from exc
+
+
+def _top_security_summaries(securities: list[Security], limit: int = 25) -> list[SecuritySummary]:
+    return [
+        SecuritySummary(symbol=security.symbol, company_name=security.company_name)
+        for security in sorted(securities, key=lambda item: item.symbol)[:limit]
+    ]
+
+
+@router.get("/securities/search", response_model=list[SecuritySummary])
+async def search_securities(
+    q: str = Query(..., min_length=1, description="Search by symbol or company name"),
+    limit: int = Query(20, ge=1, le=100),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(require_admin),
+) -> list[SecuritySummary]:
+    query = q.strip()
+    if not query:
+        return []
+
+    ilike = f"%{query}%"
+    stmt = (
+        select(Security.symbol, Security.company_name)
+        .where((Security.symbol.ilike(ilike)) | (Security.company_name.ilike(ilike)))
+        .order_by(Security.symbol.asc())
+        .limit(limit)
+    )
+    result = await db.execute(stmt)
+    return [
+        SecuritySummary(symbol=row.symbol, company_name=row.company_name)
+        for row in result.all()
+    ]
+
+
+@router.get("/securities/{symbol}", response_model=AdminSecurityResponse)
+async def get_security_for_admin(
+    symbol: str,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(require_admin),
+) -> AdminSecurityResponse:
+    security = await _get_security_by_symbol(db, symbol)
+    credit_rating = await _get_credit_rating(db, security.id)
+    return _build_admin_security_response(security, credit_rating)
+
+
 @router.put("/securities/{symbol}", response_model=AdminSecurityResponse)
 async def update_security(
     symbol: str,
@@ -259,7 +359,7 @@ async def update_security(
     _: None = Depends(require_admin),
 ) -> AdminSecurityResponse:
     security = await _get_security_by_symbol(db, symbol)
-    updates = body.model_dump(exclude_unset=True)
+    updates = _normalize_security_fields(body.model_dump(exclude_unset=True))
 
     if not updates:
         raise HTTPException(status_code=400, detail="No fields provided for update.")
@@ -269,6 +369,31 @@ async def update_security(
 
     await db.flush()
     return await get_security_for_admin(symbol=security.symbol, db=db)
+
+
+@router.post("/securities", response_model=AdminSecurityResponse, status_code=status.HTTP_201_CREATED)
+async def create_security(
+    body: SecurityCreateRequest,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(require_admin),
+) -> AdminSecurityResponse:
+    payload = _normalize_security_fields(body.model_dump())
+    symbol = payload["symbol"]
+    if not symbol:
+        raise HTTPException(status_code=400, detail="Symbol is required.")
+    if not payload["company_name"]:
+        raise HTTPException(status_code=400, detail="Company name is required.")
+
+    existing = await db.execute(
+        select(Security.id).where(func.lower(Security.symbol) == symbol.lower())
+    )
+    if existing.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail=f"Security '{symbol}' already exists.")
+
+    security = Security(**payload)
+    db.add(security)
+    await db.flush()
+    return _build_admin_security_response(security, None)
 
 
 @router.put("/credit-ratings/{symbol}", response_model=AdminSecurityResponse)
@@ -294,6 +419,227 @@ async def update_credit_ratings(
 
     await db.flush()
     return await get_security_for_admin(symbol=security.symbol, db=db)
+
+
+@router.post("/credit-ratings/bulk", response_model=BulkCreditRatingsUploadResponse)
+async def bulk_upload_credit_ratings(
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(require_admin),
+) -> BulkCreditRatingsUploadResponse:
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Upload a .csv file.")
+
+    contents = await file.read()
+    try:
+        decoded = contents.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=400, detail="CSV must be UTF-8 encoded.") from exc
+
+    reader = csv.DictReader(io.StringIO(decoded))
+    if not reader.fieldnames:
+        raise HTTPException(status_code=400, detail="CSV must include a header row.")
+
+    normalized_fieldnames = {name.strip() for name in reader.fieldnames if name}
+    if "symbol" not in normalized_fieldnames:
+        raise HTTPException(status_code=400, detail="CSV header must include 'symbol'.")
+
+    supported_fields = {
+        "sp_rating",
+        "sp_outlook",
+        "sp_date",
+        "moodys_rating",
+        "moodys_outlook",
+        "moodys_date",
+        "fitch_rating",
+        "fitch_outlook",
+        "fitch_date",
+    }
+    if not normalized_fieldnames.intersection(supported_fields):
+        raise HTTPException(
+            status_code=400,
+            detail="CSV must include at least one supported ratings column.",
+        )
+
+    rows_processed = 0
+    rows_updated = 0
+    rows_skipped = 0
+    errors: list[str] = []
+
+    for row_number, raw_row in enumerate(reader, start=2):
+        row = {
+            (key.strip() if key else key): (value.strip() if isinstance(value, str) else value)
+            for key, value in raw_row.items()
+            if key is not None
+        }
+        if not any((value or "").strip() for value in row.values() if isinstance(value, str)):
+            rows_skipped += 1
+            continue
+
+        rows_processed += 1
+        symbol = (row.get("symbol") or "").strip().upper()
+        if not symbol:
+            rows_skipped += 1
+            errors.append(f"Row {row_number}: symbol is required.")
+            continue
+
+        updates: dict[str, Any] = {}
+        try:
+            for field_name in supported_fields:
+                raw_value = row.get(field_name)
+                if raw_value is None:
+                    continue
+                if not raw_value:
+                    continue
+                if field_name.endswith("_date"):
+                    updates[field_name] = _parse_csv_date(raw_value, row_number, field_name)
+                else:
+                    updates[field_name] = raw_value
+        except ValueError as exc:
+            rows_skipped += 1
+            errors.append(str(exc))
+            continue
+
+        if not updates:
+            rows_skipped += 1
+            errors.append(f"Row {row_number}: no ratings values provided for '{symbol}'.")
+            continue
+
+        try:
+            security = await _get_security_by_symbol(db, symbol)
+        except HTTPException:
+            rows_skipped += 1
+            errors.append(f"Row {row_number}: security '{symbol}' not found.")
+            continue
+
+        credit_rating = await _get_credit_rating(db, security.id)
+        if credit_rating is None:
+            credit_rating = CreditRating(security_id=security.id)
+            db.add(credit_rating)
+
+        for field_name, field_value in updates.items():
+            setattr(credit_rating, field_name, field_value)
+        rows_updated += 1
+
+    await db.flush()
+    return BulkCreditRatingsUploadResponse(
+        rows_processed=rows_processed,
+        rows_updated=rows_updated,
+        rows_skipped=rows_skipped,
+        errors=errors,
+    )
+
+
+@router.get("/data-quality", response_model=DataQualityResponse)
+async def get_data_quality_dashboard(
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> DataQualityResponse:
+    securities = (
+        await db.execute(select(Security).order_by(Security.symbol.asc()))
+    ).scalars().all()
+    credit_ratings = (
+        await db.execute(select(CreditRating))
+    ).scalars().all()
+    prices = (
+        await db.execute(select(Price))
+    ).scalars().all()
+    calculated_metrics = (
+        await db.execute(select(CalculatedMetric))
+    ).scalars().all()
+
+    recent_dividend_cutoff = date.today() - timedelta(days=90)
+    recent_dividend_rows = (
+        await db.execute(
+            select(Dividend.security_id)
+            .where(Dividend.ex_date >= recent_dividend_cutoff)
+            .distinct()
+        )
+    ).all()
+
+    ratings_by_security_id = {rating.security_id: rating for rating in credit_ratings}
+    prices_by_security_id = {price.security_id: price for price in prices}
+    metrics_by_security_id = {metric.security_id: metric for metric in calculated_metrics}
+    dividend_security_ids = {row.security_id for row in recent_dividend_rows}
+
+    missing_prices: list[Security] = []
+    missing_credit_ratings: list[Security] = []
+    missing_dividends_last_90d: list[Security] = []
+    suspended_dividends: list[Security] = []
+    stale_calculations: list[Security] = []
+    missing_call_date: list[Security] = []
+    missing_maturity_date: list[Security] = []
+
+    for security in securities:
+        price = prices_by_security_id.get(security.id)
+        rating = ratings_by_security_id.get(security.id)
+        metric = metrics_by_security_id.get(security.id)
+
+        has_price = price is not None and price.last is not None
+        has_any_rating = rating is not None and any(
+            [rating.sp_rating, rating.moodys_rating, rating.fitch_rating]
+        )
+        has_recent_dividend = security.id in dividend_security_ids
+
+        if not has_price:
+            missing_prices.append(security)
+        if not has_any_rating:
+            missing_credit_ratings.append(security)
+        if not has_recent_dividend:
+            missing_dividends_last_90d.append(security)
+        if security.is_suspended:
+            suspended_dividends.append(security)
+        if security.call_date is None:
+            missing_call_date.append(security)
+        if security.maturity_date is None:
+            missing_maturity_date.append(security)
+
+        calculation_is_stale = metric is None
+        if metric is not None and price is not None and price.fetched_at is not None:
+            calculation_is_stale = calculation_is_stale or metric.calculated_at < price.fetched_at
+        if metric is not None and security.updated_at is not None:
+            calculation_is_stale = calculation_is_stale or metric.calculated_at < security.updated_at
+        if calculation_is_stale:
+            stale_calculations.append(security)
+
+    return DataQualityResponse(
+        total_securities=len(securities),
+        missing_prices=len(missing_prices),
+        missing_credit_ratings=len(missing_credit_ratings),
+        missing_dividends_last_90d=len(missing_dividends_last_90d),
+        suspended_dividends=len(suspended_dividends),
+        stale_calculations=len(stale_calculations),
+        missing_call_date=len(missing_call_date),
+        missing_maturity_date=len(missing_maturity_date),
+        missing_prices_details=DataQualityBucket(
+            count=len(missing_prices),
+            symbols=_top_security_summaries(missing_prices),
+        ),
+        missing_credit_ratings_details=DataQualityBucket(
+            count=len(missing_credit_ratings),
+            symbols=_top_security_summaries(missing_credit_ratings),
+        ),
+        missing_dividends_last_90d_details=DataQualityBucket(
+            count=len(missing_dividends_last_90d),
+            symbols=_top_security_summaries(missing_dividends_last_90d),
+        ),
+        suspended_dividends_details=DataQualityBucket(
+            count=len(suspended_dividends),
+            symbols=_top_security_summaries(suspended_dividends),
+        ),
+        stale_calculations_details=DataQualityBucket(
+            count=len(stale_calculations),
+            symbols=_top_security_summaries(stale_calculations),
+        ),
+        missing_call_date_details=DataQualityBucket(
+            count=len(missing_call_date),
+            symbols=_top_security_summaries(missing_call_date),
+        ),
+        missing_maturity_date_details=DataQualityBucket(
+            count=len(missing_maturity_date),
+            symbols=_top_security_summaries(missing_maturity_date),
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
