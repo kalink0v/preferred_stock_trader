@@ -534,16 +534,16 @@ Login, register, JWT.
 
 Per-user portfolio tracking.
 
-- [ ] **32.1** Create "My Portfolios" page -- list portfolios
-- [ ] **32.2** "Create Portfolio" form (name)
-- [ ] **32.3** "Add Position" form (symbol search, shares, cost basis)
-- [ ] **32.4** Display positions table (symbol, shares, cost basis, current price, P&L)
-- [ ] **32.5** Calculate total portfolio value and unrealized P&L
-- [ ] **32.6** Calculate weighted average yield
-- [ ] **32.7** Show upcoming dividends for holdings
-- [ ] **32.8** "Remove Position" and "Edit Position" functionality
-- [ ] **32.9** "Delete Portfolio" with confirmation
-- [ ] **32.10** CSV export of portfolio
+- [x] **32.1** Create "My Portfolios" page -- list portfolios
+- [x] **32.2** "Create Portfolio" form (name)
+- [x] **32.3** "Add Position" form (symbol search, shares, cost basis)
+- [x] **32.4** Display positions table (symbol, shares, cost basis, current price, P&L)
+- [x] **32.5** Calculate total portfolio value and unrealized P&L
+- [x] **32.6** Calculate weighted average yield
+- [x] **32.7** Show upcoming dividends for holdings
+- [x] **32.8** "Remove Position" and "Edit Position" functionality
+- [x] **32.9** "Delete Portfolio" with confirmation
+- [x] **32.10** CSV export of portfolio
 
 ---
 
@@ -692,11 +692,11 @@ Go live on the internet.
 | M29: Security Detail | 13/13 | Complete |
 | M30: Common Stock | 6/6 | Complete |
 | M31: Auth | 8/8 | Complete |
-| M32: Portfolio | 0/10 | Not Started |
+| M32: Portfolio | 10/10 | Complete |
 | M33: SEC Filings | 5/5 | Complete |
 | M34: Admin | 14/17 | In Progress |
 | M35: Redis | 0/6 | Not Started |
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
 | M38: Deploy | 0/10 | Not Started |
-| **TOTAL** | **131/~312** | **~42% complete** |
+| **TOTAL** | **141/~312** | **~45% complete** |

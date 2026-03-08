@@ -120,3 +120,20 @@ export async function apiDelete(
     throw await buildApiError(response);
   }
 }
+
+export async function apiGetBlob(
+  path: string,
+  options?: RequestOptions
+): Promise<Blob> {
+  const baseUrl = getBaseUrl().replace(/\/$/, "");
+  const url = path.startsWith("/") ? `${baseUrl}${path}` : `${baseUrl}/${path}`;
+  const response = await fetch(url, {
+    headers: options?.headers,
+  });
+
+  if (!response.ok) {
+    throw await buildApiError(response);
+  }
+
+  return response.blob();
+}

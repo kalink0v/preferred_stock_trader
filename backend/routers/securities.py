@@ -451,6 +451,12 @@ class PaginatedSecuritiesResponse(BaseModel):
     data: list[SecurityResponse]
 
 
+class SecuritySummary(BaseModel):
+    symbol: str
+    company_name: str
+    sector: str | None = None
+
+
 @router.get("/securities", response_model=PaginatedSecuritiesResponse)
 async def get_securities(
     db: AsyncSession = Depends(get_db),
@@ -821,6 +827,46 @@ async def get_securities(
         pages=pages,
         data=data,
     )
+
+
+# ---------------------------------------------------------------------------
+# Step 28.7 / Step 32.3: GET /api/securities/search — symbol autocomplete
+# ---------------------------------------------------------------------------
+
+
+@router.get("/securities/search", response_model=list[SecuritySummary])
+async def search_securities(
+    q: str = Query(..., min_length=2, description="Search by symbol or company name"),
+    limit: int = Query(10, ge=1, le=20),
+    db: AsyncSession = Depends(get_db),
+) -> list[SecuritySummary]:
+    query = q.strip()
+    if len(query) < 2:
+        return []
+
+    symbol_prefix = f"{query.upper()}%"
+    company_contains = f"%{query}%"
+    rank_symbol_match = case((func.upper(Security.symbol).like(symbol_prefix), 0), else_=1)
+    stmt = (
+        select(Security.symbol, Security.company_name, Security.sector)
+        .where(
+            or_(
+                func.upper(Security.symbol).like(symbol_prefix),
+                Security.company_name.ilike(company_contains),
+            )
+        )
+        .order_by(rank_symbol_match.asc(), Security.symbol.asc())
+        .limit(limit)
+    )
+    result = await db.execute(stmt)
+    return [
+        SecuritySummary(
+            symbol=row.symbol,
+            company_name=row.company_name,
+            sector=row.sector,
+        )
+        for row in result.all()
+    ]
 
 
 # ---------------------------------------------------------------------------
