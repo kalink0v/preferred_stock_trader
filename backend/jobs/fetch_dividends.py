@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from calculations.batch_cy import run_cy_batch
 from database import async_session_maker
 from jobs.backfill_dividends import DividendBackfillResult, backfill_dividend_history
+from services.api_cache import invalidate_securities_cache
 
 
 @dataclass
@@ -64,5 +65,6 @@ async def fetch_and_store_dividends_daily(
             job_result.recalculation_symbols = len(changed_symbols)
             job_result.recalculation = await run_cy_batch(session, symbols=changed_symbols)
             await session.commit()
+        invalidate_securities_cache(changed_symbols)
 
     return job_result

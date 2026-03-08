@@ -16,6 +16,7 @@ from calculations.batch_cy import run_cy_batch
 from database import async_session_maker
 from models.price import Price
 from models.security import Security
+from services.api_cache import invalidate_securities_cache
 from services.fmp_service import FMPMultiBatchPriceFetchResult, FMPPriceQuote, FMPService
 
 
@@ -186,4 +187,6 @@ async def fetch_and_store_prices_for_universe(
     result.inserted_prices = inserted
     result.updated_prices = updated
     result.stored_quotes = stored
+    if stored_symbols:
+        invalidate_securities_cache(sorted(stored_symbols))
     return result

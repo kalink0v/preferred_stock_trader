@@ -12,6 +12,7 @@ from auth import get_current_user
 from calculations.batch_cy import run_cy_batch
 from database import get_db
 from models.user import User
+from services.api_cache import invalidate_securities_cache
 from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/api", tags=["calculations"])
@@ -46,4 +47,6 @@ async def run_calculations(
     Step 11.4. Auth: logged-in users only.
     """
     result = await run_cy_batch(db, symbols=body.symbols if body else None)
+    await db.commit()
+    invalidate_securities_cache(body.symbols if body else None)
     return RunCalculationsResponse(**result)

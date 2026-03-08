@@ -16,6 +16,7 @@ from database import async_session_maker
 from models.benchmark_rate import BenchmarkRate
 from models.floating_rate_param import FloatingRateParam
 from models.security import Security
+from services.api_cache import invalidate_securities_cache
 from services.fred_service import FredRateObservation, FredService, FredServiceError
 
 
@@ -117,6 +118,7 @@ async def fetch_and_store_benchmark_rates(
             if floater_symbols:
                 result.recalculation = await run_cy_batch(session, symbols=floater_symbols)
                 await session.commit()
+                invalidate_securities_cache(floater_symbols)
 
     return result
 

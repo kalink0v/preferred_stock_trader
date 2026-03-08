@@ -10,10 +10,9 @@ Step 29.2: GET /api/securities/{symbol}/chart - OHLC price chart data with range
 
 import json
 import logging
-import os
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -28,6 +27,11 @@ from models.floating_rate_param import FloatingRateParam
 from models.price import Price
 from models.price_history import PriceHistory
 from models.security import Security
+from services.api_cache import (
+    get_api_cache,
+    securities_list_cache_key,
+    security_detail_cache_key,
+)
 from services.fmp_service import FMPService, FMPServiceError
 from services.grouping import grouping_expression_for_dimension
 
@@ -86,20 +90,10 @@ RATING_COLUMNS = {
     "fitch_outlook",
     "fitch_date",
 }
-GROUP_FILTER_QUERY_PARAMS = (
-    "sector",
-    "gics_industry",
-    "security_type",
-    "fi_type",
-    "rate_type",
-    "seniority",
-    "exchange",
-    "sp_rating_bucket",
-    "benchmark_type",
-)
-
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["securities"])
+SECURITIES_CACHE_TTL_SECONDS = 60
+SECURITIES_CACHE_CONTROL = "max-age=60, stale-while-revalidate=30"
 
 
 def _get_fmp() -> "FMPService | None":
@@ -119,6 +113,57 @@ async def _fetch_latest_benchmark_rates(db: AsyncSession) -> dict[str, float]:
         if row.benchmark_type not in latest:
             latest[row.benchmark_type] = float(row.rate_value)
     return latest
+
+
+def _set_cache_headers(response: Response, cache_status: str) -> None:
+    response.headers["Cache-Control"] = SECURITIES_CACHE_CONTROL
+    response.headers["X-Cache"] = cache_status
+
+
+def _normalize_securities_query_params(
+    *,
+    page: int,
+    limit: int,
+    sort: str,
+    order: str,
+    search: str | None,
+    common_stock: str | None,
+    sector: str | None,
+    gics_industry: str | None,
+    security_type: str | None,
+    fi_type: str | None,
+    rate_type: str | None,
+    seniority: str | None,
+    exchange: str | None,
+    sp_rating_bucket: str | None,
+    benchmark_type: str | None,
+    filter_model: dict | None,
+) -> dict[str, object]:
+    params: dict[str, object] = {
+        "page": page,
+        "limit": limit,
+        "sort": sort,
+        "order": "desc" if order == "desc" else "asc",
+    }
+    optional_values = {
+        "search": search.strip() if search and search.strip() else None,
+        "common_stock": common_stock.strip().upper() if common_stock and common_stock.strip() else None,
+        "sector": sector.strip() if sector and sector.strip() else None,
+        "gics_industry": gics_industry.strip() if gics_industry and gics_industry.strip() else None,
+        "security_type": security_type.strip() if security_type and security_type.strip() else None,
+        "fi_type": fi_type.strip() if fi_type and fi_type.strip() else None,
+        "rate_type": rate_type.strip() if rate_type and rate_type.strip() else None,
+        "seniority": seniority.strip() if seniority and seniority.strip() else None,
+        "exchange": exchange.strip() if exchange and exchange.strip() else None,
+        "sp_rating_bucket": sp_rating_bucket.strip() if sp_rating_bucket and sp_rating_bucket.strip() else None,
+        "benchmark_type": benchmark_type.strip() if benchmark_type and benchmark_type.strip() else None,
+    }
+    for key, value in optional_values.items():
+        if value is not None:
+            params[key] = value
+    if filter_model:
+        params["filter"] = filter_model
+    return params
 
 
 def _apply_group_dimension_filters(
@@ -459,6 +504,7 @@ class SecuritySummary(BaseModel):
 
 @router.get("/securities", response_model=PaginatedSecuritiesResponse)
 async def get_securities(
+    response: Response,
     db: AsyncSession = Depends(get_db),
     page: int = Query(1, ge=1, description="Page number (1-based)"),
     limit: int = Query(50, ge=1, le=200, description="Rows per page"),
@@ -486,6 +532,43 @@ async def get_securities(
     Step 10.2: Join prices for Last, Change% columns.
     Step 10.7: Server-side filtering via filter param.
     """
+    parsed_filter_model: dict | None = None
+    if filter_model_json and filter_model_json.strip():
+        try:
+            candidate_filter_model = json.loads(filter_model_json)
+            if isinstance(candidate_filter_model, dict) and candidate_filter_model:
+                parsed_filter_model = candidate_filter_model
+        except json.JSONDecodeError:
+            parsed_filter_model = None
+
+    cache_key = securities_list_cache_key(
+        _normalize_securities_query_params(
+            page=page,
+            limit=limit,
+            sort=sort,
+            order=order,
+            search=search,
+            common_stock=common_stock,
+            sector=sector,
+            gics_industry=gics_industry,
+            security_type=security_type,
+            fi_type=fi_type,
+            rate_type=rate_type,
+            seniority=seniority,
+            exchange=exchange,
+            sp_rating_bucket=sp_rating_bucket,
+            benchmark_type=benchmark_type,
+            filter_model=parsed_filter_model,
+        )
+    )
+    cache = get_api_cache()
+    cached_payload = cache.get_json(cache_key)
+    if isinstance(cached_payload, dict):
+        _set_cache_headers(response, "HIT")
+        return PaginatedSecuritiesResponse.model_validate(cached_payload)
+
+    _set_cache_headers(response, "MISS")
+
     # Build base query with left join Price and CalculatedMetric (Step 11.5)
     today = date.today()
     ranked_next_dividend = (
@@ -635,18 +718,13 @@ async def get_securities(
         "dividend": next_dividend.c.amount,
         **_etf_extra_columns,
     }
-    if filter_model_json and filter_model_json.strip():
-        try:
-            filter_model = json.loads(filter_model_json)
-            if isinstance(filter_model, dict) and filter_model:
-                stmt, count_stmt = _apply_filter_model(
-                    stmt,
-                    count_stmt,
-                    filter_model,
-                    extra_columns=_extra_filter_cols,
-                )
-        except json.JSONDecodeError:
-            pass
+    if parsed_filter_model:
+        stmt, count_stmt = _apply_filter_model(
+            stmt,
+            count_stmt,
+            parsed_filter_model,
+            extra_columns=_extra_filter_cols,
+        )
 
     # Get total count
     total_result = await db.execute(count_stmt)
@@ -820,13 +898,19 @@ async def get_securities(
 
     pages = (total + limit - 1) // limit if total > 0 else 1
 
-    return PaginatedSecuritiesResponse(
+    payload = PaginatedSecuritiesResponse(
         total=total,
         page=page,
         limit=limit,
         pages=pages,
         data=data,
     )
+    cache.set_json(
+        cache_key,
+        payload.model_dump(mode="json"),
+        SECURITIES_CACHE_TTL_SECONDS,
+    )
+    return payload
 
 
 # ---------------------------------------------------------------------------
@@ -876,12 +960,22 @@ async def search_securities(
 @router.get("/securities/{symbol}", response_model=SecurityResponse)
 async def get_security(
     symbol: str,
+    response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> SecurityResponse:
     """
     Return full detail for a single security by symbol.
     Used by the Security Detail page (/security/{symbol}).
     """
+    sym = symbol.strip().upper()
+    cache = get_api_cache()
+    cache_key = security_detail_cache_key(sym)
+    cached_payload = cache.get_json(cache_key)
+    if isinstance(cached_payload, dict):
+        _set_cache_headers(response, "HIT")
+        return SecurityResponse.model_validate(cached_payload)
+
+    _set_cache_headers(response, "MISS")
     today = date.today()
 
     # --- subqueries reused from the list endpoint ---
@@ -975,14 +1069,14 @@ async def get_security(
         .outerjoin(FloatingRateParam, FloatingRateParam.security_id == Security.id)
         .outerjoin(CreditRating, CreditRating.security_id == Security.id)
         .outerjoin(etf_shares_subq, etf_shares_subq.c.security_id == Security.id)
-        .where(func.lower(Security.symbol) == symbol.lower())
+        .where(func.lower(Security.symbol) == sym.lower())
     )
 
     result = await db.execute(stmt)
     row = result.first()
 
     if row is None:
-        raise HTTPException(status_code=404, detail=f"Security '{symbol}' not found")
+        raise HTTPException(status_code=404, detail=f"Security '{sym}' not found")
 
     sec, price, calc, ex_dividend, dividend_amount, frp, cr, *etf_values = row
     etf_shares_list = etf_values[:14]
@@ -1062,6 +1156,11 @@ async def get_security(
                 mv = float(shares_val) * float(last_val)
                 setattr(d, f"etf_{etf.lower()}_mv", round(mv, 2))
 
+    cache.set_json(
+        cache_key,
+        d.model_dump(mode="json"),
+        SECURITIES_CACHE_TTL_SECONDS,
+    )
     return d
 
 

@@ -41,6 +41,7 @@ from models.news_publisher_discovery import NewsPublisherDiscovery
 from models.price import Price
 from models.security import Security
 from models.user import User
+from services.api_cache import invalidate_securities_cache
 
 logger = logging.getLogger(__name__)
 
@@ -1264,6 +1265,8 @@ async def trigger_calculations_run(
     _calculations_running = True
     try:
         result = await run_cy_batch(db, symbols=body.symbols)
+        await db.commit()
+        invalidate_securities_cache(body.symbols)
         scope = f"{len(body.symbols)} symbol(s)" if body.symbols else "all securities"
         return CalculationsRunResponse(
             **result,

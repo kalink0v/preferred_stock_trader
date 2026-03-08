@@ -594,12 +594,14 @@ Manual data entry for ratings, corrections, new securities, and operational ETF/
 
 Cache expensive API responses.
 
-- [ ] **35.1** Add Redis service to `docker-compose.yml`
-- [ ] **35.2** Install redis-py in backend
-- [ ] **35.3** Cache screener query result (TTL = 60s)
-- [ ] **35.4** Cache individual security lookups
-- [ ] **35.5** Invalidate cache on price/calculation updates
-- [ ] **35.6** Measure response time before and after caching
+- [x] **35.1** Add Redis service to `docker-compose.yml`
+- [x] **35.2** Install redis-py in backend
+- [x] **35.3** Cache screener query result (TTL = 60s)
+- [x] **35.4** Cache individual security lookups
+- [x] **35.5** Invalidate cache on price/calculation updates
+- [x] **35.6** Measure response time before and after caching
+
+**Post-35 implementation note:** Added shared Redis API cache helpers in `backend/services/api_cache.py`, 60-second caching for `GET /api/securities` and `GET /api/securities/{symbol}`, invalidation hooks in price/dividend/benchmark/calculation update flows, and `backend/scripts/measure_m35_cache.py` for timing verification. Live measurement after QA: `/api/securities` improved from `130.15 ms` MISS to `21.74 ms` HIT (~83% faster); `/api/securities/ABRpD` improved from `80.19 ms` MISS to `5.61 ms` HIT (~93% faster).
 
 ---
 
@@ -699,8 +701,8 @@ Go live on the internet.
 | M32: Portfolio | 10/10 | Complete |
 | M33: SEC Filings | 5/5 | Complete |
 | M34: Admin | 14/17 | In Progress |
-| M35: Redis | 0/6 | Not Started |
+| M35: Redis | 6/6 | Complete |
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
 | M38: Deploy | 0/10 | Not Started |
-| **TOTAL** | **141/~312** | **~45% complete** |
+| **TOTAL** | **147/~312** | **~47% complete** |
