@@ -1,17 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import {
   createChart,
+  createSeriesMarkers,
   CandlestickSeries,
   LineSeries,
   HistogramSeries,
   type IChartApi,
   type ISeriesApi,
+  type ISeriesMarkersPluginApi,
   type CandlestickData,
   type LineData,
   type HistogramData,
   type Time,
+  type SeriesMarker,
 } from "lightweight-charts";
 import { apiGet } from "@/lib/apiClient";
 
@@ -50,6 +54,20 @@ type Range = "1D" | "1W" | "1M" | "3M" | "6M" | "1Y" | "5Y" | "All";
 
 const RANGES: Range[] = ["1D", "1W", "1M", "3M", "6M", "1Y", "5Y", "All"];
 
+// Chart news marker — matches backend ChartMarker schema
+export type ChartNewsMarker = {
+  date: string;             // YYYY-MM-DD
+  impact_level: string;
+  impact_category: string | null;
+  headline: string;
+  reason: string | null;
+  expected_price_move: string | null;
+  source_url: string;
+  source_name: string | null;
+  article_id: number;
+  affected_tickers: string[];
+};
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
@@ -65,22 +83,230 @@ function fmtVol(v: number | null): string {
   return v.toString();
 }
 
+function fmtCategory(raw: string | null): string {
+  if (!raw) return "";
+  return raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/**
+ * Snap a news date to the nearest available candle date (for weekend/holiday articles).
+ * candleDates must already be sorted ascending. Returns the nearest date >= newsDate,
+ * or the last candle date if the article is newer than all candles.
+ */
+function snapToTradingDate(newsDate: string, sortedCandleDates: string[]): string | null {
+  if (sortedCandleDates.length === 0) return null;
+  const found = sortedCandleDates.find((d) => d >= newsDate);
+  return found ?? sortedCandleDates[sortedCandleDates.length - 1];
+}
+
+/**
+ * Build a map from snapped-trading-date → list of articles, given pre-sorted candle dates.
+ * Called once when markers or candle data change, not on every render/hover.
+ */
+function buildMarkerDateMap(
+  markers: ChartNewsMarker[],
+  sortedCandleDates: string[],
+): Map<string, ChartNewsMarker[]> {
+  const map = new Map<string, ChartNewsMarker[]>();
+  for (const nm of markers) {
+    const snapped = snapToTradingDate(nm.date, sortedCandleDates);
+    if (!snapped) continue;
+    if (!map.has(snapped)) map.set(snapped, []);
+    map.get(snapped)!.push(nm);
+  }
+  return map;
+}
+
+/**
+ * Map impact_category to marker shape and label for Lightweight Charts.
+ */
+function categoryToMarkerStyle(category: string | null): {
+  shape: "circle" | "square" | "arrowUp" | "arrowDown";
+  color: string;
+  textColor: string;
+  label: string;
+} {
+  const cat = (category ?? "").toLowerCase();
+  if (cat.includes("dividend") && (cat.includes("cut") || cat.includes("suspend") || cat.includes("defer") || cat.includes("omit"))) {
+    return { shape: "circle", color: "#ef4444", textColor: "#fff", label: "D" };
+  }
+  if (cat.includes("redemption") || cat.includes("call_notice") || cat.includes("call notice")) {
+    return { shape: "circle", color: "#f97316", textColor: "#fff", label: "R" };
+  }
+  if (cat.includes("downgrade")) {
+    return { shape: "arrowDown", color: "#ef4444", textColor: "#fff", label: "⬇" };
+  }
+  if (cat.includes("upgrade")) {
+    return { shape: "arrowUp", color: "#22c55e", textColor: "#fff", label: "⬆" };
+  }
+  if (cat.includes("bankruptcy") || cat.includes("restructur")) {
+    return { shape: "square", color: "#ef4444", textColor: "#fff", label: "!" };
+  }
+  if (cat.includes("tender") || cat.includes("exchange_offer") || cat.includes("exchange offer")) {
+    return { shape: "circle", color: "#3b82f6", textColor: "#fff", label: "T" };
+  }
+  if (cat.includes("issuance") || cat.includes("offering")) {
+    return { shape: "circle", color: "#f59e0b", textColor: "#fff", label: "N" };
+  }
+  return { shape: "circle", color: "#ef4444", textColor: "#fff", label: "!" };
+}
+
+// ---------------------------------------------------------------------------
+// Marker Popover Component (39.30)
+// ---------------------------------------------------------------------------
+
+type MarkerPopoverProps = {
+  articles: ChartNewsMarker[];
+  onClose: () => void;
+  symbol: string;
+};
+
+function MarkerPopover({ articles, onClose, symbol }: MarkerPopoverProps) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [onClose]);
+
+  if (articles.length === 0) return null;
+  const dateLabel = articles[0].date;
+
+  return (
+    <div
+      ref={ref}
+      className="absolute z-50 top-2 right-2 w-80 max-h-[340px] overflow-y-auto rounded-xl border border-red-800/60 bg-slate-950 shadow-2xl text-xs"
+      style={{ backdropFilter: "blur(4px)" }}
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between px-3 py-2 border-b border-slate-800 sticky top-0 bg-slate-950">
+        <div className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-red-500 flex-shrink-0" />
+          <span className="font-semibold text-red-300">
+            {articles.length === 1 ? "Market-Moving Event" : `${articles.length} Events`}
+          </span>
+          <span className="text-slate-500">{dateLabel}</span>
+        </div>
+        <button
+          onClick={onClose}
+          className="text-slate-500 hover:text-slate-300 transition-colors text-sm leading-none"
+          aria-label="Close"
+        >
+          ✕
+        </button>
+      </div>
+
+      {/* Articles */}
+      <div className="divide-y divide-slate-800">
+        {articles.map((art) => {
+          const style = categoryToMarkerStyle(art.impact_category);
+          return (
+            <div key={art.article_id} className="px-3 py-3 space-y-1.5">
+              {/* Badge */}
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold text-white"
+                  style={{ backgroundColor: style.color }}
+                >
+                  {fmtCategory(art.impact_category) || "High Impact"}
+                </span>
+              </div>
+
+              {/* Headline */}
+              <a
+                href={art.source_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="block text-slate-100 hover:text-sky-300 leading-snug font-medium transition-colors"
+              >
+                {art.headline}
+              </a>
+
+              {/* Reason */}
+              {art.reason && (
+                <p className="text-slate-400 leading-relaxed">{art.reason}</p>
+              )}
+
+              {/* Price move */}
+              {art.expected_price_move && (
+                <div className="flex items-center gap-1.5 text-slate-400">
+                  <span className="text-slate-500">Expected move:</span>
+                  <span className="font-mono text-slate-200">{art.expected_price_move}</span>
+                </div>
+              )}
+
+              {/* Affected tickers */}
+              {art.affected_tickers.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="text-slate-500 uppercase tracking-wide text-[9px]">Affected:</span>
+                  {art.affected_tickers.map((t) => (
+                    <Link
+                      key={t}
+                      href={`/security/${t}`}
+                      onClick={onClose}
+                      className="text-[10px] px-1.5 py-0.5 rounded bg-violet-900/60 text-violet-300 border border-violet-700/40 hover:bg-violet-800/60 transition-colors font-medium"
+                    >
+                      {t}
+                    </Link>
+                  ))}
+                </div>
+              )}
+
+              {/* Footer links */}
+              <div className="flex items-center gap-2 pt-0.5">
+                <span className="text-slate-600">{art.source_name ?? "Unknown"}</span>
+                <Link
+                  href={`/news?symbol=${encodeURIComponent(symbol)}`}
+                  onClick={onClose}
+                  className="text-sky-400 hover:text-sky-300 ml-auto transition-colors"
+                >
+                  View in News →
+                </Link>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+type ChartMarkersApiResponse = {
+  markers: ChartNewsMarker[];
+};
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
 
 type Props = {
   symbol: string;
+  newsMarkers?: ChartNewsMarker[];
 };
 
-export default function PriceChart({ symbol }: Props) {
+export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const lineSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<"Histogram"> | null>(null);
+  // Markers primitives (v5 API — separate from series)
+  const candleMarkersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
+  const lineMarkersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   // Keep raw candle data in a ref for crosshair lookups (no re-render on update)
   const rawCandlesRef = useRef<OHLCBar[]>([]);
+  // Pre-computed map: snapped-trading-date → articles (rebuilt when markers/candles change)
+  const markerDateMapRef = useRef<Map<string, ChartNewsMarker[]>>(new Map());
 
   const [chartType, setChartType] = useState<ChartType>("candlestick");
   const [range, setRange] = useState<Range>("1Y");
@@ -89,6 +315,23 @@ export default function PriceChart({ symbol }: Props) {
   const [source, setSource] = useState<string>("");
   const [candleCount, setCandleCount] = useState(0);
   const [hover, setHover] = useState<HoverInfo | null>(null);
+
+  // Popover state: date string for the clicked marker date
+  const [popoverDate, setPopoverDate] = useState<string | null>(null);
+
+  // Internal markers fetched from API (used when externalMarkers not provided)
+  const [fetchedMarkers, setFetchedMarkers] = useState<ChartNewsMarker[]>([]);
+
+  // Effective markers: prefer external prop, fall back to internally fetched
+  const newsMarkers = externalMarkers ?? fetchedMarkers;
+
+  // Fetch news markers when symbol or range changes (39.29)
+  useEffect(() => {
+    if (!symbol || externalMarkers !== undefined) return; // skip if parent is providing markers
+    apiGet<ChartMarkersApiResponse>(`/api/news/chart-markers?symbol=${encodeURIComponent(symbol)}`)
+      .then((d) => setFetchedMarkers(d.markers))
+      .catch(() => setFetchedMarkers([])); // silent fail — chart renders fine without markers
+  }, [symbol, range, externalMarkers]);
 
   // Initialize chart once
   useEffect(() => {
@@ -160,6 +403,10 @@ export default function PriceChart({ symbol }: Props) {
     });
     lineSeriesRef.current = lSeries;
 
+    // Create markers primitives (v5 API)
+    candleMarkersRef.current = createSeriesMarkers(cSeries, []);
+    lineMarkersRef.current = createSeriesMarkers(lSeries, []);
+
     // Crosshair move → look up bar by date string and update hover state
     chart.subscribeCrosshairMove((param) => {
       if (!param.time) {
@@ -183,6 +430,15 @@ export default function PriceChart({ symbol }: Props) {
       });
     });
 
+    // Click handler → open marker popover when clicking on a date with a marker
+    chart.subscribeClick((param) => {
+      if (!param.time) {
+        setPopoverDate(null);
+        return;
+      }
+      setPopoverDate(param.time as string);
+    });
+
     // Resize observer
     const observer = new ResizeObserver(() => {
       if (containerRef.current && chartRef.current) {
@@ -198,6 +454,8 @@ export default function PriceChart({ symbol }: Props) {
       candleSeriesRef.current = null;
       lineSeriesRef.current = null;
       volumeSeriesRef.current = null;
+      candleMarkersRef.current = null;
+      lineMarkersRef.current = null;
     };
   }, []);
 
@@ -214,6 +472,7 @@ export default function PriceChart({ symbol }: Props) {
     setLoading(true);
     setError(null);
     setHover(null);
+    setPopoverDate(null);
 
     apiGet<ChartResponse>(`/api/securities/${encodeURIComponent(symbol)}/chart?range=${range}`)
       .then((data) => {
@@ -257,11 +516,50 @@ export default function PriceChart({ symbol }: Props) {
       .finally(() => setLoading(false));
   }, [symbol, range]);
 
+  // Apply news markers whenever newsMarkers prop or loaded candle dates change (39.28, 39.31)
+  useEffect(() => {
+    if (!candleMarkersRef.current || !lineMarkersRef.current) return;
+    if (loading) return; // wait for candle data to be set first
+
+    // Candle dates are already in ascending order from the API
+    const sortedCandleDates = rawCandlesRef.current.map((b) => b.date);
+
+    // Build and cache the date map (used by click handler — O(1) lookup)
+    const dateMap = buildMarkerDateMap(newsMarkers, sortedCandleDates);
+    markerDateMapRef.current = dateMap;
+
+    // Build Lightweight Charts marker list, sorted by time (required)
+    const lwMarkers: SeriesMarker<Time>[] = [];
+    for (const [d, arts] of [...dateMap.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      const count = arts.length;
+      const style = categoryToMarkerStyle(arts[0].impact_category);
+      lwMarkers.push({
+        time: d as Time,
+        position: "aboveBar",
+        shape: style.shape,
+        color: style.color,
+        text: count > 1 ? `${count}!` : style.label,
+        size: 1,
+      });
+    }
+
+    // Update markers on both series primitives so they appear in both chart modes
+    candleMarkersRef.current.setMarkers(lwMarkers);
+    lineMarkersRef.current.setMarkers(lwMarkers);
+  }, [newsMarkers, loading]);
+
+  // Determine which articles belong to the clicked date — O(1) map lookup
+  const popoverArticles: ChartNewsMarker[] = popoverDate
+    ? (markerDateMapRef.current.get(popoverDate) ?? [])
+    : [];
+
   const priceColor = hover
     ? hover.isUp
       ? "text-emerald-400"
       : "text-red-400"
     : "text-slate-300";
+
+  const hasMarkersOnDate = popoverArticles.length > 0;
 
   return (
     <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
@@ -282,27 +580,39 @@ export default function PriceChart({ symbol }: Props) {
             </button>
           ))}
         </div>
-        <div className="flex rounded overflow-hidden border border-slate-600 text-xs">
-          <button
-            onClick={() => setChartType("candlestick")}
-            className={`px-3 py-1 transition-colors ${
-              chartType === "candlestick"
-                ? "bg-slate-600 text-white"
-                : "bg-slate-800 text-slate-400 hover:bg-slate-700"
-            }`}
-          >
-            Candle
-          </button>
-          <button
-            onClick={() => setChartType("line")}
-            className={`px-3 py-1 transition-colors ${
-              chartType === "line"
-                ? "bg-slate-600 text-white"
-                : "bg-slate-800 text-slate-400 hover:bg-slate-700"
-            }`}
-          >
-            Line
-          </button>
+        <div className="flex items-center gap-2">
+          {/* Marker count badge */}
+          {newsMarkers.length > 0 && (
+            <span
+              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-red-950/60 border border-red-800/50 text-red-300 font-medium"
+              title="High-impact news events overlaid on chart. Click a bar to see details."
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-red-500 flex-shrink-0" />
+              {newsMarkers.length} event{newsMarkers.length !== 1 ? "s" : ""}
+            </span>
+          )}
+          <div className="flex rounded overflow-hidden border border-slate-600 text-xs">
+            <button
+              onClick={() => setChartType("candlestick")}
+              className={`px-3 py-1 transition-colors ${
+                chartType === "candlestick"
+                  ? "bg-slate-600 text-white"
+                  : "bg-slate-800 text-slate-400 hover:bg-slate-700"
+              }`}
+            >
+              Candle
+            </button>
+            <button
+              onClick={() => setChartType("line")}
+              className={`px-3 py-1 transition-colors ${
+                chartType === "line"
+                  ? "bg-slate-600 text-white"
+                  : "bg-slate-800 text-slate-400 hover:bg-slate-700"
+              }`}
+            >
+              Line
+            </button>
+          </div>
         </div>
       </div>
 
@@ -326,6 +636,10 @@ export default function PriceChart({ symbol }: Props) {
             <span className="text-slate-500">
               Vol&nbsp;<span className="text-slate-300">{fmtVol(hover.volume)}</span>
             </span>
+            {/* Hint when hovering a marker date */}
+            {newsMarkers.length > 0 && hover.date && markerDateMapRef.current.has(hover.date) && (
+              <span className="text-red-400 font-medium animate-pulse">🔥 Click for news event</span>
+            )}
           </>
         ) : (
           <span className="text-slate-600 text-xs">Hover over a bar to see OHLCV</span>
@@ -350,12 +664,26 @@ export default function PriceChart({ symbol }: Props) {
           </div>
         )}
         <div ref={containerRef} className="w-full" style={{ height: 380 }} />
+
+        {/* Marker popover (39.30) — only show when clicked date has marker articles */}
+        {hasMarkersOnDate && popoverDate && (
+          <MarkerPopover
+            articles={popoverArticles}
+            symbol={symbol}
+            onClose={() => setPopoverDate(null)}
+          />
+        )}
       </div>
 
       {/* Footer */}
       {!loading && !error && candleCount > 0 && (
         <p className="mt-2 text-xs text-slate-500 text-right">
           {candleCount} bars · source: {source}
+          {newsMarkers.length > 0 && (
+            <span className="ml-2 text-red-400/70">
+              · {newsMarkers.length} flagged event{newsMarkers.length !== 1 ? "s" : ""} (click bar to view)
+            </span>
+          )}
         </p>
       )}
     </div>

@@ -2,7 +2,7 @@
 
 import { apiGet } from "@/lib/apiClient";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -84,6 +84,11 @@ type NewsItem = {
   tagged_symbols: string[];
   publisher_section: string | null;
   related_securities: { symbol: string; company_name: string; security_type: string | null; fi_type: string | null }[];
+  impact_level: string | null;
+  impact_category: string | null;
+  impact_reason: string | null;
+  affected_preferred_tickers: string[];
+  expected_price_move: string | null;
 };
 
 type NewsPageResponse = {
@@ -93,6 +98,116 @@ type NewsPageResponse = {
   pages: number;
   data: NewsItem[];
 };
+
+// ─── Impact helpers ───────────────────────────────────────────────────────────
+
+function fmtCategory(raw: string | null): string {
+  if (!raw) return "";
+  return raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+type ImpactBadgeCfg = { pill: string; dot: string; icon: string };
+
+function impactCfg(level: string | null): ImpactBadgeCfg | null {
+  if (level === "high") return {
+    pill: "bg-red-950/70 border border-red-700/50 text-red-300",
+    dot: "bg-red-500",
+    icon: "🔥",
+  };
+  if (level === "medium") return {
+    pill: "bg-amber-950/70 border border-amber-700/50 text-amber-300",
+    dot: "bg-amber-400",
+    icon: "⚠",
+  };
+  return null;
+}
+
+// Click-to-reveal impact badge with popover (mirrors security detail page 39.30)
+function ImpactBadge({ article }: { article: NewsItem }) {
+  const cfg = impactCfg(article.impact_level);
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleOutside(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [open]);
+
+  if (!cfg) return null;
+
+  return (
+    <div className="relative inline-block" ref={ref}>
+      <button
+        onClick={() => setOpen((v) => !v)}
+        className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded font-semibold transition-colors cursor-pointer ${cfg.pill}`}
+        title="Why flagged? Click for details"
+      >
+        <span>{cfg.icon}</span>
+        <span className="max-w-[130px] truncate">
+          {fmtCategory(article.impact_category) || (article.impact_level === "high" ? "High Impact" : "Medium Impact")}
+        </span>
+      </button>
+
+      {open && (
+        <div className="absolute z-50 left-0 top-full mt-1.5 w-72 rounded-lg border border-slate-600 bg-slate-900 shadow-xl text-xs p-3 space-y-2">
+          {/* Caret */}
+          <div className="absolute -top-1.5 left-3 w-3 h-3 bg-slate-900 border-l border-t border-slate-600 rotate-45" />
+          {/* Header */}
+          <div className="flex items-center gap-1.5">
+            <span className={`w-2 h-2 rounded-full flex-shrink-0 ${cfg.dot}`} />
+            <span className={`font-semibold text-[11px] ${article.impact_level === "high" ? "text-red-300" : "text-amber-300"}`}>
+              {article.impact_level === "high" ? "High Impact" : "Medium Impact"}
+              {article.impact_category && ` · ${fmtCategory(article.impact_category)}`}
+            </span>
+          </div>
+          {/* Reason */}
+          {article.impact_reason && (
+            <p className="text-slate-300 leading-relaxed">{article.impact_reason}</p>
+          )}
+          {/* Expected move */}
+          {article.expected_price_move && (
+            <div className="flex items-center gap-1.5 text-slate-400">
+              <span className="text-slate-500">Expected move:</span>
+              <span className="font-mono text-slate-200">{article.expected_price_move}</span>
+            </div>
+          )}
+          {/* Affected tickers */}
+          {article.affected_preferred_tickers.length > 0 && (
+            <div>
+              <p className="text-slate-500 mb-1">Affected tickers:</p>
+              <div className="flex flex-wrap gap-1">
+                {article.affected_preferred_tickers.map((t) => (
+                  <Link
+                    key={t}
+                    href={`/security/${t}`}
+                    onClick={() => setOpen(false)}
+                    className="text-[10px] px-1.5 py-0.5 rounded bg-violet-900/60 text-violet-300 border border-violet-700/40 hover:bg-violet-800/60 transition-colors font-medium"
+                  >
+                    {t}
+                  </Link>
+                ))}
+              </div>
+            </div>
+          )}
+          <button onClick={() => setOpen(false)} className="text-[9px] text-slate-600 hover:text-slate-400 pt-0.5">
+            Close
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -362,6 +477,7 @@ export default function HomePage() {
   const [benchmarks, setBenchmarks] = useState<BenchmarkRate[]>([]);
   const [econCal, setEconCal] = useState<EconomicEvent[]>([]);
   const [news, setNews] = useState<NewsItem[]>([]);
+  const [marketMoving, setMarketMoving] = useState<NewsItem[]>([]);
 
   const [loading, setLoading] = useState({
     breadth: true,
@@ -370,6 +486,7 @@ export default function HomePage() {
     rates: true,
     econ: true,
     news: true,
+    marketMoving: true,
   });
 
   useEffect(() => {
@@ -416,6 +533,11 @@ export default function HomePage() {
       .then((res) => setNews(res.data))
       .catch(() => {})
       .finally(() => setLoading((p) => ({ ...p, news: false })));
+
+    apiGet<NewsPageResponse>("/api/news/market-moving?limit=5")
+      .then((res) => setMarketMoving(res.data))
+      .catch(() => {})
+      .finally(() => setLoading((p) => ({ ...p, marketMoving: false })));
   }, []);
 
   const today = new Date().toDateString();
@@ -865,56 +987,177 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── Row 6: Latest News ── */}
+      {/* ── Row 6: Market-Moving Alerts + Latest News ── */}
       <section>
-        <div className="rounded-xl border border-slate-700 bg-slate-800/60 overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-700 bg-slate-800 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-slate-200">
-              📰 Latest News · DB Parent Companies
-            </h3>
-            <Link href="/news" className="text-xs text-sky-400 hover:text-sky-300">
-              More News →
-            </Link>
-          </div>
-          <div className="divide-y divide-slate-700/60">
-            {loading.news ? (
-              <div className="p-4">
-                <Skeleton rows={6} />
+        <h2 className="text-xs font-semibold uppercase tracking-widest text-slate-500 mb-3">
+          News
+        </h2>
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_2fr]">
+
+          {/* 39.33 — Market-Moving Alerts widget */}
+          <div className="rounded-xl border border-red-900/50 bg-slate-800/60 overflow-hidden flex flex-col">
+            <div className="px-4 py-3 border-b border-red-900/40 bg-red-950/30 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                <h3 className="text-sm font-semibold text-red-200">Market-Moving Alerts</h3>
               </div>
-            ) : news.length === 0 ? (
-              <p className="p-4 text-sm text-slate-500">No news available</p>
-            ) : (
-              news.map((article, i) => (
-                <div key={i} className="px-4 py-2.5 hover:bg-slate-700/30 flex items-start gap-3">
-                  <div className="flex-1 min-w-0">
-                    <a
-                      href={article.source_url ?? "#"}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-sm text-slate-100 hover:text-sky-300 line-clamp-1 font-medium"
-                      title={article.headline}
-                    >
-                      {article.headline}
-                    </a>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <span className="text-xs text-slate-500">{article.source_name ?? ""}</span>
-                      <span className="text-xs text-slate-600">·</span>
-                      <span className="text-xs text-slate-500">{timeAgo(article.published_at)}</span>
-                      {article.tagged_symbols.slice(0, 4).map((sym) => (
-                        <Link
-                          key={sym}
-                          href={`/security/${sym}`}
-                          className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-sky-400 hover:bg-slate-600"
-                        >
-                          {sym}
-                        </Link>
-                      ))}
+              <Link
+                href="/news?market_moving=true"
+                className="text-xs text-red-400 hover:text-red-300"
+              >
+                View All →
+              </Link>
+            </div>
+            <div className="flex-1 divide-y divide-slate-700/50">
+              {loading.marketMoving ? (
+                <div className="p-4 space-y-3">
+                  {[1, 2, 3].map((i) => (
+                    <div key={i} className="space-y-1.5 animate-pulse">
+                      <div className="h-4 w-24 rounded bg-red-950/50 border border-red-900/30" />
+                      <div className="h-3.5 w-full rounded bg-slate-700" />
+                      <div className="h-3 w-1/2 rounded bg-slate-700/70" />
                     </div>
-                  </div>
+                  ))}
                 </div>
-              ))
-            )}
+              ) : marketMoving.length === 0 ? (
+                <div className="p-6 text-center">
+                  <p className="text-sm text-slate-500">No high or medium-impact articles in the last 24 hours.</p>
+                  <Link
+                    href="/news?market_moving=true"
+                    className="mt-2 inline-block text-xs text-sky-400 hover:text-sky-300"
+                  >
+                    Browse all market-moving news →
+                  </Link>
+                </div>
+              ) : (
+                marketMoving.map((article) => {
+                  const cfg = impactCfg(article.impact_level);
+                  const rowBg = article.impact_level === "high"
+                    ? "hover:bg-red-950/20"
+                    : article.impact_level === "medium"
+                    ? "hover:bg-amber-950/15"
+                    : "hover:bg-slate-700/30";
+                  return (
+                    <div key={article.id} className={`px-4 py-3 ${rowBg}`}>
+                      {/* Impact badge with popover */}
+                      {cfg && (
+                        <div className="mb-1.5">
+                          <ImpactBadge article={article} />
+                        </div>
+                      )}
+                      <a
+                        href={article.source_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="block text-sm text-slate-100 hover:text-sky-300 leading-snug font-medium line-clamp-2"
+                      >
+                        {article.headline}
+                      </a>
+                      {/* Reason */}
+                      {article.impact_reason && (
+                        <p className="mt-1 text-xs text-slate-400 line-clamp-1">{article.impact_reason}</p>
+                      )}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs text-slate-500">{timeAgo(article.published_at)}</span>
+                        {article.expected_price_move && (
+                          <span className="text-[10px] font-mono text-slate-400 bg-slate-700/60 px-1 py-0.5 rounded">
+                            {article.expected_price_move}
+                          </span>
+                        )}
+                        {article.affected_preferred_tickers.slice(0, 3).map((t) => (
+                          <Link
+                            key={t}
+                            href={`/security/${t}`}
+                            className="text-[10px] px-1.5 py-0.5 rounded bg-violet-900/50 text-violet-300 border border-violet-700/40 hover:bg-violet-800/50 font-medium"
+                          >
+                            {t}
+                          </Link>
+                        ))}
+                        {article.tagged_symbols.slice(0, 2).map((sym) => (
+                          <Link
+                            key={sym}
+                            href={`/security/${sym}`}
+                            className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-sky-400 hover:bg-slate-600"
+                          >
+                            {sym}
+                          </Link>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
+
+          {/* 39.34 — Latest News with subtle impact badges */}
+          <div className="rounded-xl border border-slate-700 bg-slate-800/60 overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-700 bg-slate-800 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-200">
+                📰 Latest News · DB Parent Companies
+              </h3>
+              <Link href="/news" className="text-xs text-sky-400 hover:text-sky-300">
+                More News →
+              </Link>
+            </div>
+            <div className="divide-y divide-slate-700/60">
+              {loading.news ? (
+                <div className="p-4">
+                  <Skeleton rows={6} />
+                </div>
+              ) : news.length === 0 ? (
+                <p className="p-4 text-sm text-slate-500">No news available</p>
+              ) : (
+                news.map((article) => {
+                  const cfg = impactCfg(article.impact_level);
+                  return (
+                    <div
+                      key={article.id}
+                      className={`px-4 py-2.5 flex items-start gap-3 ${
+                        article.impact_level === "high"
+                          ? "hover:bg-red-950/15 border-l-2 border-l-red-700/60"
+                          : article.impact_level === "medium"
+                          ? "hover:bg-amber-950/10 border-l-2 border-l-amber-700/50"
+                          : "hover:bg-slate-700/30"
+                      }`}
+                    >
+                      <div className="flex-1 min-w-0">
+                        <a
+                          href={article.source_url ?? "#"}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-sm text-slate-100 hover:text-sky-300 line-clamp-1 font-medium"
+                          title={article.headline}
+                        >
+                          {cfg && (
+                            <span className="inline-block mr-1.5 align-middle">
+                              <ImpactBadge article={article} />
+                            </span>
+                          )}
+                          {article.headline}
+                        </a>
+                        <div className="flex items-center gap-2 mt-0.5">
+                          <span className="text-xs text-slate-500">{article.source_name ?? ""}</span>
+                          <span className="text-xs text-slate-600">·</span>
+                          <span className="text-xs text-slate-500">{timeAgo(article.published_at)}</span>
+                          {article.tagged_symbols.slice(0, 4).map((sym) => (
+                            <Link
+                              key={sym}
+                              href={`/security/${sym}`}
+                              className="text-[10px] px-1.5 py-0.5 rounded bg-slate-700 text-sky-400 hover:bg-slate-600"
+                            >
+                              {sym}
+                            </Link>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+
         </div>
       </section>
     </main>
