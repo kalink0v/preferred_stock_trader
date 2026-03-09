@@ -19,6 +19,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from jobs.classify_news import classify_unprocessed_news
+from jobs.classify_sec_filings import classify_recent_sec_filings
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
 from jobs.fetch_earnings import fetch_and_store_earnings
 from jobs.fetch_etf_holdings import fetch_and_store_all_tracked_etf_holdings
@@ -212,8 +213,34 @@ async def run_scheduled_news_classify() -> None:
         )
 
 
+async def run_scheduled_sec_filings_classify() -> None:
+    """Fetch and classify recent SEC filings (8-K, 424B5) for all DB symbols."""
+    if not _has_fmp_api_key():
+        logger.info("Skipping scheduled SEC filing classify: FMP_API_KEY is not configured.")
+        return
+
+    result = await classify_recent_sec_filings()
+    logger.info(
+        "Scheduled SEC filing classify completed: symbols=%d fetched=%d classified=%d "
+        "skipped=%d high=%d medium=%d low=%d errors=%d",
+        result.symbols_processed,
+        result.filings_fetched,
+        result.filings_classified,
+        result.filings_skipped_existing,
+        result.high,
+        result.medium,
+        result.low,
+        result.errors,
+    )
+    if result.error_messages:
+        logger.warning(
+            "Scheduled SEC filing classify had %d errors (sample=%s)",
+            result.errors,
+            result.error_messages[:3],
+        )
+
+
 async def run_scheduled_news_scout() -> None:
-    """Audit FMP publisher landscape and log/store any unclassified sites."""
     if not _has_fmp_api_key():
         logger.warning("Skipping scheduled news scout: FMP_API_KEY is not configured.")
         return
@@ -304,6 +331,16 @@ def start_scheduler() -> None:
             max_instances=1,
             misfire_grace_time=300,
         )
+        # SEC filing classification: once daily at 8:00 AM ET weekdays
+        _scheduler.add_job(
+            run_scheduled_sec_filings_classify,
+            trigger=CronTrigger(day_of_week="mon-fri", hour=8, minute=0, timezone=EASTERN_TZ),
+            id="classify_sec_filings_daily",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=1800,
+        )
 
     # News LLM classification: every 5 min offset by 2 min from news fetch.
     # Runs independently of FMP key; guarded by LLM_API_KEY inside the job.
@@ -329,7 +366,8 @@ def start_scheduler() -> None:
         "fetch_prices_market_hours every 5 min (market-hours guarded), "
         "fetch_dividends_daily at 7:30 AM ET weekdays, "
         "fetch_news_5min every 5 min (7 days/week), "
-        "scout_news_publishers_3x at 09:00/13:00/17:00 ET weekdays. "
+        "scout_news_publishers_3x at 09:00/13:00/17:00 ET weekdays, "
+        "classify_sec_filings_daily at 08:00 AM ET weekdays. "
     ) if has_fmp_key else "(FMP jobs disabled — no FMP_API_KEY) "
     llm_job = "classify_news_5min every 5 min (offset +2 min). " if _has_llm_api_key() else "(LLM classify disabled — no LLM_API_KEY) "
     logger.info("APScheduler started: %s%s(fetch_etf_holdings_daily disabled.)", fmp_jobs, llm_job)

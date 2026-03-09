@@ -15,11 +15,28 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
+from models.sec_filing_classification import SecFilingClassification
 from models.security import Security
 from services.fmp_service import FMPSECFiling, FMPService, FMPServiceError
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/edgar", tags=["edgar"])
+
+_SEC_GOV = "https://www.sec.gov"
+
+
+def _normalize_sec_url(url: str | None) -> str:
+    """
+    Ensure SEC filing URLs always have the https://www.sec.gov hostname.
+    FMP sometimes returns relative paths like /Archives/edgar/data/... 
+    and sometimes full URLs — normalise so DB joins are reliable.
+    """
+    if not url:
+        return ""
+    url = url.strip()
+    if url.startswith("/"):
+        return _SEC_GOV + url
+    return url
 
 
 class FilingItemResponse(BaseModel):
@@ -30,10 +47,14 @@ class FilingItemResponse(BaseModel):
     accepted_at: str | None
     description: str | None
     edgar_url: str | None
-    # Impact classification (null until Phase 9 SEC filing classifier is built)
+    # Impact classification (populated when a classification exists in DB)
     impact_level: str | None = None
     impact_category: str | None = None
     impact_reason: str | None = None
+    affected_preferred_tickers: list[str] | None = None
+    expected_price_move: str | None = None
+    matched_8k_items: list[str] | None = None
+    classified_by: str | None = None
 
 
 class FilingSearchResponse(BaseModel):
@@ -124,7 +145,10 @@ async def _resolve_symbol(
     raise HTTPException(status_code=422, detail="Provide either symbol or cik.")
 
 
-def _to_response_item(filing: FMPSECFiling) -> FilingItemResponse:
+def _to_response_item(
+    filing: FMPSECFiling,
+    cls: SecFilingClassification | None = None,
+) -> FilingItemResponse:
     filed_at = None
     if filing.filing_date:
         filed_at = filing.filing_date.isoformat()
@@ -138,7 +162,14 @@ def _to_response_item(filing: FMPSECFiling) -> FilingItemResponse:
         filed_at=filed_at,
         accepted_at=filing.accepted_date.isoformat() if filing.accepted_date else None,
         description=_filing_description(filing.form_type),
-        edgar_url=filing.url,
+        edgar_url=_normalize_sec_url(filing.url),
+        impact_level=cls.impact_level if cls else None,
+        impact_category=cls.impact_category if cls else None,
+        impact_reason=cls.impact_reason if cls else None,
+        affected_preferred_tickers=cls.affected_preferred_tickers if cls else None,
+        expected_price_move=cls.expected_price_move if cls else None,
+        matched_8k_items=cls.matched_8k_items if cls else None,
+        classified_by=cls.classified_by if cls else None,
     )
 
 
@@ -180,10 +211,26 @@ async def get_filings(
 
     cik_value = resolved_cik or next((filing.cik for filing in filings_sorted if filing.cik), None)
 
+    # Load any pre-classified impact data for these filing URLs
+    # Normalize all URLs first — FMP sometimes returns relative /Archives/... paths
+    filing_urls = [_normalize_sec_url(f.url) for f in filings_sorted if f.url]
+    classifications: dict[str, SecFilingClassification] = {}
+    if filing_urls:
+        cls_rows = await db.execute(
+            select(SecFilingClassification).where(
+                SecFilingClassification.filing_url.in_(filing_urls)
+            )
+        )
+        for row in cls_rows.scalars().all():
+            classifications[row.filing_url] = row
+
     return FilingSearchResponse(
         query_symbol=symbol.strip().upper() if symbol else None,
         resolved_symbol=resolved_symbol,
         company_name=company_name,
         cik=cik_value,
-        filings=[_to_response_item(filing) for filing in filings_sorted],
+        filings=[
+            _to_response_item(filing, classifications.get(_normalize_sec_url(filing.url or "")))
+            for filing in filings_sorted
+        ],
     )

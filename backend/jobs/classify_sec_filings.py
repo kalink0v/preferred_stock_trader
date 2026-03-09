@@ -1,0 +1,305 @@
+"""
+SEC filing classification pipeline job.
+
+Milestone 39.37: Fetches recent 8-K and 424B5 filings for all DB symbols,
+classifies them using sec_filing_classifier, and stores results in the
+sec_filing_classifications table.
+
+Schedule: once daily at 8:00 AM ET (configured in scheduler.py).
+Only processes 8-K and 424B5 forms (most actionable for preferred traders).
+Skips filings already present in sec_filing_classifications (keyed by filing_url).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import os
+from dataclasses import dataclass, field
+from datetime import date, timedelta, datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.ext.asyncio import async_sessionmaker
+
+from database import async_session_maker
+from models.sec_filing_classification import SecFilingClassification
+from models.security import Security
+from services.fmp_service import FMPService, FMPServiceError
+from services.sec_filing_classifier import classify_filing
+
+logger = logging.getLogger(__name__)
+
+_SEC_GOV = "https://www.sec.gov"
+
+
+def _normalize_sec_url(url: str | None) -> str:
+    """Ensure SEC URLs always have the full hostname — FMP is inconsistent."""
+    if not url:
+        return ""
+    url = url.strip()
+    if url.startswith("/"):
+        return _SEC_GOV + url
+    return url
+
+# Only these form types are worth classifying for preferred traders
+# Note: FMP's form_type filter is loose — it returns mixed types even when filtered.
+# We fetch broadly and filter by actual form_type after receiving results.
+TARGET_FORM_TYPES = ["8-K", "424B5", "6-K"]
+
+# Form types we actually want to classify (FMP returns these even under 8-K/424B5 filters)
+CLASSIFIABLE_FORM_TYPES = frozenset({
+    "8-K", "8-K/A",
+    "424B5", "424B3", "424B2", "424B4", "424B7",
+    "S-3", "S-3ASR", "S-1",
+    "10-K", "10-Q",
+    "6-K",          # foreign private issuers: redemptions, delistings, dividend events
+    "20-F",         # foreign annual report: may contain preferred-relevant events
+})
+
+# Skip these — no useful signal for preferred traders, and we have no description
+SKIP_FORM_TYPES = frozenset({
+    "4", "3", "3/A", "4/A", "5",           # insider ownership forms
+    "ARS",                                   # annual report to shareholders
+    "DEF 14A", "DEFA14A", "DEFR14A",
+    "PRE 14A", "DFAN14A", "DEFC14A",        # proxy / activist proxy
+    "SC 13G", "SC 13G/A", "SC 13D", "SC 13D/A",  # beneficial ownership
+    "FWP",                                   # free writing prospectus
+    "EFFECT",                                # SEC acceleration notice
+    "D",                                     # private placement notice
+    "CORRESP", "UPLOAD",                     # SEC correspondence
+    "S-3ASR",                                # automatic shelf — classification happens when 424B follows
+    "NPORT-P", "N-PORT", "N-PORT/A",        # fund portfolio reports
+    "N-CSR", "N-CSRS",                       # fund shareholder reports
+    # "6-K",                                 # removed from skip — now classified via content_rule
+    "13F-HR", "13F-NT",                      # institutional holdings reports
+    "POS EX", "POS AM",                      # post-effective amendments (routine admin)
+    "425",                                   # merger communications
+    "497", "497AD", "497K", "497J",          # mutual fund prospectus filings
+    "NSAR-A", "NSAR-B",                      # fund annual/semi-annual reports (old format)
+    "N-2", "N-2/A",                          # closed-end fund registration (not preferred issuance)
+    "8-A12B", "8-A12G",                      # registration of securities (automatic, not a new offering)
+    "15-12G", "15-12B",                      # deregistration
+    "SD",                                    # specialized disclosure (conflict minerals)
+})
+
+_INTER_CALL_DELAY = 1.5   # seconds between LLM calls
+_LOOKBACK_DAYS = 7        # fetch filings from the last N days
+
+
+@dataclass
+class ClassifySecFilingsResult:
+    symbols_processed: int = 0
+    filings_fetched: int = 0
+    filings_classified: int = 0
+    filings_skipped_existing: int = 0
+    high: int = 0
+    medium: int = 0
+    low: int = 0
+    errors: int = 0
+    error_messages: list[str] = field(default_factory=list)
+    skipped_no_fmp_key: bool = False
+    skipped_no_llm_key: bool = False
+    # Per-category counts and sample tickers (for admin display)
+    category_counts: dict[str, int] = field(default_factory=dict)
+    category_samples: dict[str, list[str]] = field(default_factory=dict)  # category -> [symbol, ...]
+
+
+async def classify_recent_sec_filings(
+    *,
+    session_maker: async_sessionmaker = async_session_maker,
+    lookback_days: int = _LOOKBACK_DAYS,
+    inter_call_delay: float = _INTER_CALL_DELAY,
+    symbol_limit: int | None = None,
+) -> ClassifySecFilingsResult:
+    """
+    Fetch and classify recent SEC filings for all securities in DB.
+
+    - Only processes TARGET_FORM_TYPES (8-K, 424B5).
+    - Skips filing URLs already in sec_filing_classifications.
+    - Uses LLM when configured; falls back to rule-only if not.
+    """
+    result = ClassifySecFilingsResult()
+
+    if not os.getenv("FMP_API_KEY", "").strip():
+        logger.info("classify_sec_filings: FMP_API_KEY not set, skipping.")
+        result.skipped_no_fmp_key = True
+        return result
+
+    use_llm = bool(os.getenv("LLM_API_KEY", "").strip())
+    if not use_llm:
+        logger.info("classify_sec_filings: LLM_API_KEY not set; using rule-only classification.")
+        result.skipped_no_llm_key = True
+
+    fmp = FMPService()
+    from_date = date.today() - timedelta(days=lookback_days)
+    to_date = date.today()
+
+    # Load all distinct common-stock symbols from securities table
+    async with session_maker() as session:
+        rows = await session.execute(
+            select(Security.common_stock_symbol, Security.company_name)
+            .where(Security.common_stock_symbol.isnot(None))
+            .distinct()
+        )
+        symbol_rows = rows.all()
+
+    # De-duplicate common symbols
+    symbol_map: dict[str, str] = {}
+    for sym, name in symbol_rows:
+        if sym and sym not in symbol_map:
+            symbol_map[sym.upper()] = name or sym
+
+    symbols = list(symbol_map.keys())
+    if symbol_limit:
+        symbols = symbols[:symbol_limit]
+
+    logger.info(
+        "classify_sec_filings: will check %d common-stock symbols for recent %d-day filings",
+        len(symbols),
+        lookback_days,
+    )
+
+    # Load already-classified filing URLs to skip them
+    async with session_maker() as session:
+        existing = await session.execute(
+            select(SecFilingClassification.filing_url)
+            .where(SecFilingClassification.classified_at >= datetime(
+                from_date.year, from_date.month, from_date.day, tzinfo=timezone.utc
+            ))
+        )
+        known_urls: set[str] = {row[0] for row in existing.all()}
+
+    for symbol in symbols:
+        company = symbol_map[symbol]
+        result.symbols_processed += 1
+
+        for form_type in TARGET_FORM_TYPES:
+            try:
+                filings = fmp.fetch_sec_filings(
+                    symbol,
+                    form_type=form_type,
+                    from_date=from_date,
+                    to_date=to_date,
+                    limit=10,
+                )
+            except FMPServiceError as exc:
+                result.errors += 1
+                msg = f"{symbol}/{form_type}: FMPServiceError: {exc}"
+                result.error_messages.append(msg)
+                logger.warning("classify_sec_filings: %s", msg)
+                continue
+
+            result.filings_fetched += len(filings)
+
+            for filing in filings:
+                url = _normalize_sec_url(filing.url)
+                if not url:
+                    continue
+
+                # Skip form types with no useful signal
+                actual_form = (filing.form_type or form_type).strip().upper()
+                if actual_form in SKIP_FORM_TYPES:
+                    logger.debug("classify_sec_filings: skipping %s %s (noise form type)", symbol, actual_form)
+                    continue
+
+                if url in known_urls:
+                    result.filings_skipped_existing += 1
+                    continue
+
+                # Use filing_date; fall back to accepted_date date portion
+                if filing.filing_date:
+                    filing_date_str = filing.filing_date.isoformat()
+                elif filing.accepted_date:
+                    filing_date_str = filing.accepted_date.date().isoformat()
+                else:
+                    filing_date_str = ""
+
+                try:
+                    cls = await classify_filing(
+                        symbol=symbol,
+                        company=company,
+                        form_type=actual_form,
+                        filing_date=filing_date_str,
+                        description="",
+                        filing_url=url,
+                        cik=filing.cik,
+                        use_llm=use_llm,
+                    )
+
+                    # Upsert into sec_filing_classifications
+                    stmt = pg_insert(SecFilingClassification).values(
+                        filing_url=url,
+                        symbol=symbol,
+                        form_type=actual_form,
+                        filing_date=filing_date_str or None,
+                        impact_level=cls.impact_level,
+                        impact_category=cls.impact_category,
+                        impact_reason=cls.impact_reason,
+                        affected_preferred_tickers=cls.affected_tickers or None,
+                        expected_price_move=cls.expected_price_move,
+                        matched_8k_items=cls.matched_8k_items or None,
+                        keyword_score=cls.keyword_score,
+                        matched_categories=cls.matched_categories or None,
+                        classified_by=cls.classified_by,
+                        classified_at=datetime.now(tz=timezone.utc),
+                    ).on_conflict_do_update(
+                        index_elements=["filing_url"],
+                        set_={
+                            "impact_level": cls.impact_level,
+                            "impact_category": cls.impact_category,
+                            "impact_reason": cls.impact_reason,
+                            "classified_by": cls.classified_by,
+                            "classified_at": datetime.now(tz=timezone.utc),
+                        },
+                    )
+
+                    async with session_maker() as session:
+                        await session.execute(stmt)
+                        await session.commit()
+
+                    known_urls.add(url)
+                    result.filings_classified += 1
+
+                    if cls.impact_level == "high":
+                        result.high += 1
+                    elif cls.impact_level == "medium":
+                        result.medium += 1
+                    else:
+                        result.low += 1
+
+                    # Track per-category counts and sample tickers
+                    cat = cls.impact_category or "general"
+                    result.category_counts[cat] = result.category_counts.get(cat, 0) + 1
+                    samples = result.category_samples.setdefault(cat, [])
+                    if len(samples) < 3 and symbol not in samples:
+                        samples.append(symbol)
+
+                    logger.debug(
+                        "classify_sec_filings: %s %s %s -> %s (%s)",
+                        symbol, form_type, filing_date_str,
+                        cls.impact_level, cls.impact_category,
+                    )
+
+                    if cls.llm_used and inter_call_delay > 0:
+                        await asyncio.sleep(inter_call_delay)
+
+                except Exception as exc:
+                    result.errors += 1
+                    msg = f"{symbol}/{form_type}/{url}: {type(exc).__name__}: {exc}"
+                    result.error_messages.append(msg)
+                    logger.error("classify_sec_filings: %s", msg)
+
+    logger.info(
+        "classify_sec_filings: symbols=%d fetched=%d classified=%d skipped=%d "
+        "high=%d medium=%d low=%d errors=%d",
+        result.symbols_processed,
+        result.filings_fetched,
+        result.filings_classified,
+        result.filings_skipped_existing,
+        result.high,
+        result.medium,
+        result.low,
+        result.errors,
+    )
+    return result

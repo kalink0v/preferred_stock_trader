@@ -9,6 +9,7 @@ from models.etf_holding import EtfHolding
 from models.floating_rate_param import FloatingRateParam
 from models.news_article import NewsArticle
 from models.news_publisher_discovery import NewsPublisherDiscovery
+from models.sec_filing_classification import SecFilingClassification
 from models.portfolio import Portfolio
 from models.portfolio_holding import PortfolioHolding
 from models.price import Price
@@ -35,6 +36,7 @@ __all__ = [
     "PortfolioHolding",
     "NewsArticle",
     "NewsPublisherDiscovery",
+    "SecFilingClassification",
     "SavedScreener",
     "PriceHistory",
 ]

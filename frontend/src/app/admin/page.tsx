@@ -106,6 +106,28 @@ type NewsScoutResponse = {
   message: string;
 };
 
+type SecFilingCategoryDetail = {
+  category: string;
+  count: number;
+  sample_symbols: string[];
+};
+
+type SecFilingClassifyResponse = {
+  symbols_processed: number;
+  filings_fetched: number;
+  filings_classified: number;
+  filings_skipped_existing: number;
+  high: number;
+  medium: number;
+  low: number;
+  errors: number;
+  error_messages: string[];
+  skipped_no_fmp_key: boolean;
+  skipped_no_llm_key: boolean;
+  category_breakdown: SecFilingCategoryDetail[];
+  message: string;
+};
+
 type CalculationsRunResponse = {
   processed: number;
   updated: number;
@@ -403,6 +425,11 @@ export default function AdminPage() {
   const [newsScoutResult, setNewsScoutResult] = useState<NewsScoutResponse | null>(null);
   const [newsScoutError, setNewsScoutError] = useState<string | null>(null);
 
+  // SEC Filing Classify section
+  const [secFilingClassifyRunning, setSecFilingClassifyRunning] = useState(false);
+  const [secFilingClassifyResult, setSecFilingClassifyResult] = useState<SecFilingClassifyResponse | null>(null);
+  const [secFilingClassifyError, setSecFilingClassifyError] = useState<string | null>(null);
+
   // Calculations section
   const [calcSymbolsInput, setCalcSymbolsInput] = useState("");
   const [calcRunning, setCalcRunning] = useState(false);
@@ -582,9 +609,26 @@ export default function AdminPage() {
     }
   };
 
+  // ── SEC Filing Classify helpers ─────────────────────────────────────────
+
+  const runSecFilingClassify = async () => {
+    if (!authHeaders) { setSecFilingClassifyError("Your admin session is not ready."); return; }
+    setSecFilingClassifyError(null);
+    setSecFilingClassifyResult(null);
+    setSecFilingClassifyRunning(true);
+    try {
+      const data = await apiPost<SecFilingClassifyResponse, void>(
+        "/api/admin/sec-filings/classify", undefined, { headers: authHeaders }
+      );
+      setSecFilingClassifyResult(data);
+    } catch (err) {
+      setSecFilingClassifyError(err instanceof Error ? err.message : "SEC filing classify failed.");
+    } finally {
+      setSecFilingClassifyRunning(false);
+    }
+  };
+
   const loadDataQuality = async () => {
-    if (!authHeaders) return;
-    setDataQualityLoading(true);
     setDataQualityError(null);
     try {
       const data = await apiGet<DataQualityResponse>(
@@ -1447,6 +1491,90 @@ export default function AdminPage() {
                 {newsFetchResult.errors.length > 10 ? (
                   <div className="mt-1 text-slate-500">… and {newsFetchResult.errors.length - 10} more</div>
                 ) : null}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+      </section>
+
+      {/* ── SEC Filing Classification ──────────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification</h2>
+            <p             className="mt-0.5 text-xs text-slate-400">
+              Fetch and classify recent 8-K, 424B*, and 6-K filings (last 30 days) for all DB symbols.
+              Results stored in <code className="rounded bg-slate-800 px-1 text-slate-300">sec_filing_classifications</code>.
+              Scheduled daily at 8:00 AM ET (7-day window). Manual run uses 30-day window for catch-up.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runSecFilingClassify}
+            disabled={!canUseAdminApi || secFilingClassifyRunning}
+            className="rounded bg-purple-700 px-4 py-2 text-sm font-medium text-white hover:bg-purple-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {secFilingClassifyRunning ? "Running…" : "Run SEC Filing Classify"}
+          </button>
+        </div>
+        {secFilingClassifyError ? (
+          <p className="mb-3 text-sm text-red-400">{secFilingClassifyError}</p>
+        ) : null}
+        {secFilingClassifyResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-3 font-semibold text-slate-200">{secFilingClassifyResult.message}</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4 mb-3">
+              <div><dt className="text-slate-500">Symbols</dt><dd className="text-slate-200">{secFilingClassifyResult.symbols_processed}</dd></div>
+              <div><dt className="text-slate-500">Filings fetched</dt><dd className="text-slate-200">{secFilingClassifyResult.filings_fetched}</dd></div>
+              <div><dt className="text-slate-500">Classified</dt><dd className="text-emerald-400">{secFilingClassifyResult.filings_classified}</dd></div>
+              <div><dt className="text-slate-500">Skipped (existing)</dt><dd className="text-slate-400">{secFilingClassifyResult.filings_skipped_existing}</dd></div>
+              <div><dt className="text-slate-500">High Impact</dt><dd className="text-red-400">{secFilingClassifyResult.high}</dd></div>
+              <div><dt className="text-slate-500">Medium Impact</dt><dd className="text-amber-400">{secFilingClassifyResult.medium}</dd></div>
+              <div><dt className="text-slate-500">Low Impact</dt><dd className="text-slate-400">{secFilingClassifyResult.low}</dd></div>
+              <div><dt className="text-slate-500">Errors</dt><dd className={secFilingClassifyResult.errors > 0 ? "text-amber-400" : "text-slate-400"}>{secFilingClassifyResult.errors}</dd></div>
+            </dl>
+
+            {secFilingClassifyResult.category_breakdown.length > 0 && (
+              <div className="mt-3">
+                <p className="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-2">Category Breakdown</p>
+                <div className="space-y-1.5">
+                  {secFilingClassifyResult.category_breakdown.map((cat) => {
+                    const isHigh = ["dividend_suspension","redemption_notice","preferred_conversion","preferred_delisting","preferred_issuance","listed_notes","rights_modification","bankruptcy_receivership","default_triggering_event","delisting_notice","financial_restatement","change_in_control","material_agreement_termination"].includes(cat.category);
+                    const isMedium = ["common_equity_offering","management_departure","articles_amendment","auditor_change","new_issuance","earnings_coverage"].includes(cat.category);
+                    const countColor = isHigh ? "text-red-400" : isMedium ? "text-amber-400" : "text-slate-400";
+                    const label = cat.category.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase());
+                    return (
+                      <div key={cat.category} className="flex items-center gap-3 text-xs">
+                        <span className={`w-5 text-right font-semibold ${countColor}`}>{cat.count}</span>
+                        <span className="text-slate-300 w-48">{label}</span>
+                        <div className="flex gap-1.5 flex-wrap">
+                          {cat.sample_symbols.map(sym => (
+                            <a
+                              key={sym}
+                              href={`/sec-filings?symbol=${sym}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="rounded border border-sky-700 bg-sky-900/30 px-1.5 py-0.5 text-sky-300 hover:text-sky-200 font-mono"
+                            >
+                              {sym}
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {secFilingClassifyResult.skipped_no_llm_key && (
+              <p className="mt-2 text-xs text-amber-400">Note: LLM_API_KEY not configured — rule-only classification used.</p>
+            )}
+            {secFilingClassifyResult.error_messages.length > 0 ? (
+              <div className="mt-3 max-h-32 overflow-y-auto rounded bg-slate-900/80 p-2 text-xs text-amber-300">
+                {secFilingClassifyResult.error_messages.slice(0, 10).map((e, i) => (
+                  <div key={i} className="break-all">{e}</div>
+                ))}
               </div>
             ) : null}
           </div>

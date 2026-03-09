@@ -23,6 +23,7 @@ from database import get_db
 from jobs.backfill_dividends import backfill_dividend_history
 from jobs.backfill_price_history import backfill_price_history_52w
 from jobs.classify_news import classify_unprocessed_news
+from jobs.classify_sec_filings import classify_recent_sec_filings
 from jobs.fetch_benchmarks import fetch_and_store_benchmark_rates
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
 from jobs.fetch_etf_holdings import (
@@ -55,6 +56,7 @@ _running_fetches: set[str] = set()
 _news_fetch_running: bool = False
 _news_classify_running: bool = False
 _news_scout_running: bool = False
+_sec_filing_classify_running: bool = False
 _prices_fetch_running: bool = False
 _dividends_fetch_running: bool = False
 _dividends_backfill_running: bool = False
@@ -891,6 +893,95 @@ async def trigger_news_classify(
         )
     finally:
         _news_classify_running = False
+
+
+# ---------------------------------------------------------------------------
+# SEC Filing Classification -- manual trigger
+# ---------------------------------------------------------------------------
+
+class SecFilingCategoryDetail(BaseModel):
+    category: str
+    count: int
+    sample_symbols: list[str]
+
+
+class SecFilingClassifyResponse(BaseModel):
+    symbols_processed: int
+    filings_fetched: int
+    filings_classified: int
+    filings_skipped_existing: int
+    high: int
+    medium: int
+    low: int
+    errors: int
+    error_messages: list[str]
+    skipped_no_fmp_key: bool
+    skipped_no_llm_key: bool
+    # Sorted by count desc; only categories with count > 0
+    category_breakdown: list[SecFilingCategoryDetail]
+    message: str
+
+
+@router.post("/sec-filings/classify", response_model=SecFilingClassifyResponse)
+async def trigger_sec_filing_classify(
+    lookback_days: int = 30,
+    _: None = Depends(require_admin),
+) -> SecFilingClassifyResponse:
+    """
+    Run the SEC filing classification job once: fetch recent 8-K and 424B5 filings
+    for all DB symbols and classify them. Blocks until complete (may take a while).
+    Returns 409 if already running, 503 if FMP_API_KEY is not configured.
+    """
+    global _sec_filing_classify_running
+    if _sec_filing_classify_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="SEC filing classification is already running.",
+        )
+    if not os.getenv("FMP_API_KEY", "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="FMP_API_KEY is not configured.",
+        )
+    _sec_filing_classify_running = True
+    try:
+        result = await classify_recent_sec_filings(lookback_days=lookback_days)
+        message_parts = [
+            f"Processed {result.symbols_processed} symbols",
+            f"fetched={result.filings_fetched}",
+            f"classified={result.filings_classified}",
+            f"skipped={result.filings_skipped_existing}",
+            f"high={result.high}",
+            f"medium={result.medium}",
+            f"low={result.low}",
+        ]
+        if result.errors:
+            message_parts.append(f"{result.errors} errors")
+        category_breakdown = [
+            SecFilingCategoryDetail(
+                category=cat,
+                count=cnt,
+                sample_symbols=result.category_samples.get(cat, []),
+            )
+            for cat, cnt in sorted(result.category_counts.items(), key=lambda x: -x[1])
+        ]
+        return SecFilingClassifyResponse(
+            symbols_processed=result.symbols_processed,
+            filings_fetched=result.filings_fetched,
+            filings_classified=result.filings_classified,
+            filings_skipped_existing=result.filings_skipped_existing,
+            high=result.high,
+            medium=result.medium,
+            low=result.low,
+            errors=result.errors,
+            error_messages=result.error_messages[:20],
+            skipped_no_fmp_key=result.skipped_no_fmp_key,
+            skipped_no_llm_key=result.skipped_no_llm_key,
+            category_breakdown=category_breakdown,
+            message=" | ".join(message_parts),
+        )
+    finally:
+        _sec_filing_classify_running = False
 
 
 # ---------------------------------------------------------------------------

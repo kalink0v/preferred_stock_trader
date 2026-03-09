@@ -985,6 +985,13 @@ type FilingItem = {
   accepted_at: string | null;
   description: string | null;
   edgar_url: string | null;
+  impact_level: string | null;
+  impact_category: string | null;
+  impact_reason: string | null;
+  affected_preferred_tickers: string[] | null;
+  expected_price_move: string | null;
+  matched_8k_items: string[] | null;
+  classified_by: string | null;
 };
 
 type FilingsPreviewResponse = {
@@ -1272,22 +1279,12 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
           <h2 className="text-sm font-semibold text-slate-300">SEC Filings</h2>
           <p className="text-xs text-slate-500 mt-0.5">Recent issuer filings from the SEC feed</p>
         </div>
-        <div className="flex items-center gap-3">
-          {/* 39.26: Classification coming soon placeholder */}
-          <span
-            className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded border border-slate-600/60 bg-slate-800/60 text-slate-500 font-medium"
-            title="Impact classification for SEC filings is coming in a future release"
-          >
-            <span className="opacity-60">⚡</span>
-            Impact classification coming soon
-          </span>
-          <Link
-            href={`/sec-filings?symbol=${encodeURIComponent(sec.symbol)}`}
-            className="text-xs text-blue-400 hover:text-blue-300 hover:underline whitespace-nowrap"
-          >
-            View All SEC Filings →
-          </Link>
-        </div>
+        <Link
+          href={`/sec-filings?symbol=${encodeURIComponent(sec.symbol)}`}
+          className="text-xs text-blue-400 hover:text-blue-300 hover:underline whitespace-nowrap"
+        >
+          View All SEC Filings →
+        </Link>
       </div>
 
       {loading && <PreviewSkeleton />}
@@ -1297,36 +1294,79 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
       )}
       {!loading && !error && filings.length > 0 && (
         <div className="space-y-3">
-          {filings.map((filing, idx) => (
-            <div
-              key={filingKey(filing, idx)}
-              className="rounded-lg border border-slate-800 bg-slate-800/40 px-4 py-3"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="rounded border border-blue-700 bg-blue-900/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-blue-300">
-                      {filing.filing_type ?? "Filing"}
-                    </span>
-                    <span className="text-xs text-slate-500">{fmtDate(filing.filed_at)}</span>
+          {filings.map((filing, idx) => {
+            const isHigh = filing.impact_level === "high";
+            const isMedium = filing.impact_level === "medium";
+            const hasBadge = isHigh || isMedium;
+            const rowBorder = isHigh
+              ? "border-red-800/60"
+              : isMedium
+              ? "border-amber-800/50"
+              : "border-slate-800";
+            return (
+              <div
+                key={filingKey(filing, idx)}
+                className={`rounded-lg border bg-slate-800/40 px-4 py-3 ${rowBorder}`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="rounded border border-blue-700 bg-blue-900/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-blue-300">
+                        {filing.filing_type ?? "Filing"}
+                      </span>
+                      <span className="text-xs text-slate-500">{fmtDate(filing.filed_at)}</span>
+                      {hasBadge && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                            isHigh
+                              ? "bg-red-900/60 border border-red-600 text-red-300"
+                              : "bg-amber-900/60 border border-amber-600 text-amber-300"
+                          }`}
+                          title={filing.impact_reason ?? undefined}
+                        >
+                          {isHigh ? "🔴" : "🟡"}
+                          {filing.impact_category
+                            ? filing.impact_category.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+                            : filing.impact_level}
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1 text-sm text-slate-100">
+                      {filing.description ?? "SEC filing"}
+                    </p>
+                    {hasBadge && filing.impact_reason && (
+                      <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                        {filing.impact_reason}
+                      </p>
+                    )}
+                    {hasBadge && filing.affected_preferred_tickers && filing.affected_preferred_tickers.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-1.5">
+                        {filing.affected_preferred_tickers.map((ticker) => (
+                          <Link
+                            key={ticker}
+                            href={`/security/${ticker}`}
+                            className="rounded border border-sky-700 bg-sky-900/30 px-1.5 py-0.5 text-sky-300 hover:text-sky-200 font-mono text-[10px]"
+                          >
+                            {ticker}
+                          </Link>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <p className="mt-1 text-sm text-slate-100">
-                    {filing.description ?? "SEC filing"}
-                  </p>
+                  {filing.edgar_url && (
+                    <a
+                      href={filing.edgar_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="shrink-0 text-xs text-sky-400 hover:text-sky-300"
+                    >
+                      SEC →
+                    </a>
+                  )}
                 </div>
-                {filing.edgar_url && (
-                  <a
-                    href={filing.edgar_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="shrink-0 text-xs text-sky-400 hover:text-sky-300"
-                  >
-                    SEC →
-                  </a>
-                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </section>

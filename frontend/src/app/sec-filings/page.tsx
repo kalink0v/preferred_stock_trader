@@ -12,6 +12,13 @@ type FilingItem = {
   accepted_at: string | null;
   description: string | null;
   edgar_url: string | null;
+  impact_level: string | null;
+  impact_category: string | null;
+  impact_reason: string | null;
+  affected_preferred_tickers: string[] | null;
+  expected_price_move: string | null;
+  matched_8k_items: string[] | null;
+  classified_by: string | null;
 };
 
 type FilingsResponse = {
@@ -40,6 +47,78 @@ function filingKey(filing: FilingItem, idx: number): string {
     filing.filing_type ?? "filing",
     String(idx),
   ].join("|");
+}
+
+function toDisplayCategory(raw: string | null): string {
+  if (!raw) return "";
+  return raw
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+type ImpactBadgeProps = {
+  filing: FilingItem;
+};
+
+function ImpactBadge({ filing }: ImpactBadgeProps) {
+  const [showTooltip, setShowTooltip] = useState(false);
+
+  if (!filing.impact_level || filing.impact_level === "low") return null;
+
+  const isHigh = filing.impact_level === "high";
+  const badgeClass = isHigh
+    ? "bg-red-900/60 border border-red-600 text-red-300"
+    : "bg-amber-900/60 border border-amber-600 text-amber-300";
+
+  const icon = isHigh ? "🔴" : "🟡";
+  const label = toDisplayCategory(filing.impact_category);
+
+  return (
+    <span className="relative inline-block">
+      <button
+        onClick={() => setShowTooltip((v) => !v)}
+        onBlur={() => setShowTooltip(false)}
+        className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide cursor-pointer ${badgeClass}`}
+      >
+        <span>{icon}</span>
+        {label}
+      </button>
+      {showTooltip && (
+        <div className="absolute left-0 top-full z-50 mt-1 w-72 rounded-lg border border-slate-600 bg-slate-900 p-3 shadow-xl text-xs">
+          {filing.impact_reason && (
+            <p className="mb-2 text-slate-200 leading-relaxed">{filing.impact_reason}</p>
+          )}
+          {filing.expected_price_move && filing.expected_price_move !== "unknown" && (
+            <p className="mb-2 text-slate-400">
+              Expected move:{" "}
+              <span className="font-semibold text-slate-200">{filing.expected_price_move}</span>
+            </p>
+          )}
+          {filing.matched_8k_items && filing.matched_8k_items.length > 0 && (
+            <p className="mb-2 text-slate-400">
+              8-K items:{" "}
+              <span className="font-mono text-slate-300">
+                {filing.matched_8k_items.map((i) => `Item ${i}`).join(", ")}
+              </span>
+            </p>
+          )}
+          {filing.affected_preferred_tickers && filing.affected_preferred_tickers.length > 0 && (
+            <div className="flex flex-wrap gap-1 mt-1">
+              {filing.affected_preferred_tickers.map((ticker) => (
+                <a
+                  key={ticker}
+                  href={`/security/${ticker}`}
+                  className="rounded border border-sky-700 bg-sky-900/30 px-1.5 py-0.5 text-sky-300 hover:text-sky-200 font-mono text-[10px]"
+                >
+                  {ticker}
+                </a>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </span>
+  );
 }
 
 function SecFilingsPageContent() {
@@ -97,6 +176,9 @@ function SecFilingsPageContent() {
     setAppliedSymbol(symbolInput.trim().toUpperCase());
     setAppliedType(typeFilter.trim().toUpperCase());
   }
+
+  const highCount = response?.filings.filter((f) => f.impact_level === "high").length ?? 0;
+  const mediumCount = response?.filings.filter((f) => f.impact_level === "medium").length ?? 0;
 
   return (
     <main className="mx-auto max-w-7xl px-4 py-6">
@@ -193,11 +275,23 @@ function SecFilingsPageContent() {
                 {response.cik ? `CIK ${response.cik}` : "CIK unavailable"}
               </p>
             </div>
-            {appliedType && (
-              <span className="rounded border border-blue-700 bg-blue-900/30 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-blue-300">
-                {appliedType}
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              {highCount > 0 && (
+                <span className="rounded border border-red-600 bg-red-900/30 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-red-300">
+                  {highCount} High Impact
+                </span>
+              )}
+              {mediumCount > 0 && (
+                <span className="rounded border border-amber-600 bg-amber-900/30 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+                  {mediumCount} Medium Impact
+                </span>
+              )}
+              {appliedType && (
+                <span className="rounded border border-blue-700 bg-blue-900/30 px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-blue-300">
+                  {appliedType}
+                </span>
+              )}
+            </div>
           </div>
 
           {response.filings.length === 0 ? (
@@ -209,7 +303,7 @@ function SecFilingsPageContent() {
                   <tr className="border-b border-slate-700 text-xs text-slate-500">
                     <th className="pb-2 pr-4 text-left font-medium">Type</th>
                     <th className="pb-2 pr-4 text-left font-medium">Filed</th>
-                    <th className="pb-2 pr-4 text-left font-medium">Description</th>
+                    <th className="pb-2 pr-4 text-left font-medium">Description / Impact</th>
                     <th className="pb-2 text-right font-medium">Link</th>
                   </tr>
                 </thead>
@@ -223,8 +317,13 @@ function SecFilingsPageContent() {
                         {filing.filing_type ?? "—"}
                       </td>
                       <td className="py-3 pr-4 text-slate-300">{fmtDate(filing.filed_at)}</td>
-                      <td className="py-3 pr-4 text-slate-100">
-                        {filing.description ?? "SEC filing"}
+                      <td className="py-3 pr-4">
+                        <div className="flex flex-col gap-1">
+                          <span className="text-slate-100">
+                            {filing.description ?? "SEC filing"}
+                          </span>
+                          <ImpactBadge filing={filing} />
+                        </div>
                       </td>
                       <td className="py-3 text-right">
                         {filing.edgar_url ? (

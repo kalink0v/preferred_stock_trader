@@ -1,0 +1,75 @@
+"""
+SEC filing classification model.
+
+Milestone 39.36: stores per-filing impact classifications in a separate table
+so they don't require modifying the transient FMP filing objects.
+
+Uniqueness is enforced by filing_url (the SEC EDGAR document URL).
+"""
+
+from datetime import datetime
+
+from sqlalchemy import DateTime, Index, Integer, String, Text, func
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.orm import Mapped, mapped_column
+
+from database import Base
+
+
+class SecFilingClassification(Base):
+    """One row per classified SEC filing, keyed by filing_url."""
+
+    __tablename__ = "sec_filing_classifications"
+    __table_args__ = (
+        Index("ix_sec_filing_cls_symbol", "symbol"),
+        Index("ix_sec_filing_cls_impact_level", "impact_level"),
+        Index("ix_sec_filing_cls_classified_at", "classified_at"),
+        Index("ix_sec_filing_cls_filing_url", "filing_url", unique=True),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+
+    # Unique identifier for the filing
+    filing_url: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+
+    # The resolved common-stock symbol (e.g. "ABR"), not the preferred ticker
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False)
+
+    # e.g. "8-K", "10-K", "424B5"
+    form_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+
+    # Filing date (ISO date string "YYYY-MM-DD")
+    filing_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
+
+    # Impact classification
+    impact_level: Mapped[str | None] = mapped_column(String(10), nullable=True)
+    impact_category: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    impact_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Specific preferred/ETD tickers affected
+    affected_preferred_tickers: Mapped[list[str] | None] = mapped_column(
+        ARRAY(String), nullable=True
+    )
+
+    expected_price_move: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    # Matched 8-K item numbers (e.g. ["3.03", "5.02"])
+    matched_8k_items: Mapped[list[str] | None] = mapped_column(
+        ARRAY(String), nullable=True
+    )
+
+    # Keyword pre-filter results
+    keyword_score: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
+    matched_categories: Mapped[list[str] | None] = mapped_column(
+        ARRAY(String), nullable=True
+    )
+
+    # Classification metadata
+    classified_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    # e.g. '8k_rule', 'keyword_only', 'llm_groq', '8k_rule+llm_groq', 'rule'
+    classified_by: Mapped[str | None] = mapped_column(String(50), nullable=True)
