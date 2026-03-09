@@ -30,6 +30,10 @@ class FilingItemResponse(BaseModel):
     accepted_at: str | None
     description: str | None
     edgar_url: str | None
+    # Impact classification (null until Phase 9 SEC filing classifier is built)
+    impact_level: str | None = None
+    impact_category: str | None = None
+    impact_reason: str | None = None
 
 
 class FilingSearchResponse(BaseModel):

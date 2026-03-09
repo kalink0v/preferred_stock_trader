@@ -1,0 +1,373 @@
+"""
+LLM classification service for news articles.
+
+Milestone 39.7-39.9:
+- Multi-provider support via LLM_PROVIDER env var (groq, deepseek, together, openai)
+- Prompt templates for news/PR articles and SEC filings
+- LLMClassificationResult dataclass with JSON parsing and fallback handling
+- Async HTTP via httpx with exponential-backoff retry (3 attempts)
+- Timeout: 15 seconds per request
+
+Environment variables:
+    LLM_PROVIDER  -- groq | deepseek | together | openai  (default: groq)
+    LLM_API_KEY   -- API key for the chosen provider
+    LLM_MODEL     -- override default model for chosen provider
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import time
+from dataclasses import dataclass, field
+
+import httpx
+
+logger = logging.getLogger(__name__)
+
+# ---------------------------------------------------------------------------
+# Provider configuration
+# ---------------------------------------------------------------------------
+
+_PROVIDER_DEFAULTS: dict[str, dict] = {
+    "groq": {
+        "base_url": "https://api.groq.com/openai/v1/chat/completions",
+        "model": "llama-3.3-70b-versatile",
+    },
+    "deepseek": {
+        "base_url": "https://api.deepseek.com/chat/completions",
+        "model": "deepseek-chat",
+    },
+    "together": {
+        "base_url": "https://api.together.xyz/v1/chat/completions",
+        "model": "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    },
+    "openai": {
+        "base_url": "https://api.openai.com/v1/chat/completions",
+        "model": "gpt-4o-mini",
+    },
+}
+
+# ---------------------------------------------------------------------------
+# Prompt templates (39.8)
+# ---------------------------------------------------------------------------
+
+_NEWS_SYSTEM_PROMPT = """\
+You are an expert preferred stock, baby bond, and exchange-traded debt (ETD) income investor.
+Your job is to classify news articles and press releases by their potential market impact
+on preferred stocks, baby bonds, and ETDs — specifically dividends, credit quality, redemptions,
+and capital structure changes.
+
+Respond ONLY with a valid JSON object. No markdown, no explanation, no code fences.
+"""
+
+_NEWS_USER_TEMPLATE = """\
+Classify this news article for a preferred stock / baby bond / ETD trader.
+
+HEADLINE: {headline}
+
+SUMMARY (truncated): {summary}
+
+KEYWORD SIGNALS (from pre-filter): {matched_categories}
+
+Respond with JSON using exactly these fields:
+{{
+  "impact_level": "high" | "medium" | "low",
+  "impact_category": "<short category, e.g. dividend_suspension, redemption_notice, credit_downgrade, new_issuance, earnings_coverage, regulatory_action, general>",
+  "affected_tickers": ["<preferred/ETD ticker if identifiable, e.g. ABRA, AGNCZ>"],
+  "expected_price_move": "<e.g. -5-10%, +2-4%, neutral, unknown>",
+  "reason": "<one sentence explaining why this matters to preferred/ETD holders>"
+}}
+
+Impact level definitions:
+- high: Directly affects dividend safety, redemption, or credit for preferred/ETD holders (dividend cut/suspension, redemption call, bankruptcy, credit downgrade)
+- medium: Indirectly affects preferred holders (earnings miss/beat, new issuance, regulatory action, management change at a financial issuer)
+- low: General market news with little direct impact on preferred/ETD income safety
+"""
+
+_SEC_SYSTEM_PROMPT = """\
+You are an expert preferred stock, baby bond, and exchange-traded debt (ETD) income investor
+specializing in SEC filings analysis.
+Your job is to classify SEC filings by their potential market impact on preferred stocks,
+baby bonds, and ETDs.
+
+Respond ONLY with a valid JSON object. No markdown, no explanation, no code fences.
+"""
+
+_SEC_USER_TEMPLATE = """\
+Classify this SEC filing for a preferred stock / baby bond / ETD trader.
+
+COMPANY: {company}
+FORM TYPE: {form_type}
+FILING DATE: {filing_date}
+DESCRIPTION: {description}
+
+Respond with JSON using exactly these fields:
+{{
+  "impact_level": "high" | "medium" | "low",
+  "impact_category": "<short category, e.g. dividend_suspension, redemption_notice, credit_downgrade, new_issuance, material_agreement_termination, other_event, general>",
+  "affected_tickers": ["<preferred/ETD ticker if identifiable>"],
+  "expected_price_move": "<e.g. -5-10%, +2-4%, neutral, unknown>",
+  "reason": "<one sentence explaining why this matters to preferred/ETD holders>"
+}}
+
+Impact level definitions:
+- high: 8-K items 1.02 (termination of material agreement), 3.03 (rights modification), bankruptcy, credit event
+- medium: New preferred/ETD issuance (424B5), earnings with coverage ratio data, management departure at financial firm
+- low: Routine administrative filings, proxy statements, general 10-K/10-Q without preferred-specific content
+"""
+
+# ---------------------------------------------------------------------------
+# Result dataclass (39.9)
+# ---------------------------------------------------------------------------
+
+_VALID_IMPACT_LEVELS = {"high", "medium", "low"}
+
+
+@dataclass
+class LLMClassificationResult:
+    impact_level: str           # 'high', 'medium', or 'low'
+    impact_category: str        # e.g. 'dividend_suspension'
+    affected_tickers: list[str] = field(default_factory=list)
+    expected_price_move: str = "unknown"
+    reason: str = ""
+    raw_response: str = ""
+    model_used: str = ""
+    tokens_used: int | None = None
+    latency_ms: int = 0
+    parse_error: bool = False   # True if JSON parsing failed and we used fallback
+
+
+def _parse_llm_response(raw: str, model: str, latency_ms: int, tokens: int | None) -> LLMClassificationResult:
+    """
+    Parse JSON from LLM response. Returns a fallback result if parsing fails.
+    Strips markdown code fences if the model returned them despite instructions.
+    """
+    text = raw.strip()
+
+    # Strip ```json ... ``` or ``` ... ``` wrappers
+    text = re.sub(r"^```(?:json)?\s*", "", text)
+    text = re.sub(r"\s*```$", "", text)
+    text = text.strip()
+
+    # Extract first {...} block if there's surrounding text
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    if match:
+        text = match.group(0)
+
+    try:
+        data = json.loads(text)
+        impact = str(data.get("impact_level", "")).lower().strip()
+        if impact not in _VALID_IMPACT_LEVELS:
+            impact = "medium"  # safe default if LLM returned something unexpected
+
+        tickers = data.get("affected_tickers", [])
+        if not isinstance(tickers, list):
+            tickers = []
+
+        return LLMClassificationResult(
+            impact_level=impact,
+            impact_category=str(data.get("impact_category", "general")),
+            affected_tickers=[str(t).upper() for t in tickers if t],
+            expected_price_move=str(data.get("expected_price_move", "unknown")),
+            reason=str(data.get("reason", "")),
+            raw_response=raw,
+            model_used=model,
+            tokens_used=tokens,
+            latency_ms=latency_ms,
+            parse_error=False,
+        )
+    except (json.JSONDecodeError, ValueError, KeyError) as exc:
+        logger.warning("LLM response JSON parse failed: %s | raw=%r", exc, raw[:200])
+        return LLMClassificationResult(
+            impact_level="medium",
+            impact_category="general",
+            reason="LLM response unparseable",
+            raw_response=raw,
+            model_used=model,
+            tokens_used=tokens,
+            latency_ms=latency_ms,
+            parse_error=True,
+        )
+
+
+# ---------------------------------------------------------------------------
+# HTTP client and retry logic (39.7)
+# ---------------------------------------------------------------------------
+
+_REQUEST_TIMEOUT = 15.0   # seconds
+_RETRY_DELAYS = [1.0, 2.0, 4.0]  # exponential backoff
+
+
+async def _call_llm(
+    *,
+    system_prompt: str,
+    user_message: str,
+    provider: str,
+    api_key: str,
+    model: str,
+) -> tuple[str, int | None, int]:
+    """
+    Call the LLM API and return (raw_text, tokens_used, latency_ms).
+    Retries up to 3 times on transient errors or rate limits (429).
+    """
+    base_url = _PROVIDER_DEFAULTS[provider]["base_url"]
+    payload = {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_message},
+        ],
+        "temperature": 0.1,
+        "max_tokens": 300,
+    }
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+    }
+
+    last_exc: Exception | None = None
+    for attempt, delay in enumerate([0.0] + _RETRY_DELAYS):
+        if delay:
+            import asyncio
+            await asyncio.sleep(delay)
+        t0 = time.monotonic()
+        try:
+            async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
+                resp = await client.post(base_url, json=payload, headers=headers)
+
+            latency_ms = int((time.monotonic() - t0) * 1000)
+
+            if resp.status_code == 429:
+                logger.warning("LLM rate limit (attempt %d/%d)", attempt + 1, len(_RETRY_DELAYS) + 1)
+                last_exc = httpx.HTTPStatusError(
+                    f"429 Rate Limited", request=resp.request, response=resp
+                )
+                continue
+
+            resp.raise_for_status()
+            body = resp.json()
+            raw = body["choices"][0]["message"]["content"]
+            tokens = body.get("usage", {}).get("total_tokens")
+            return raw, tokens, latency_ms
+
+        except (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError) as exc:
+            latency_ms = int((time.monotonic() - t0) * 1000)
+            logger.warning("LLM request error (attempt %d/%d): %s", attempt + 1, len(_RETRY_DELAYS) + 1, exc)
+            last_exc = exc
+            continue
+
+    raise RuntimeError(f"LLM call failed after {len(_RETRY_DELAYS) + 1} attempts: {last_exc}") from last_exc
+
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+
+async def classify_article(
+    headline: str,
+    summary: str | None,
+    matched_categories: list[str],
+) -> LLMClassificationResult:
+    """
+    Classify a news article using the configured LLM provider.
+
+    Reads LLM_PROVIDER, LLM_API_KEY, LLM_MODEL from environment.
+    Returns a LLMClassificationResult; never raises (returns fallback on error).
+    """
+    provider = os.getenv("LLM_PROVIDER", "groq").lower()
+    api_key = os.getenv("LLM_API_KEY", "")
+    model = os.getenv("LLM_MODEL") or _PROVIDER_DEFAULTS.get(provider, {}).get("model", "")
+
+    if not api_key:
+        logger.warning("classify_article: LLM_API_KEY not set, returning medium fallback")
+        return LLMClassificationResult(
+            impact_level="medium",
+            impact_category="general",
+            reason="LLM_API_KEY not configured",
+            parse_error=True,
+        )
+
+    if provider not in _PROVIDER_DEFAULTS:
+        logger.warning("classify_article: unknown LLM_PROVIDER=%r, falling back to groq", provider)
+        provider = "groq"
+
+    summary_trimmed = (summary or "")[:500]
+    categories_str = ", ".join(matched_categories) if matched_categories else "none"
+
+    user_message = _NEWS_USER_TEMPLATE.format(
+        headline=headline,
+        summary=summary_trimmed or "(no summary)",
+        matched_categories=categories_str,
+    )
+
+    try:
+        raw, tokens, latency_ms = await _call_llm(
+            system_prompt=_NEWS_SYSTEM_PROMPT,
+            user_message=user_message,
+            provider=provider,
+            api_key=api_key,
+            model=model,
+        )
+        logger.debug("LLM classify: provider=%s model=%s latency=%dms tokens=%s", provider, model, latency_ms, tokens)
+        return _parse_llm_response(raw, model, latency_ms, tokens)
+
+    except Exception as exc:
+        logger.error("classify_article failed: %s", exc)
+        return LLMClassificationResult(
+            impact_level="medium",
+            impact_category="general",
+            reason=f"Classification error: {type(exc).__name__}",
+            parse_error=True,
+        )
+
+
+async def classify_sec_filing(
+    company: str,
+    form_type: str,
+    filing_date: str,
+    description: str,
+) -> LLMClassificationResult:
+    """
+    Classify an SEC filing using the configured LLM provider.
+    Uses filing-specific prompt tuned for 8-K item numbers.
+    """
+    provider = os.getenv("LLM_PROVIDER", "groq").lower()
+    api_key = os.getenv("LLM_API_KEY", "")
+    model = os.getenv("LLM_MODEL") or _PROVIDER_DEFAULTS.get(provider, {}).get("model", "")
+
+    if not api_key:
+        return LLMClassificationResult(
+            impact_level="medium",
+            impact_category="general",
+            reason="LLM_API_KEY not configured",
+            parse_error=True,
+        )
+
+    user_message = _SEC_USER_TEMPLATE.format(
+        company=company,
+        form_type=form_type,
+        filing_date=filing_date,
+        description=(description or "")[:500],
+    )
+
+    try:
+        raw, tokens, latency_ms = await _call_llm(
+            system_prompt=_SEC_SYSTEM_PROMPT,
+            user_message=user_message,
+            provider=provider,
+            api_key=api_key,
+            model=model,
+        )
+        return _parse_llm_response(raw, model, latency_ms, tokens)
+
+    except Exception as exc:
+        logger.error("classify_sec_filing failed: %s", exc)
+        return LLMClassificationResult(
+            impact_level="medium",
+            impact_category="general",
+            reason=f"Classification error: {type(exc).__name__}",
+            parse_error=True,
+        )

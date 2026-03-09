@@ -29,6 +29,7 @@ from database import async_session_maker
 from models.news_article import NewsArticle
 from models.security import Security
 from services.fmp_service import FMPService, FMPServiceError
+from services.keyword_prefilter import LLM_THRESHOLD, prefilter_article
 from services.news_classifier import classify_publisher
 
 logger = logging.getLogger(__name__)
@@ -121,42 +122,71 @@ async def fetch_and_store_news(
         return result
 
     fetched_at = datetime.now(tz=timezone.utc)
+    classified_at = fetched_at
 
     rows: list[dict] = []
     for article in articles:
         if not article.url:
             result.articles_skipped += 1
             continue
+        headline = article.title or ""
+        summary = article.text or None
+        kw = prefilter_article(headline, summary)
+
+        # Articles that pass keyword threshold await LLM; others are low by keyword alone.
+        if kw["keyword_score"] >= LLM_THRESHOLD:
+            impact_level = None        # awaiting LLM classification
+            classified_by = None
+        else:
+            impact_level = "low"
+            classified_by = "keyword_only"
+
         rows.append(
             {
-                "headline": article.title,
-                "summary": article.text or None,
+                "headline": headline,
+                "summary": summary,
                 "source_name": article.source or None,
                 "source_url": article.url,
                 "published_at": article.published_at or fetched_at,
                 "tagged_symbols": list(article.symbols) if article.symbols else None,
                 "publisher_section": classify_publisher(article.source),
                 "fetched_at": fetched_at,
+                # Impact classification columns (keyword stage)
+                "keyword_score": kw["keyword_score"],
+                "matched_categories": kw["matched_categories"] or None,
+                "impact_level": impact_level,
+                "classified_by": classified_by,
+                "classified_at": classified_at if classified_by else None,
             }
         )
+
+    kw_total = len(rows)
+    kw_passed = sum(1 for r in rows if r["impact_level"] is None and r["keyword_score"] >= LLM_THRESHOLD)
+    logger.info(
+        "fetch_news: keyword pre-filter: %d of %d articles passed threshold (score >= 3) -- forwarded to LLM queue",
+        kw_passed,
+        kw_total,
+    )
+
+    db_rows = rows
 
     if not rows:
         return result
 
     # How many of these URLs already exist (so we can report new vs updated).
-    batch_urls = [row["source_url"] for row in rows]
+    batch_urls = [row["source_url"] for row in db_rows]
     async with session_maker() as session:
         existing = await session.execute(
             select(NewsArticle.source_url).where(NewsArticle.source_url.in_(batch_urls))
         )
         existing_urls = set(existing.scalars().all())
 
-    new_count = sum(1 for row in rows if row["source_url"] not in existing_urls)
+    new_count = sum(1 for row in db_rows if row["source_url"] not in existing_urls)
     result.articles_inserted = new_count
-    result.articles_updated = len(rows) - new_count
+    result.articles_updated = len(db_rows) - new_count
 
     async with session_maker() as session:
-        stmt = pg_insert(NewsArticle).values(rows)
+        stmt = pg_insert(NewsArticle).values(db_rows)
         stmt = stmt.on_conflict_do_update(
             index_elements=["source_url"],
             set_={
@@ -165,6 +195,9 @@ async def fetch_and_store_news(
                 "source_name": stmt.excluded.source_name,
                 "tagged_symbols": stmt.excluded.tagged_symbols,
                 "fetched_at": stmt.excluded.fetched_at,
+                # Update keyword fields unconditionally (cheap, idempotent)
+                "keyword_score": stmt.excluded.keyword_score,
+                "matched_categories": stmt.excluded.matched_categories,
             },
         )
         await session.execute(stmt)

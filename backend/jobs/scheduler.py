@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
+from jobs.classify_news import classify_unprocessed_news
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
 from jobs.fetch_earnings import fetch_and_store_earnings
 from jobs.fetch_etf_holdings import fetch_and_store_all_tracked_etf_holdings
@@ -36,6 +37,10 @@ _scheduler: AsyncIOScheduler | None = None
 
 def _has_fmp_api_key() -> bool:
     return bool((os.getenv("FMP_API_KEY") or "").strip())
+
+
+def _has_llm_api_key() -> bool:
+    return bool((os.getenv("LLM_API_KEY") or "").strip())
 
 
 def _is_market_hours(now_et: datetime) -> bool:
@@ -180,6 +185,33 @@ async def run_scheduled_news_fetch() -> None:
         )
 
 
+async def run_scheduled_news_classify() -> None:
+    """Classify unprocessed news articles (keyword_score >= 3) using LLM."""
+    if not _has_llm_api_key():
+        logger.info("Skipping scheduled news classify: LLM_API_KEY is not configured.")
+        return
+
+    result = await classify_unprocessed_news()
+    if result.skipped_no_llm_key:
+        return
+    logger.info(
+        "Scheduled news classify completed: processed=%d high=%d medium=%d low=%d errors=%d avg_latency=%.0fms tokens=%d",
+        result.articles_processed,
+        result.high,
+        result.medium,
+        result.low,
+        result.errors,
+        result.avg_latency_ms,
+        result.total_tokens_used,
+    )
+    if result.error_messages:
+        logger.warning(
+            "Scheduled news classify had %d errors (sample=%s)",
+            result.errors,
+            result.error_messages[:3],
+        )
+
+
 async def run_scheduled_news_scout() -> None:
     """Audit FMP publisher landscape and log/store any unclassified sites."""
     if not _has_fmp_api_key():
@@ -272,10 +304,23 @@ def start_scheduler() -> None:
             max_instances=1,
             misfire_grace_time=300,
         )
+
+    # News LLM classification: every 5 min offset by 2 min from news fetch.
+    # Runs independently of FMP key; guarded by LLM_API_KEY inside the job.
+    if _has_llm_api_key():
+        _scheduler.add_job(
+            run_scheduled_news_classify,
+            trigger=CronTrigger(minute="2-59/5", timezone=EASTERN_TZ),
+            id="classify_news_5min",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=120,
+        )
     else:
-        logger.warning(
-            "APScheduler startup: FMP_API_KEY is not configured; "
-            "earnings, price, dividend, news fetch, and news scout jobs are not scheduled."
+        logger.info(
+            "APScheduler startup: LLM_API_KEY is not configured; "
+            "news classification job is not scheduled."
         )
 
     _scheduler.start()
@@ -286,7 +331,8 @@ def start_scheduler() -> None:
         "fetch_news_5min every 5 min (7 days/week), "
         "scout_news_publishers_3x at 09:00/13:00/17:00 ET weekdays. "
     ) if has_fmp_key else "(FMP jobs disabled — no FMP_API_KEY) "
-    logger.info("APScheduler started: %s(fetch_etf_holdings_daily disabled.)", fmp_jobs)
+    llm_job = "classify_news_5min every 5 min (offset +2 min). " if _has_llm_api_key() else "(LLM classify disabled — no LLM_API_KEY) "
+    logger.info("APScheduler started: %s%s(fetch_etf_holdings_daily disabled.)", fmp_jobs, llm_job)
 
 
 def stop_scheduler() -> None:

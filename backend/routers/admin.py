@@ -9,6 +9,7 @@ import asyncio
 import csv
 import io
 import logging
+import os
 from datetime import date, timedelta
 from typing import Any
 
@@ -21,6 +22,7 @@ from auth import get_current_user
 from database import get_db
 from jobs.backfill_dividends import backfill_dividend_history
 from jobs.backfill_price_history import backfill_price_history_52w
+from jobs.classify_news import classify_unprocessed_news
 from jobs.fetch_benchmarks import fetch_and_store_benchmark_rates
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
 from jobs.fetch_etf_holdings import (
@@ -51,6 +53,7 @@ SCRAPER_ETF_SYMBOLS: list[str] = sorted(ISHARES_ETF_SYMBOLS | INVESCO_ETF_SYMBOL
 # Track in-progress manual fetches to prevent duplicate concurrent runs
 _running_fetches: set[str] = set()
 _news_fetch_running: bool = False
+_news_classify_running: bool = False
 _news_scout_running: bool = False
 _prices_fetch_running: bool = False
 _dividends_fetch_running: bool = False
@@ -824,6 +827,70 @@ async def trigger_news_fetch(
         )
     finally:
         _news_fetch_running = False
+
+
+# ---------------------------------------------------------------------------
+# News Classification -- manual trigger for classify_news job
+# ---------------------------------------------------------------------------
+
+class NewsClassifyResponse(BaseModel):
+    articles_processed: int
+    high: int
+    medium: int
+    low: int
+    errors: int
+    avg_latency_ms: float
+    total_tokens_used: int
+    skipped_no_llm_key: bool
+    error_messages: list[str]
+    message: str
+
+
+@router.post("/news/classify", response_model=NewsClassifyResponse)
+async def trigger_news_classify(
+    _: None = Depends(require_admin),
+) -> NewsClassifyResponse:
+    """
+    Run the LLM news classification job once: classify all news_articles with
+    keyword_score >= 3 and impact_level IS NULL. Blocks until complete.
+    Returns 409 if already running, 503 if LLM_API_KEY is not configured.
+    """
+    global _news_classify_running
+    if _news_classify_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="News classification is already running. Wait for it to finish.",
+        )
+    if not os.getenv("LLM_API_KEY", "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM_API_KEY is not configured. Add it to .env to enable classification.",
+        )
+    _news_classify_running = True
+    try:
+        result = await classify_unprocessed_news()
+        message_parts = [
+            f"Processed {result.articles_processed} articles",
+            f"high={result.high}",
+            f"medium={result.medium}",
+            f"low={result.low}",
+        ]
+        if result.errors:
+            message_parts.append(f"{result.errors} errors")
+        return NewsClassifyResponse(
+            articles_processed=result.articles_processed,
+            high=result.high,
+            medium=result.medium,
+            low=result.low,
+            errors=result.errors,
+            avg_latency_ms=round(result.avg_latency_ms, 1),
+            total_tokens_used=result.total_tokens_used,
+            skipped_no_llm_key=result.skipped_no_llm_key,
+            error_messages=result.error_messages,
+            message=" | ".join(message_parts),
+        )
+    finally:
+        _news_classify_running = False
 
 
 # ---------------------------------------------------------------------------

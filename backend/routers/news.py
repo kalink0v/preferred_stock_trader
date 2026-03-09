@@ -8,9 +8,13 @@ Step 24.8+: enriched response includes related_securities — all preferred /
 ETD / convertible tickers that belong to the same parent company as the
 article's tagged common-stock symbols.
 
+Milestone 39.15-39.16: impact classification filter params added to
+GET /api/news; new GET /api/news/market-moving convenience endpoint.
+
 Endpoints
 ─────────
-  GET /api/news   — paginated article list, filterable by section and symbol
+  GET /api/news               — paginated article list, filterable by section, symbol, and impact
+  GET /api/news/market-moving — high + medium impact articles only
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ from typing import Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
@@ -35,6 +39,7 @@ router = APIRouter(prefix="/api/news", tags=["news"])
 
 _DEFAULT_LIMIT = 20
 _MAX_LIMIT = 100
+_VALID_IMPACT_LEVELS = {"high", "medium", "low"}
 
 
 # ---------------------------------------------------------------------------
@@ -58,6 +63,12 @@ class NewsItemResponse(BaseModel):
     tagged_symbols: list[str]
     publisher_section: str | None
     related_securities: list[RelatedSecurity]
+    # Impact classification fields (null for unclassified articles)
+    impact_level: str | None
+    impact_category: str | None
+    impact_reason: str | None
+    affected_preferred_tickers: list[str]
+    expected_price_move: str | None
 
 
 class NewsPageResponse(BaseModel):
@@ -163,6 +174,105 @@ def _article_to_response(
         tagged_symbols=tagged,
         publisher_section=article.publisher_section,
         related_securities=related,
+        impact_level=article.impact_level,
+        impact_category=article.impact_category,
+        impact_reason=article.impact_reason,
+        affected_preferred_tickers=list(article.affected_preferred_tickers or []),
+        expected_price_move=article.expected_price_move,
+    )
+
+
+def _build_impact_conditions(
+    impact: str | None,
+    market_moving: bool,
+) -> list:
+    """
+    Return SQLAlchemy filter conditions for impact filtering.
+    market_moving=True is shorthand for impact=high,medium.
+    impact param accepts comma-separated values: 'high', 'high,medium', etc.
+    """
+    conditions = []
+    if market_moving:
+        conditions.append(
+            or_(
+                NewsArticle.impact_level == "high",
+                NewsArticle.impact_level == "medium",
+            )
+        )
+    elif impact is not None:
+        levels = [lvl.strip().lower() for lvl in impact.split(",") if lvl.strip()]
+        invalid = [lvl for lvl in levels if lvl not in _VALID_IMPACT_LEVELS]
+        if invalid:
+            raise HTTPException(
+                status_code=422,
+                detail=f"Invalid impact level(s): {invalid}. Valid values: high, medium, low",
+            )
+        if len(levels) == 1:
+            conditions.append(NewsArticle.impact_level == levels[0])
+        else:
+            conditions.append(NewsArticle.impact_level.in_(levels))
+    return conditions
+
+
+# ---------------------------------------------------------------------------
+# GET /api/news/market-moving  (must be defined BEFORE the "" route)
+# ---------------------------------------------------------------------------
+
+@router.get("/market-moving", response_model=NewsPageResponse)
+async def get_market_moving_news(
+    response: Response,
+    page: int = Query(1, ge=1),
+    limit: int = Query(_DEFAULT_LIMIT, ge=1, le=_MAX_LIMIT),
+    symbol: str | None = Query(None, description="Filter by preferred or common-stock ticker."),
+    db: AsyncSession = Depends(get_db),
+) -> NewsPageResponse:
+    """
+    Returns only high and medium impact articles, most recent first.
+    Convenience endpoint used by homepage and security detail page widgets.
+    """
+    response.headers["Cache-Control"] = "max-age=60, stale-while-revalidate=30"
+
+    conditions = [
+        or_(
+            NewsArticle.impact_level == "high",
+            NewsArticle.impact_level == "medium",
+        )
+    ]
+
+    if symbol is not None:
+        sym_upper = await _resolve_symbol_filter(symbol, db)
+        conditions.append(NewsArticle.tagged_symbols.contains([sym_upper]))
+
+    count_stmt = select(func.count()).select_from(NewsArticle).where(*conditions)
+    total: int = (await db.execute(count_stmt)).scalar_one()
+
+    offset = (page - 1) * limit
+    data_stmt = (
+        select(NewsArticle)
+        .where(*conditions)
+        .order_by(NewsArticle.published_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    articles: Sequence[NewsArticle] = (await db.execute(data_stmt)).scalars().all()
+
+    all_common_symbols: list[str] = []
+    seen_syms: set[str] = set()
+    for art in articles:
+        for sym in (art.tagged_symbols or []):
+            if sym not in seen_syms:
+                seen_syms.add(sym)
+                all_common_symbols.append(sym)
+
+    related_map = await _fetch_related(all_common_symbols, db)
+    pages = math.ceil(total / limit) if total > 0 else 1
+
+    return NewsPageResponse(
+        total=total,
+        page=page,
+        limit=limit,
+        pages=pages,
+        data=[_article_to_response(a, related_map) for a in articles],
     )
 
 
@@ -186,6 +296,14 @@ async def get_news(
         None,
         description="Filter to articles whose tagged_symbols array contains this ticker.",
     ),
+    impact: str | None = Query(
+        None,
+        description="Filter by impact level(s). Comma-separated: 'high', 'medium', 'low', 'high,medium'.",
+    ),
+    market_moving: bool = Query(
+        False,
+        description="Shortcut for impact=high,medium. Returns only market-moving articles.",
+    ),
     db: AsyncSession = Depends(get_db),
 ) -> NewsPageResponse:
     """
@@ -194,6 +312,10 @@ async def get_news(
     Each article includes a `related_securities` list of all preferred stock,
     ETD, and convertible tickers whose parent company (common_stock_symbol)
     matches any of the article's tagged_symbols.
+
+    Impact classification fields (impact_level, impact_category, impact_reason,
+    affected_preferred_tickers, expected_price_move) are included in each article.
+    Use ?impact=high or ?market_moving=true to filter by classification.
 
     Articles are fetched from FMP every 5 minutes by the fetch_news job.
     Called without params it returns the 20 most recent articles — backward
@@ -219,9 +341,11 @@ async def get_news(
         conditions.append(NewsArticle.publisher_section == section)
     if symbol is not None:
         sym_upper = await _resolve_symbol_filter(symbol, db)
-        # Use .contains() — generates the @> operator, correct for varchar[].
-        # .any() has a type-cast issue with ARRAY(String) columns.
         conditions.append(NewsArticle.tagged_symbols.contains([sym_upper]))
+
+    # Impact filter (raises 422 on invalid values)
+    impact_conditions = _build_impact_conditions(impact, market_moving)
+    conditions.extend(impact_conditions)
 
     # Count total
     count_stmt = select(func.count()).select_from(NewsArticle)

@@ -2,6 +2,7 @@
 News article model.
 
 Step 24.2: updated for publisher-section classification.
+Milestone 39.4: added impact classification columns.
 """
 
 from datetime import datetime
@@ -21,6 +22,8 @@ class NewsArticle(Base):
         Index("ix_news_articles_published_at", "published_at"),
         Index("ix_news_articles_publisher_section", "publisher_section"),
         Index("ix_news_articles_source_name", "source_name"),
+        Index("ix_news_articles_impact_level", "impact_level"),
+        Index("ix_news_articles_classified_at", "classified_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -42,3 +45,38 @@ class NewsArticle(Base):
         nullable=False,
         server_default=func.now(),
     )
+
+    # --- Milestone 39: Impact classification columns -------------------------
+
+    # 'high', 'medium', 'low', or NULL (unclassified)
+    impact_level: Mapped[str | None] = mapped_column(String(10), nullable=True)
+
+    # e.g. 'dividend_suspension', 'redemption_notice', 'credit_downgrade'
+    impact_category: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+    # One-sentence explanation from LLM
+    impact_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Specific preferred/ETD tickers affected (e.g. ['ABRA', 'ABRB'])
+    affected_preferred_tickers: Mapped[list[str] | None] = mapped_column(
+        ARRAY(String), nullable=True
+    )
+
+    # e.g. '+3-5%', '-5-10%', 'neutral'
+    expected_price_move: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    # Raw score from keyword pre-filter (0 = no keywords)
+    keyword_score: Mapped[int | None] = mapped_column(Integer, nullable=True, default=0)
+
+    # Which keyword categories matched (e.g. ['dividend_action', 'series_specific'])
+    matched_categories: Mapped[list[str] | None] = mapped_column(
+        ARRAY(String), nullable=True
+    )
+
+    # When classification was last run
+    classified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    # Who classified: 'keyword_only', 'llm_groq', 'llm_deepseek', 'manual'
+    classified_by: Mapped[str | None] = mapped_column(String(50), nullable=True)
