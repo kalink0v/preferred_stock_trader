@@ -377,6 +377,11 @@ export default function AdminPage() {
   const [newsFetchResult, setNewsFetchResult] = useState<NewsFetchResponse | null>(null);
   const [newsFetchError, setNewsFetchError] = useState<string | null>(null);
 
+  // News Reset Noise section
+  const [resetNoiseRunning, setResetNoiseRunning] = useState(false);
+  const [resetNoiseResult, setResetNoiseResult] = useState<{ noise_reset: number; error_reset: number; message: string } | null>(null);
+  const [resetNoiseError, setResetNoiseError] = useState<string | null>(null);
+
   // News Publisher Audit section
   const [auditData, setAuditData] = useState<NewsPublisherAuditResponse | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
@@ -587,6 +592,28 @@ export default function AdminPage() {
       setNewsFetchError(err instanceof Error ? err.message : "News fetch failed.");
     } finally {
       setNewsFetchRunning(false);
+    }
+  };
+
+  const runResetNoise = async () => {
+    if (!authHeaders) {
+      setResetNoiseError("Your admin session is not ready.");
+      return;
+    }
+    setResetNoiseError(null);
+    setResetNoiseResult(null);
+    setResetNoiseRunning(true);
+    try {
+      const data = await apiPost<{ noise_reset: number; error_reset: number; message: string }, void>(
+        "/api/admin/news/reset-noise",
+        undefined,
+        { headers: authHeaders }
+      );
+      setResetNoiseResult(data);
+    } catch (err) {
+      setResetNoiseError(err instanceof Error ? err.message : "Reset failed.");
+    } finally {
+      setResetNoiseRunning(false);
     }
   };
 
@@ -1493,6 +1520,47 @@ export default function AdminPage() {
                 ) : null}
               </div>
             ) : null}
+          </div>
+        ) : null}
+      </section>
+
+      {/* ── News Reset Noise ─────────────────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Reset Misclassified News</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Scan recent medium/high articles and reset those matching the noise blocklist
+              (class action notices, law firm press releases) or classification errors to
+              <code className="rounded bg-slate-800 px-1 text-slate-300">low</code> impact.
+              Run after updating the noise blocklist to fix historical articles.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runResetNoise}
+            disabled={!canUseAdminApi || resetNoiseRunning}
+            className="rounded bg-amber-700 px-4 py-2 text-sm font-medium text-white hover:bg-amber-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {resetNoiseRunning ? "Running…" : "Reset Noise Articles"}
+          </button>
+        </div>
+        {resetNoiseError ? (
+          <p className="mb-3 text-sm text-red-400">{resetNoiseError}</p>
+        ) : null}
+        {resetNoiseResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">{resetNoiseResult.message}</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+              <div>
+                <dt className="text-slate-500">Noise blocked reset</dt>
+                <dd className="text-amber-400">{resetNoiseResult.noise_reset}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Error articles reset</dt>
+                <dd className="text-sky-400">{resetNoiseResult.error_reset}</dd>
+              </div>
+            </dl>
           </div>
         ) : null}
       </section>

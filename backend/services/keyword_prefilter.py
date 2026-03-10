@@ -15,11 +15,55 @@ Scoring tiers:
 Total score >= 3 -> send to LLM
 Total score 1-2  -> impact_level='low' (keyword only)
 Total score 0    -> impact_level='low' (no keywords)
+
+Noise blocklist: certain patterns are immediately tagged low without scoring,
+e.g. securities class action lawsuit notices and law firm advertisements.
 """
 
 from __future__ import annotations
 
 import re
+
+# ---------------------------------------------------------------------------
+# Noise blocklist -- patterns that indicate low-value / irrelevant articles
+# regardless of keyword score.  Checked BEFORE category scoring.
+# Any article matching one of these patterns is immediately assigned:
+#   keyword_score=0, matched_categories=["noise_blocked"], matched=False
+# so it never reaches the LLM queue.
+# ---------------------------------------------------------------------------
+
+_NOISE_BLOCKLIST: list[str] = [
+    # Securities class action / shareholder lawsuit notices
+    r"class.action.notice",
+    r"class.action.lawsuit",
+    r"securities.class.action",
+    r"shareholder.class.action",
+    r"files.securities.class.action",
+    r"reminds.investors.of.securities",
+    r"investor.alert.*deadline",
+    r"investigation.*securities.laws",
+    r"investigating.potential.claims",
+    r"securities.litigation",
+    r"class.action.deadline",
+    r"lead.plaintiff.*deadline",
+    r"encourages.investors.who.suffered.losses",
+    # Law firm advertisement patterns
+    r"\b(faruqi|rosen law|pomerantz|robbins geller|bernstein liebhard|wolf haldenstein|levi &|glancy prongay)\b",
+    r"equity.alert.*law.firm",
+    r"shareholder.rights.law.firm",
+]
+
+_COMPILED_NOISE: list[re.Pattern[str]] = [
+    re.compile(p, re.IGNORECASE) for p in _NOISE_BLOCKLIST
+]
+
+
+def is_noise(headline: str, summary: str | None = None) -> bool:
+    """Return True if the article matches any noise blocklist pattern."""
+    text = headline
+    if summary:
+        text = f"{headline} {summary}"
+    return any(p.search(text) for p in _COMPILED_NOISE)
 
 # ---------------------------------------------------------------------------
 # Keyword catalogue
@@ -83,6 +127,16 @@ KEYWORD_CATEGORIES: dict[str, list[str]] = {
         "debt exchange",
     ],
     # MEDIUM-IMPACT (2 pts each) -----------------------------------------------
+    # Note: earnings_transcript is 3 pts (high tier) to ensure call transcripts
+    # always reach the LLM even without other keyword signals.
+    "earnings_transcript": [
+        r"earnings call transcript",
+        r"q[1-4] 20\d\d earnings call",
+        r"q[1-4] 20\d\d earnings results",
+        r"q[1-4] 20\d\d results",
+        r"full.year 20\d\d earnings",
+        r"fy20\d\d earnings",
+    ],
     "capital_action": [
         "new issuance",
         "shelf registration",
@@ -109,6 +163,9 @@ KEYWORD_CATEGORIES: dict[str, list[str]] = {
         "net interest margin",
         "adjusted earnings",
         "payout ratio",
+        "quarterly earnings",
+        "full year results",
+        "annual results",
     ],
     "regulatory": [
         r"\bfdic\b",
@@ -147,6 +204,7 @@ _CATEGORY_POINTS: dict[str, int] = {
     "credit_event": 3,
     "restructuring": 3,
     "tender_exchange": 3,
+    "earnings_transcript": 3,
     "capital_action": 2,
     "earnings_coverage": 2,
     "regulatory": 2,
@@ -175,10 +233,21 @@ def prefilter_article(
       matched_categories -- list of category names that had at least one hit
       matched_keywords   -- list of actual patterns (strings) that fired
       keyword_score      -- int, sum of tier points for matched categories
+      noise_blocked      -- bool, True if article was blocked by noise list
     """
     text = headline
     if summary:
         text = f"{headline} {summary}"
+
+    # Check noise blocklist first -- these articles are immediately low-impact
+    if is_noise(headline, summary):
+        return {
+            "matched": False,
+            "matched_categories": ["noise_blocked"],
+            "matched_keywords": [],
+            "keyword_score": 0,
+            "noise_blocked": True,
+        }
 
     matched_categories: list[str] = []
     matched_keywords: list[str] = []
@@ -199,4 +268,5 @@ def prefilter_article(
         "matched_categories": matched_categories,
         "matched_keywords": matched_keywords,
         "keyword_score": keyword_score,
+        "noise_blocked": False,
     }

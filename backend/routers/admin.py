@@ -15,7 +15,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user
@@ -40,11 +40,13 @@ from models.calculated_metric import CalculatedMetric
 from models.credit_rating import CreditRating
 from models.dividend import Dividend
 from models.etf_holding import EtfHolding
+from models.news_article import NewsArticle
 from models.news_publisher_discovery import NewsPublisherDiscovery
 from models.price import Price
 from models.security import Security
 from models.user import User
 from services.api_cache import invalidate_securities_cache
+from services.keyword_prefilter import is_noise
 
 logger = logging.getLogger(__name__)
 
@@ -893,6 +895,91 @@ async def trigger_news_classify(
         )
     finally:
         _news_classify_running = False
+
+
+# ---------------------------------------------------------------------------
+# News: reset noise-blocked & error articles to low impact
+# ---------------------------------------------------------------------------
+
+class NewsResetNoiseResponse(BaseModel):
+    noise_reset: int
+    error_reset: int
+    message: str
+
+
+@router.post("/news/reset-noise", response_model=NewsResetNoiseResponse)
+async def reset_noise_articles(
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> NewsResetNoiseResponse:
+    """
+    Scan recently classified news articles and:
+    1. Reset any article whose headline/summary matches the noise blocklist to low/noise_blocked.
+    2. Reset any article whose impact_reason starts with "Classification error:" to low/general.
+
+    This corrects articles that were misclassified before the noise blocklist was added,
+    or that got stuck with a medium/general classification due to LLM API errors.
+    """
+    from datetime import datetime, timezone
+
+    now = datetime.now(tz=timezone.utc)
+    noise_reset = 0
+    error_reset = 0
+
+    # Fetch all medium/high articles classified by LLM (not manual overrides)
+    rows = await db.execute(
+        select(
+            NewsArticle.id,
+            NewsArticle.headline,
+            NewsArticle.summary,
+            NewsArticle.impact_reason,
+        )
+        .where(
+            NewsArticle.impact_level.in_(["medium", "high"]),
+            NewsArticle.classified_by.like("llm_%"),
+        )
+        .order_by(NewsArticle.published_at.desc())
+        .limit(2000)
+    )
+    articles = rows.all()
+
+    for article_id, headline, summary, impact_reason in articles:
+        if is_noise(headline or "", summary):
+            await db.execute(
+                update(NewsArticle)
+                .where(NewsArticle.id == article_id)
+                .values(
+                    impact_level="low",
+                    impact_category="noise_blocked",
+                    impact_reason="Blocked: matches noise blocklist (class action / law firm notice)",
+                    keyword_score=0,
+                    matched_categories=["noise_blocked"],
+                    classified_by="keyword_only",
+                    classified_at=now,
+                )
+            )
+            noise_reset += 1
+        elif impact_reason and impact_reason.startswith("Classification error:"):
+            await db.execute(
+                update(NewsArticle)
+                .where(NewsArticle.id == article_id)
+                .values(
+                    impact_level="low",
+                    impact_category="general",
+                    impact_reason="Reclassified to low: original classification failed with API error",
+                    classified_by="keyword_only",
+                    classified_at=now,
+                )
+            )
+            error_reset += 1
+
+    await db.commit()
+
+    return NewsResetNoiseResponse(
+        noise_reset=noise_reset,
+        error_reset=error_reset,
+        message=f"Reset {noise_reset} noise articles and {error_reset} error articles to low impact.",
+    )
 
 
 # ---------------------------------------------------------------------------

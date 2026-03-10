@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from database import async_session_maker
 from models.news_article import NewsArticle
 from models.security import Security
-from services.llm_classifier import classify_article
+from services.llm_classifier import LLMTransientError, classify_article
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +152,14 @@ async def classify_unprocessed_news(
                     classification.latency_ms,
                     validated_tickers,
                 )
+
+            except LLMTransientError as exc:
+                # API/network failure: leave impact_level=NULL so the scheduler
+                # retries this article on its next run (every 5 min).
+                result.errors += 1
+                msg = f"Article id={article_id}: transient LLM error (will retry): {exc}"
+                result.error_messages.append(msg)
+                logger.warning("classify_news: %s", msg)
 
             except Exception as exc:
                 result.errors += 1

@@ -85,6 +85,14 @@ Impact level definitions:
 - high: Directly affects dividend safety, redemption, or credit for preferred/ETD holders (dividend cut/suspension, redemption call, bankruptcy, credit downgrade)
 - medium: Indirectly affects preferred holders (earnings miss/beat, new issuance, regulatory action, management change at a financial issuer)
 - low: General market news with little direct impact on preferred/ETD income safety
+
+ALWAYS classify as low:
+- Securities class action lawsuits / shareholder litigation notices (these are lawyer advertisements, not news)
+- Law firm press releases reminding investors of class action deadlines
+- Analyst ratings changes on common equity with no mention of preferred dividends
+- General company news unrelated to preferred/ETD income safety
+
+Classify earnings call transcripts as earnings_coverage with medium impact if the issuer has preferred stock or baby bonds outstanding.
 """
 
 _SEC_SYSTEM_PROMPT = """\
@@ -124,6 +132,16 @@ Impact level definitions:
 # ---------------------------------------------------------------------------
 
 _VALID_IMPACT_LEVELS = {"high", "medium", "low"}
+
+
+class LLMTransientError(RuntimeError):
+    """
+    Raised by classify_article / classify_sec_filing when the LLM call fails
+    due to a transient condition (network error, rate limit, HTTP 5xx).
+
+    The calling job should NOT write impact_level to the DB so the article
+    stays in the NULL queue and is retried on the next scheduler run.
+    """
 
 
 @dataclass
@@ -253,7 +271,7 @@ async def _call_llm(
             tokens = body.get("usage", {}).get("total_tokens")
             return raw, tokens, latency_ms
 
-        except (httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError) as exc:
+        except (httpx.HTTPStatusError, httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError) as exc:
             latency_ms = int((time.monotonic() - t0) * 1000)
             logger.warning("LLM request error (attempt %d/%d): %s", attempt + 1, len(_RETRY_DELAYS) + 1, exc)
             last_exc = exc
@@ -275,16 +293,19 @@ async def classify_article(
     Classify a news article using the configured LLM provider.
 
     Reads LLM_PROVIDER, LLM_API_KEY, LLM_MODEL from environment.
-    Returns a LLMClassificationResult; never raises (returns fallback on error).
+
+    Returns a LLMClassificationResult on success or permanent config failure.
+    Raises LLMTransientError on API/network errors so the caller can leave
+    impact_level=NULL in the DB and retry on the next scheduler run.
     """
     provider = os.getenv("LLM_PROVIDER", "groq").lower()
     api_key = os.getenv("LLM_API_KEY", "")
     model = os.getenv("LLM_MODEL") or _PROVIDER_DEFAULTS.get(provider, {}).get("model", "")
 
     if not api_key:
-        logger.warning("classify_article: LLM_API_KEY not set, returning medium fallback")
+        logger.warning("classify_article: LLM_API_KEY not set, returning low fallback")
         return LLMClassificationResult(
-            impact_level="medium",
+            impact_level="low",
             impact_category="general",
             reason="LLM_API_KEY not configured",
             parse_error=True,
@@ -315,13 +336,8 @@ async def classify_article(
         return _parse_llm_response(raw, model, latency_ms, tokens)
 
     except Exception as exc:
-        logger.error("classify_article failed: %s", exc)
-        return LLMClassificationResult(
-            impact_level="medium",
-            impact_category="general",
-            reason=f"Classification error: {type(exc).__name__}",
-            parse_error=True,
-        )
+        logger.error("classify_article failed (will retry on next run): %s", exc)
+        raise LLMTransientError(str(exc)) from exc
 
 
 async def classify_sec_filing(
@@ -333,6 +349,9 @@ async def classify_sec_filing(
     """
     Classify an SEC filing using the configured LLM provider.
     Uses filing-specific prompt tuned for 8-K item numbers.
+
+    Raises LLMTransientError on API/network errors so the caller can skip
+    storing the result and retry on the next scheduled run.
     """
     provider = os.getenv("LLM_PROVIDER", "groq").lower()
     api_key = os.getenv("LLM_API_KEY", "")
@@ -340,7 +359,7 @@ async def classify_sec_filing(
 
     if not api_key:
         return LLMClassificationResult(
-            impact_level="medium",
+            impact_level="low",
             impact_category="general",
             reason="LLM_API_KEY not configured",
             parse_error=True,
@@ -364,10 +383,5 @@ async def classify_sec_filing(
         return _parse_llm_response(raw, model, latency_ms, tokens)
 
     except Exception as exc:
-        logger.error("classify_sec_filing failed: %s", exc)
-        return LLMClassificationResult(
-            impact_level="medium",
-            impact_category="general",
-            reason=f"Classification error: {type(exc).__name__}",
-            parse_error=True,
-        )
+        logger.error("classify_sec_filing failed (will retry on next run): %s", exc)
+        raise LLMTransientError(str(exc)) from exc
