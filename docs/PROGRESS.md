@@ -745,6 +745,18 @@ LLM-powered classification pipeline that tags news articles and SEC filings with
 
 **SEC filings page cache fix** — `Cache-Control` on `GET /api/edgar/filings` reduced from `max-age=300, swr=300` to `max-age=60, swr=30`. Admin overrides visible within 60 seconds.
 
+### Phase 13c: Scheduler / News Classify Performance (Fix Blocking Webapp)
+
+**Problem**: The scheduled news-classify job (`run_scheduled_news_classify`) ran on the same asyncio event loop and shared the same DB connection pool as the FastAPI web server. When the job ran (~every 5 min), it could block the webapp for minutes (e.g. 240s with 0 articles processed) because of pool starvation and sequential processing.
+
+**Fixes implemented**:
+- [x] **Separate DB pool for jobs** — `backend/database.py`: added `job_engine` and `job_session_maker` (pool_size=3, max_overflow=5) for all scheduler jobs. Web requests use `engine` / `async_session_maker` only. All job modules (`classify_news`, `classify_sec_filings`, `fetch_news`, `fetch_prices`, `fetch_dividends`, `fetch_earnings`, `fetch_etf_holdings`, `scout_news_publishers`, `fetch_benchmarks`, `backfill_price_history`, `backfill_dividends`) now import and use `job_session_maker` by default.
+- [x] **Web pool tuning** — Main engine: `pool_size=10`, `max_overflow=20`, `pool_pre_ping=True`, `pool_recycle=3600`.
+- [x] **Concurrent news classification** — `backend/jobs/classify_news.py`: replaced sequential per-article loop with `asyncio.Semaphore(3)`-bounded concurrency; batch DB commits per batch instead of per-article; single shared `httpx.AsyncClient` per run.
+- [x] **Reuse httpx client in LLM service** — `backend/services/llm_classifier.py`: `_call_llm()`, `classify_article()`, and `classify_sec_filing()` accept optional `client: httpx.AsyncClient`; when provided, the client is reused (no per-call TCP/TLS handshake).
+- [x] **Staggered scheduler schedules** — `backend/jobs/scheduler.py`: price_fetch at `:00` (unchanged), news_fetch at `:01` (was `:00`), news_classify at `:03` (was `:02`), SEC filings classify at `:15`/`:45` (was `:00`/`:30`) to avoid overlapping heavy jobs and DB pool contention.
+- [x] **Lifespan cleanup** — `backend/main.py`: on shutdown, both `job_engine` and `engine` are disposed after stopping the scheduler.
+
 ---
 
 ## Global Header Search Bar ✅

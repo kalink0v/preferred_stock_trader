@@ -28,7 +28,7 @@ from datetime import date, timedelta
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from database import async_session_maker
+from database import job_session_maker
 from models.security import Security
 from services.fmp_service import FMPService, FMPServiceError
 from sqlalchemy import select
@@ -47,7 +47,7 @@ class EarningsFetchResult:
 
 async def fetch_and_store_earnings(
     *,
-    session_maker: async_sessionmaker = async_session_maker,
+    session_maker: async_sessionmaker = job_session_maker,
     lookahead_days: int = 90,
 ) -> EarningsFetchResult:
     """

@@ -22,7 +22,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from database import async_session_maker
+from database import job_session_maker
 from models.sec_filing_classification import SecFilingClassification
 from models.security import Security
 from services.fmp_service import FMPService, FMPServiceError
@@ -108,7 +108,7 @@ class ClassifySecFilingsResult:
 
 async def classify_recent_sec_filings(
     *,
-    session_maker: async_sessionmaker = async_session_maker,
+    session_maker: async_sessionmaker = job_session_maker,
     lookback_days: int = _LOOKBACK_DAYS,
     inter_call_delay: float = _INTER_CALL_DELAY,
     symbol_limit: int | None = None,

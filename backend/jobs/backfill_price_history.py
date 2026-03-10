@@ -12,7 +12,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from database import async_session_maker
+from database import job_session_maker
 from models.price_history import PriceHistory
 from models.security import Security
 from services.fmp_service import FMPService, FMPServiceError
@@ -54,7 +54,7 @@ def _resolve_backfill_range(
 
 async def backfill_price_history_52w(
     *,
-    session_maker: async_sessionmaker = async_session_maker,
+    session_maker: async_sessionmaker = job_session_maker,
     fmp_service: FMPService | None = None,
     symbol_limit: int | None = None,
     from_date: str | None = None,

@@ -67,7 +67,7 @@ If these are unfamiliar, read `docs/FORMULAS.md` thoroughly — it has worked ex
 - **Routers**: One file per feature in `backend/routers/`. Register each router in `backend/main.py` with the appropriate prefix.
 - **Calculations**: Pure functions in `backend/calculations/`. Each file handles one calculation type. No database access inside calculation functions — pass data in as arguments.
 - **Services**: External API integrations in `backend/services/`. One file per API provider.
-- **Jobs**: Background scheduled tasks in `backend/jobs/`. One file per job.
+- **Jobs**: Background scheduled tasks in `backend/jobs/`. One file per job. **Use `job_session_maker` from `database` (not `async_session_maker`)** so jobs do not share the web request connection pool.
 - **File naming**: `snake_case` for everything (`current_yield.py`, `fmp_service.py`).
 
 ### Database
@@ -237,6 +237,6 @@ After completing your assigned step(s):
 | Source CSV data | `Sentian/Screener/Screener_fullDB_filled_with_data_24.02.2026.csv` |
 | Backend entry point | `backend/main.py` |
 | Frontend entry point | `frontend/src/app/layout.tsx` |
-| DB connection config | `backend/database.py` |
+| DB connection config (two pools: web + jobs) | `backend/database.py` |
 | Environment variables | `backend/.env` and `frontend/.env.local` |
 | Docker services | `docker-compose.yml` |

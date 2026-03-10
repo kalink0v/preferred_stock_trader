@@ -166,7 +166,7 @@ Preferred_Stock_Trader_WEBAPP/
 │
 ├── backend/                      # Python FastAPI application
 │   ├── main.py                   # FastAPI app entry point
-│   ├── database.py               # Database connection config
+│   ├── database.py               # DB config: two pools — engine/async_session_maker (web), job_engine/job_session_maker (scheduler jobs)
 │   ├── config.py                 # Settings / environment variables
 │   │
 │   ├── models/                   # SQLAlchemy ORM models
@@ -216,15 +216,17 @@ Preferred_Stock_Trader_WEBAPP/
 │   │   ├── ssga_service.py       # SSGA/SPDR scraper: PSK holdings [TODO]
 │   │   ├── fred_service.py       # FRED: SOFR, Treasury rates
 │   │
-│   ├── jobs/                     # Scheduled background jobs
-│   │   ├── scheduler.py          # APScheduler configuration
-│   │   ├── fetch_prices.py       # Every 1-5 min during market hours
+│   ├── jobs/                     # Scheduled background jobs (use job_session_maker; separate DB pool)
+│   │   ├── scheduler.py          # APScheduler: staggered crons (price :00, news :01, classify :03, SEC :15/:45)
+│   │   ├── fetch_prices.py       # Every 5 min during market hours
 │   │   ├── fetch_benchmarks.py   # Daily at 7 AM ET
 │   │   ├── fetch_earnings.py     # Daily at 7:00 AM ET — upcoming earnings calendar + eps back-fill (M25.7)
 │   │   ├── fetch_dividends.py    # Daily at 7:30 AM ET
 │   │   ├── fetch_etf_holdings.py # Daily at 6 AM ET (PFF via iShares scraper; others via Invesco/FT/SSGA scrapers)
-│   │   ├── fetch_news.py         # Every 5 min, 7 days/week
-│   │   ├── scout_news_publishers.py # 09:00/13:00/17:00 ET weekdays
+│   │   ├── fetch_news.py         # Every 5 min at :01, 7 days/week
+│   │   ├── scout_news_publishers.py # 09:00 ET weekdays
+│   │   ├── classify_news.py      # Every 5 min at :03 — LLM classification (bounded concurrency, shared httpx client)
+│   │   ├── classify_sec_filings.py # :15/:45 Mon–Fri 6AM–6PM ET
 │   │   └── recalculate_yields.py # Triggered after price/rate updates
 │   │
 │   ├── scripts/                  # One-time utility scripts
@@ -377,6 +379,15 @@ This keeps auth logic mostly in Next.js while allowing FastAPI to protect routes
 Free users can see the basic screener with limited columns. Paid users unlock the full screener,
 portfolio, alerts, and advanced features. The data itself is the same -- we just control which
 columns and features are rendered on the frontend and enforced on the backend.
+
+### 7. Separate DB connection pools for web vs. scheduler jobs
+
+FastAPI request handlers use `engine` / `async_session_maker` (pool_size=10, max_overflow=20).
+Background jobs (price fetch, news fetch, news classify, SEC filing classify, ETF holdings, etc.)
+use `job_engine` / `job_session_maker` (pool_size=3, max_overflow=5). This prevents long-running
+or overlapping jobs from starving web requests of database connections. Scheduler cron triggers
+are staggered (e.g. price at :00, news fetch at :01, news classify at :03, SEC at :15/:45) to
+reduce concurrent load on the job pool.
 
 ---
 

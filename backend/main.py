@@ -11,7 +11,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from database import get_db
+from database import engine, get_db, job_engine
 from jobs.scheduler import start_scheduler, stop_scheduler
 from routers import (
     admin,
@@ -78,6 +78,8 @@ async def lifespan(_app: FastAPI):
         yield
     finally:
         stop_scheduler()
+        await job_engine.dispose()
+        await engine.dispose()
 
 
 app = FastAPI(lifespan=lifespan)

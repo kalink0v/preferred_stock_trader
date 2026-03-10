@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from calculations.batch_cy import run_cy_batch
-from database import async_session_maker
+from database import job_session_maker
 from jobs.backfill_dividends import DividendBackfillResult, backfill_dividend_history
 from services.api_cache import invalidate_securities_cache
 
@@ -43,7 +43,7 @@ def _to_job_result(result: DividendBackfillResult) -> DividendFetchJobResult:
 
 async def fetch_and_store_dividends_daily(
     *,
-    session_maker: async_sessionmaker = async_session_maker,
+    session_maker: async_sessionmaker = job_session_maker,
     symbol_limit: int | None = None,
     per_symbol_limit: int = 24,
 ) -> DividendFetchJobResult:

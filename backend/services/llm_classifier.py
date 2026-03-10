@@ -226,11 +226,17 @@ async def _call_llm(
     provider: str,
     api_key: str,
     model: str,
+    client: httpx.AsyncClient | None = None,
 ) -> tuple[str, int | None, int]:
     """
     Call the LLM API and return (raw_text, tokens_used, latency_ms).
     Retries up to 3 times on transient errors or rate limits (429).
+
+    Pass a pre-built ``client`` to reuse TCP connections across calls;
+    when omitted a throwaway client is created per invocation.
     """
+    import asyncio
+
     base_url = _PROVIDER_DEFAULTS[provider]["base_url"]
     payload = {
         "model": model,
@@ -246,36 +252,41 @@ async def _call_llm(
         "Content-Type": "application/json",
     }
 
+    owns_client = client is None
+    if owns_client:
+        client = httpx.AsyncClient(timeout=_REQUEST_TIMEOUT)
+
     last_exc: Exception | None = None
-    for attempt, delay in enumerate([0.0] + _RETRY_DELAYS):
-        if delay:
-            import asyncio
-            await asyncio.sleep(delay)
-        t0 = time.monotonic()
-        try:
-            async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
+    try:
+        for attempt, delay in enumerate([0.0] + _RETRY_DELAYS):
+            if delay:
+                await asyncio.sleep(delay)
+            t0 = time.monotonic()
+            try:
                 resp = await client.post(base_url, json=payload, headers=headers)
+                latency_ms = int((time.monotonic() - t0) * 1000)
 
-            latency_ms = int((time.monotonic() - t0) * 1000)
+                if resp.status_code == 429:
+                    logger.warning("LLM rate limit (attempt %d/%d)", attempt + 1, len(_RETRY_DELAYS) + 1)
+                    last_exc = httpx.HTTPStatusError(
+                        "429 Rate Limited", request=resp.request, response=resp
+                    )
+                    continue
 
-            if resp.status_code == 429:
-                logger.warning("LLM rate limit (attempt %d/%d)", attempt + 1, len(_RETRY_DELAYS) + 1)
-                last_exc = httpx.HTTPStatusError(
-                    f"429 Rate Limited", request=resp.request, response=resp
-                )
+                resp.raise_for_status()
+                body = resp.json()
+                raw = body["choices"][0]["message"]["content"]
+                tokens = body.get("usage", {}).get("total_tokens")
+                return raw, tokens, latency_ms
+
+            except (httpx.HTTPStatusError, httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError) as exc:
+                latency_ms = int((time.monotonic() - t0) * 1000)
+                logger.warning("LLM request error (attempt %d/%d): %s", attempt + 1, len(_RETRY_DELAYS) + 1, exc)
+                last_exc = exc
                 continue
-
-            resp.raise_for_status()
-            body = resp.json()
-            raw = body["choices"][0]["message"]["content"]
-            tokens = body.get("usage", {}).get("total_tokens")
-            return raw, tokens, latency_ms
-
-        except (httpx.HTTPStatusError, httpx.TimeoutException, httpx.ConnectError, httpx.RemoteProtocolError) as exc:
-            latency_ms = int((time.monotonic() - t0) * 1000)
-            logger.warning("LLM request error (attempt %d/%d): %s", attempt + 1, len(_RETRY_DELAYS) + 1, exc)
-            last_exc = exc
-            continue
+    finally:
+        if owns_client:
+            await client.aclose()
 
     raise RuntimeError(f"LLM call failed after {len(_RETRY_DELAYS) + 1} attempts: {last_exc}") from last_exc
 
@@ -288,11 +299,14 @@ async def classify_article(
     headline: str,
     summary: str | None,
     matched_categories: list[str],
+    *,
+    client: httpx.AsyncClient | None = None,
 ) -> LLMClassificationResult:
     """
     Classify a news article using the configured LLM provider.
 
     Reads LLM_PROVIDER, LLM_API_KEY, LLM_MODEL from environment.
+    Pass ``client`` to reuse a shared httpx connection pool.
 
     Returns a LLMClassificationResult on success or permanent config failure.
     Raises LLMTransientError on API/network errors so the caller can leave
@@ -331,6 +345,7 @@ async def classify_article(
             provider=provider,
             api_key=api_key,
             model=model,
+            client=client,
         )
         logger.debug("LLM classify: provider=%s model=%s latency=%dms tokens=%s", provider, model, latency_ms, tokens)
         return _parse_llm_response(raw, model, latency_ms, tokens)
@@ -345,10 +360,13 @@ async def classify_sec_filing(
     form_type: str,
     filing_date: str,
     description: str,
+    *,
+    client: httpx.AsyncClient | None = None,
 ) -> LLMClassificationResult:
     """
     Classify an SEC filing using the configured LLM provider.
     Uses filing-specific prompt tuned for 8-K item numbers.
+    Pass ``client`` to reuse a shared httpx connection pool.
 
     Raises LLMTransientError on API/network errors so the caller can skip
     storing the result and retry on the next scheduled run.
@@ -379,6 +397,7 @@ async def classify_sec_filing(
             provider=provider,
             api_key=api_key,
             model=model,
+            client=client,
         )
         return _parse_llm_response(raw, model, latency_ms, tokens)
 

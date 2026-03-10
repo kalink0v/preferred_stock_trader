@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from calculations.batch_cy import run_cy_batch
-from database import async_session_maker
+from database import job_session_maker
 from models.price import Price
 from models.security import Security
 from services.api_cache import invalidate_securities_cache
@@ -65,7 +65,7 @@ def _apply_quote_to_existing_price(
 
 async def fetch_prices_for_universe(
     *,
-    session_maker: async_sessionmaker = async_session_maker,
+    session_maker: async_sessionmaker = job_session_maker,
     fmp_service: FMPService | None = None,
     batch_size: int = 100,
     symbol_limit: int | None = None,
@@ -103,7 +103,7 @@ async def fetch_prices_for_universe(
 
 async def fetch_and_store_prices_for_universe(
     *,
-    session_maker: async_sessionmaker = async_session_maker,
+    session_maker: async_sessionmaker = job_session_maker,
     fmp_service: FMPService | None = None,
     batch_size: int = 100,
     symbol_limit: int | None = None,

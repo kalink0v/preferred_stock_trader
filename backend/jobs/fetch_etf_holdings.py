@@ -18,7 +18,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from database import async_session_maker
+from database import job_session_maker
 from models.etf_holding import EtfHolding
 from models.security import Security
 from services.fmp_service import FMPService
@@ -135,7 +135,7 @@ async def fetch_and_store_etf_holdings_snapshot(
     *,
     etf_symbol: str = "PFF",
     snapshot_date: date | None = None,
-    session_maker: async_sessionmaker = async_session_maker,
+    session_maker: async_sessionmaker = job_session_maker,
     fmp_service: FMPService | None = None,
 ) -> EtfHoldingsStoreResult:
     """
@@ -335,7 +335,7 @@ async def fetch_and_store_all_tracked_etf_holdings(
     *,
     snapshot_date: date | None = None,
     etf_symbols: list[str] | None = None,
-    session_maker: async_sessionmaker = async_session_maker,
+    session_maker: async_sessionmaker = job_session_maker,
     fmp_service: FMPService | None = None,
 ) -> EtfHoldingsBulkStoreResult:
     """

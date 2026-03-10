@@ -25,7 +25,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from database import async_session_maker
+from database import job_session_maker
 from models.news_article import NewsArticle
 from models.security import Security
 from services.fmp_service import FMPService, FMPServiceError
@@ -71,7 +71,7 @@ def _chunked(symbols: list[str], size: int) -> list[list[str]]:
 
 async def fetch_and_store_news(
     *,
-    session_maker: async_sessionmaker = async_session_maker,
+    session_maker: async_sessionmaker = job_session_maker,
     fmp_service: FMPService | None = None,
     fetch_limit: int = _FETCH_LIMIT,
 ) -> NewsFetchResult:
@@ -161,25 +161,33 @@ async def fetch_and_store_news(
         )
 
     kw_total = len(rows)
-    kw_passed = sum(1 for r in rows if r["impact_level"] is None and r["keyword_score"] >= LLM_THRESHOLD)
-    logger.info(
-        "fetch_news: keyword pre-filter: %d of %d articles passed threshold (score >= 3) -- forwarded to LLM queue",
-        kw_passed,
-        kw_total,
-    )
 
     db_rows = rows
 
     if not rows:
         return result
 
-    # How many of these URLs already exist (so we can report new vs updated).
+    # Check which URLs already exist so we can report new vs updated,
+    # and exclude already-classified articles from the LLM queue count.
     batch_urls = [row["source_url"] for row in db_rows]
     async with session_maker() as session:
         existing = await session.execute(
             select(NewsArticle.source_url).where(NewsArticle.source_url.in_(batch_urls))
         )
         existing_urls = set(existing.scalars().all())
+
+    # Only count truly new articles (not yet in DB) as going to the LLM queue.
+    kw_passed = sum(
+        1 for r in rows
+        if r["impact_level"] is None
+        and r["keyword_score"] >= LLM_THRESHOLD
+        and r["source_url"] not in existing_urls
+    )
+    logger.info(
+        "fetch_news: keyword pre-filter: %d of %d new articles passed threshold (score >= 3) -- forwarded to LLM queue",
+        kw_passed,
+        kw_total,
+    )
 
     new_count = sum(1 for row in db_rows if row["source_url"] not in existing_urls)
     result.articles_inserted = new_count

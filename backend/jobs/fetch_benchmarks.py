@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from calculations.batch_cy import run_cy_batch
-from database import async_session_maker
+from database import job_session_maker
 from models.benchmark_rate import BenchmarkRate
 from models.floating_rate_param import FloatingRateParam
 from models.security import Security
@@ -63,7 +63,7 @@ async def _upsert_one(
 
 async def fetch_and_store_benchmark_rates(
     *,
-    session_maker: async_sessionmaker = async_session_maker,
+    session_maker: async_sessionmaker = job_session_maker,
     fred_service: FredService | None = None,
 ) -> BenchmarkFetchResult:
     """

@@ -27,7 +27,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from database import async_session_maker
+from database import job_session_maker
 from models.news_publisher_discovery import NewsPublisherDiscovery
 from models.security import Security
 from services.fmp_service import FMPService, FMPServiceError
@@ -63,7 +63,7 @@ async def _load_common_stock_symbols(*, session_maker: async_sessionmaker) -> li
 
 async def scout_news_publishers(
     *,
-    session_maker: async_sessionmaker = async_session_maker,
+    session_maker: async_sessionmaker = job_session_maker,
     fmp_service: FMPService | None = None,
     fetch_limit: int = _SCOUT_FETCH_LIMIT,
 ) -> NewsScoutResult:
