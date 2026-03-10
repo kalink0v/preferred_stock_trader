@@ -394,7 +394,7 @@ _SEC_FETCH_HEADERS = {
     "Accept": "text/html,application/xhtml+xml",
 }
 _SEC_FETCH_BYTES = 12000  # 12KB — enough to cover inline XBRL preamble + title block
-_SEC_FETCH_TIMEOUT = 10.0
+_SEC_FETCH_TIMEOUT = 4.0  # seconds — reduced from 10s; slow SEC fetches not worth waiting for
 
 
 async def _fetch_filing_text(url: str) -> str:

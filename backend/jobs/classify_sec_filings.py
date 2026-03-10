@@ -171,125 +171,141 @@ async def classify_recent_sec_filings(
         )
         known_urls: set[str] = {row[0] for row in existing.all()}
 
-    for symbol in symbols:
-        company = symbol_map[symbol]
-        result.symbols_processed += 1
+    # ── Fetch all filings concurrently (FMP is sync/blocking → use thread pool) ─
+    # Run up to _FETCH_CONCURRENCY symbols in parallel to cut the FMP fetch phase
+    # from ~440s (293 × 3 forms × ~0.5s sequential) to ~15-20s.
+    _FETCH_CONCURRENCY = 20
 
-        for form_type in TARGET_FORM_TYPES:
+    async def _fetch_symbol_filings(sym: str) -> list[tuple[str, str, object]]:
+        """Fetch all form types for one symbol; returns list of (symbol, form_type, filing) tuples."""
+        tuples = []
+        for ft in TARGET_FORM_TYPES:
             try:
-                filings = fmp.fetch_sec_filings(
-                    symbol,
-                    form_type=form_type,
-                    from_date=from_date,
-                    to_date=to_date,
-                    limit=10,
+                filings = await asyncio.to_thread(
+                    fmp.fetch_sec_filings, sym,
+                    form_type=ft, from_date=from_date, to_date=to_date, limit=10,
                 )
+                for filing in filings:
+                    tuples.append((sym, ft, filing))
             except FMPServiceError as exc:
                 result.errors += 1
-                msg = f"{symbol}/{form_type}: FMPServiceError: {exc}"
-                result.error_messages.append(msg)
-                logger.warning("classify_sec_filings: %s", msg)
-                continue
+                result.error_messages.append(f"{sym}/{ft}: FMPServiceError: {exc}")
+                logger.warning("classify_sec_filings: %s/%s: %s", sym, ft, exc)
+        return tuples
 
-            result.filings_fetched += len(filings)
+    all_filing_tuples: list[tuple[str, str, object]] = []
+    for i in range(0, len(symbols), _FETCH_CONCURRENCY):
+        batch = symbols[i : i + _FETCH_CONCURRENCY]
+        batch_results = await asyncio.gather(*[_fetch_symbol_filings(s) for s in batch])
+        for tuples in batch_results:
+            all_filing_tuples.extend(tuples)
 
-            for filing in filings:
-                url = _normalize_sec_url(filing.url)
-                if not url:
-                    continue
+    result.filings_fetched = len(all_filing_tuples)
+    logger.info(
+        "classify_sec_filings: FMP fetch complete — %d filings across %d symbols",
+        result.filings_fetched, len(symbols),
+    )
 
-                # Skip form types with no useful signal
-                actual_form = (filing.form_type or form_type).strip().upper()
-                if actual_form in SKIP_FORM_TYPES:
-                    logger.debug("classify_sec_filings: skipping %s %s (noise form type)", symbol, actual_form)
-                    continue
+    # ── Classify each filing (sequential — SEC HTTP + LLM calls must be paced) ─
+    for sym, form_type, filing in all_filing_tuples:
+        result.symbols_processed = len(symbols)  # already fetched all
+        company = symbol_map[sym]
+        url = _normalize_sec_url(filing.url)
+        if not url:
+            continue
 
-                if url in known_urls:
-                    result.filings_skipped_existing += 1
-                    continue
+        # Skip form types with no useful signal
+        actual_form = (filing.form_type or form_type).strip().upper()
+        if actual_form in SKIP_FORM_TYPES:
+            logger.debug("classify_sec_filings: skipping %s %s (noise form type)", sym, actual_form)
+            continue
 
-                # Use filing_date; fall back to accepted_date date portion
-                if filing.filing_date:
-                    filing_date_str = filing.filing_date.isoformat()
-                elif filing.accepted_date:
-                    filing_date_str = filing.accepted_date.date().isoformat()
-                else:
-                    filing_date_str = ""
+        if url in known_urls:
+            result.filings_skipped_existing += 1
+            continue
 
-                try:
-                    cls = await classify_filing(
-                        symbol=symbol,
-                        company=company,
-                        form_type=actual_form,
-                        filing_date=filing_date_str,
-                        description="",
-                        filing_url=url,
-                        cik=filing.cik,
-                        use_llm=use_llm,
-                    )
+        # Use filing_date; fall back to accepted_date date portion
+        if filing.filing_date:
+            filing_date_str = filing.filing_date.isoformat()
+        elif filing.accepted_date:
+            filing_date_str = filing.accepted_date.date().isoformat()
+        else:
+            filing_date_str = ""
 
-                    # Upsert into sec_filing_classifications
-                    stmt = pg_insert(SecFilingClassification).values(
-                        filing_url=url,
-                        symbol=symbol,
-                        form_type=actual_form,
-                        filing_date=filing_date_str or None,
-                        impact_level=cls.impact_level,
-                        impact_category=cls.impact_category,
-                        impact_reason=cls.impact_reason,
-                        affected_preferred_tickers=cls.affected_tickers or None,
-                        expected_price_move=cls.expected_price_move,
-                        matched_8k_items=cls.matched_8k_items or None,
-                        keyword_score=cls.keyword_score,
-                        matched_categories=cls.matched_categories or None,
-                        classified_by=cls.classified_by,
-                        classified_at=datetime.now(tz=timezone.utc),
-                    ).on_conflict_do_update(
-                        index_elements=["filing_url"],
-                        set_={
-                            "impact_level": cls.impact_level,
-                            "impact_category": cls.impact_category,
-                            "impact_reason": cls.impact_reason,
-                            "classified_by": cls.classified_by,
-                            "classified_at": datetime.now(tz=timezone.utc),
-                        },
-                    )
+        try:
+            cls = await classify_filing(
+                symbol=sym,
+                company=company,
+                form_type=actual_form,
+                filing_date=filing_date_str,
+                description="",
+                filing_url=url,
+                cik=filing.cik,
+                use_llm=use_llm,
+            )
 
-                    async with session_maker() as session:
-                        await session.execute(stmt)
-                        await session.commit()
+            # Upsert into sec_filing_classifications
+            stmt = pg_insert(SecFilingClassification).values(
+                filing_url=url,
+                symbol=sym,
+                form_type=actual_form,
+                filing_date=filing_date_str or None,
+                impact_level=cls.impact_level,
+                impact_category=cls.impact_category,
+                impact_reason=cls.impact_reason,
+                affected_preferred_tickers=cls.affected_tickers or None,
+                expected_price_move=cls.expected_price_move,
+                matched_8k_items=cls.matched_8k_items or None,
+                keyword_score=cls.keyword_score,
+                matched_categories=cls.matched_categories or None,
+                classified_by=cls.classified_by,
+                classified_at=datetime.now(tz=timezone.utc),
+            ).on_conflict_do_update(
+                index_elements=["filing_url"],
+                set_={
+                    "impact_level": cls.impact_level,
+                    "impact_category": cls.impact_category,
+                    "impact_reason": cls.impact_reason,
+                    "classified_by": cls.classified_by,
+                    "classified_at": datetime.now(tz=timezone.utc),
+                },
+            )
 
-                    known_urls.add(url)
-                    result.filings_classified += 1
+            async with session_maker() as session:
+                await session.execute(stmt)
+                await session.commit()
 
-                    if cls.impact_level == "high":
-                        result.high += 1
-                    elif cls.impact_level == "medium":
-                        result.medium += 1
-                    else:
-                        result.low += 1
+            known_urls.add(url)
+            result.filings_classified += 1
 
-                    # Track per-category counts and sample tickers
-                    cat = cls.impact_category or "general"
-                    result.category_counts[cat] = result.category_counts.get(cat, 0) + 1
-                    samples = result.category_samples.setdefault(cat, [])
-                    if len(samples) < 3 and symbol not in samples:
-                        samples.append(symbol)
+            if cls.impact_level == "high":
+                result.high += 1
+            elif cls.impact_level == "medium":
+                result.medium += 1
+            else:
+                result.low += 1
 
-                    logger.debug(
-                        "classify_sec_filings: %s %s %s -> %s (%s)",
-                        symbol, form_type, filing_date_str,
-                        cls.impact_level, cls.impact_category,
-                    )
+            # Track per-category counts and sample tickers
+            cat = cls.impact_category or "general"
+            result.category_counts[cat] = result.category_counts.get(cat, 0) + 1
+            samples = result.category_samples.setdefault(cat, [])
+            if len(samples) < 3 and sym not in samples:
+                samples.append(sym)
 
-                    if cls.llm_used and inter_call_delay > 0:
-                        await asyncio.sleep(inter_call_delay)
+            logger.debug(
+                "classify_sec_filings: %s %s %s -> %s (%s)",
+                sym, form_type, filing_date_str,
+                cls.impact_level, cls.impact_category,
+            )
 
-                except Exception as exc:
-                    result.errors += 1
-                    msg = f"{symbol}/{form_type}/{url}: {type(exc).__name__}: {exc}"
-                    result.error_messages.append(msg)
-                    logger.error("classify_sec_filings: %s", msg)
+            if cls.llm_used and inter_call_delay > 0:
+                await asyncio.sleep(inter_call_delay)
+
+        except Exception as exc:
+            result.errors += 1
+            msg = f"{sym}/{form_type}/{url}: {type(exc).__name__}: {exc}"
+            result.error_messages.append(msg)
+            logger.error("classify_sec_filings: %s", msg)
 
     logger.info(
         "classify_sec_filings: symbols=%d fetched=%d classified=%d skipped=%d "
