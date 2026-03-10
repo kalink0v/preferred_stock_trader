@@ -11,12 +11,12 @@ import io
 import logging
 import os
 import time as _time
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user
@@ -955,8 +955,6 @@ async def reset_noise_articles(
     This corrects articles that were misclassified before the noise blocklist was added,
     or that got stuck with a medium/general classification due to LLM API errors.
     """
-    from datetime import datetime, timezone
-
     now = datetime.now(tz=timezone.utc)
     noise_reset = 0
     error_reset = 0
@@ -1015,6 +1013,264 @@ async def reset_noise_articles(
         error_reset=error_reset,
         message=f"Reset {noise_reset} noise articles and {error_reset} error articles to low impact.",
     )
+
+
+# ---------------------------------------------------------------------------
+# 39.48: News Classification Stats
+# ---------------------------------------------------------------------------
+
+class NewsClassificationStatsResponse(BaseModel):
+    total_classified: int
+    classified_today: int
+    classified_this_week: int
+    by_impact_level: dict[str, int]       # high/medium/low/unclassified
+    by_classified_by: dict[str, int]      # keyword_only/llm_groq/manual/etc.
+    awaiting_llm: int                     # keyword_score >= 3, impact_level IS NULL
+    last_classified_at: str | None        # ISO timestamp of most recent classification
+
+
+@router.get("/news/classification-stats", response_model=NewsClassificationStatsResponse)
+async def get_news_classification_stats(
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> NewsClassificationStatsResponse:
+    """
+    Returns aggregated classification stats for the news_articles table.
+    Used by the admin classification stats panel (Milestone 39.48).
+    """
+    now = datetime.now(tz=timezone.utc)
+    today_start = datetime(now.year, now.month, now.day, tzinfo=timezone.utc)
+    week_start = today_start - timedelta(days=7)
+
+    # Total classified (has impact_level)
+    total_classified: int = (await db.execute(
+        select(func.count()).select_from(NewsArticle)
+        .where(NewsArticle.impact_level.isnot(None))
+    )).scalar_one()
+
+    # Classified today
+    classified_today: int = (await db.execute(
+        select(func.count()).select_from(NewsArticle)
+        .where(NewsArticle.classified_at >= today_start)
+    )).scalar_one()
+
+    # Classified this week
+    classified_this_week: int = (await db.execute(
+        select(func.count()).select_from(NewsArticle)
+        .where(NewsArticle.classified_at >= week_start)
+    )).scalar_one()
+
+    # Breakdown by impact_level
+    level_rows = (await db.execute(
+        select(NewsArticle.impact_level, func.count().label("cnt"))
+        .group_by(NewsArticle.impact_level)
+    )).all()
+    by_impact_level: dict[str, int] = {}
+    for row in level_rows:
+        key = row[0] if row[0] is not None else "unclassified"
+        by_impact_level[key] = row[1]
+
+    # Breakdown by classified_by
+    classif_rows = (await db.execute(
+        select(NewsArticle.classified_by, func.count().label("cnt"))
+        .where(NewsArticle.classified_by.isnot(None))
+        .group_by(NewsArticle.classified_by)
+    )).all()
+    by_classified_by: dict[str, int] = {row[0]: row[1] for row in classif_rows}
+
+    # Articles awaiting LLM (passed keyword filter but not yet classified)
+    awaiting_llm: int = (await db.execute(
+        select(func.count()).select_from(NewsArticle)
+        .where(
+            NewsArticle.keyword_score >= 3,
+            NewsArticle.impact_level.is_(None),
+        )
+    )).scalar_one()
+
+    # Most recent classification timestamp
+    last_ts = (await db.execute(
+        select(func.max(NewsArticle.classified_at))
+    )).scalar_one()
+    last_classified_at = last_ts.isoformat() if last_ts else None
+
+    return NewsClassificationStatsResponse(
+        total_classified=total_classified,
+        classified_today=classified_today,
+        classified_this_week=classified_this_week,
+        by_impact_level=by_impact_level,
+        by_classified_by=by_classified_by,
+        awaiting_llm=awaiting_llm,
+        last_classified_at=last_classified_at,
+    )
+
+
+# ---------------------------------------------------------------------------
+# 39.49: Manual Override + Reclassify
+# ---------------------------------------------------------------------------
+
+_VALID_OVERRIDE_LEVELS = {"high", "medium", "low"}
+
+
+class NewsOverrideRequest(BaseModel):
+    article_id: int
+    impact_level: str
+    impact_category: str | None = None
+    reason: str | None = None
+
+
+class NewsOverrideResponse(BaseModel):
+    article_id: int
+    message: str
+
+
+class NewsReclassifyResponse(BaseModel):
+    article_id: int
+    message: str
+
+
+@router.post("/news/override", response_model=NewsOverrideResponse)
+async def override_news_classification(
+    body: NewsOverrideRequest,
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> NewsOverrideResponse:
+    """
+    Manually set the impact_level (and optionally category/reason) for a
+    news article. Sets classified_by = 'manual'. (Milestone 39.49)
+    """
+    if body.impact_level not in _VALID_OVERRIDE_LEVELS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid impact_level '{body.impact_level}'. Must be high, medium, or low.",
+        )
+    values: dict = {
+        "impact_level": body.impact_level,
+        "classified_by": "manual",
+        "classified_at": datetime.now(tz=timezone.utc),
+    }
+    if body.impact_category is not None:
+        values["impact_category"] = body.impact_category
+    if body.reason is not None:
+        values["impact_reason"] = body.reason
+
+    result = await db.execute(
+        update(NewsArticle).where(NewsArticle.id == body.article_id).values(**values)
+    )
+    await db.commit()
+    if result.rowcount == 0:
+        raise HTTPException(status_code=404, detail=f"Article id={body.article_id} not found.")
+    return NewsOverrideResponse(
+        article_id=body.article_id,
+        message=f"Article {body.article_id} manually set to '{body.impact_level}'.",
+    )
+
+
+@router.post("/news/reclassify/{article_id}", response_model=NewsReclassifyResponse)
+async def reclassify_news_article(
+    article_id: int,
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> NewsReclassifyResponse:
+    """
+    Re-queue a news article for LLM classification by resetting impact_level
+    and classified_by to NULL. The article will be picked up on the next
+    classification job run (every 5 min). (Milestone 39.49)
+    """
+    result = await db.execute(
+        update(NewsArticle)
+        .where(NewsArticle.id == article_id)
+        .values(
+            impact_level=None,
+            impact_category=None,
+            impact_reason=None,
+            expected_price_move=None,
+            classified_by=None,
+            classified_at=None,
+        )
+    )
+    await db.commit()
+    if result.rowcount == 0:
+        raise HTTPException(status_code=404, detail=f"Article id={article_id} not found.")
+    return NewsReclassifyResponse(
+        article_id=article_id,
+        message=f"Article {article_id} re-queued for LLM classification.",
+    )
+
+
+# ---------------------------------------------------------------------------
+# 39.50: Classification Audit Log
+# ---------------------------------------------------------------------------
+
+class NewsAuditItem(BaseModel):
+    id: int
+    headline: str
+    source_url: str
+    source_name: str | None
+    published_at: str | None
+    impact_level: str | None
+    impact_category: str | None
+    impact_reason: str | None
+    expected_price_move: str | None
+    classified_by: str | None
+    classified_at: str | None
+    keyword_score: int | None
+    matched_categories: list[str]
+
+
+class NewsAuditResponse(BaseModel):
+    total: int
+    items: list[NewsAuditItem]
+
+
+@router.get("/news/classification-audit", response_model=NewsAuditResponse)
+async def get_news_classification_audit(
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    limit: int = Query(50, ge=1, le=200, description="Number of recent articles to return."),
+    impact: str | None = Query(None, description="Filter by impact level: high, medium, low."),
+    classified_by: str | None = Query(None, description="Filter by classified_by value."),
+) -> NewsAuditResponse:
+    """
+    Returns recent classified news articles for audit and LLM accuracy review.
+    Filterable by impact_level and classified_by. (Milestone 39.50)
+    """
+    conditions = [NewsArticle.classified_at.isnot(None)]
+    if impact:
+        conditions.append(NewsArticle.impact_level == impact.lower().strip())
+    if classified_by:
+        conditions.append(NewsArticle.classified_by == classified_by.strip())
+
+    total: int = (await db.execute(
+        select(func.count()).select_from(NewsArticle).where(*conditions)
+    )).scalar_one()
+
+    rows = (await db.execute(
+        select(NewsArticle)
+        .where(*conditions)
+        .order_by(NewsArticle.classified_at.desc())
+        .limit(limit)
+    )).scalars().all()
+
+    items = [
+        NewsAuditItem(
+            id=art.id,
+            headline=art.headline,
+            source_url=art.source_url,
+            source_name=art.source_name,
+            published_at=art.published_at.isoformat() if art.published_at else None,
+            impact_level=art.impact_level,
+            impact_category=art.impact_category,
+            impact_reason=art.impact_reason,
+            expected_price_move=art.expected_price_move,
+            classified_by=art.classified_by,
+            classified_at=art.classified_at.isoformat() if art.classified_at else None,
+            keyword_score=art.keyword_score,
+            matched_categories=list(art.matched_categories or []),
+        )
+        for art in rows
+    ]
+
+    return NewsAuditResponse(total=total, items=items)
 
 
 # ---------------------------------------------------------------------------

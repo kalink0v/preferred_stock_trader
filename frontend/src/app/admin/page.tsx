@@ -401,6 +401,56 @@ export default function AdminPage() {
   const [resetNoiseResult, setResetNoiseResult] = useState<{ noise_reset: number; error_reset: number; message: string } | null>(null);
   const [resetNoiseError, setResetNoiseError] = useState<string | null>(null);
 
+  // 39.48: Classification stats
+  type ClassificationStats = {
+    total_classified: number;
+    classified_today: number;
+    classified_this_week: number;
+    by_impact_level: Record<string, number>;
+    by_classified_by: Record<string, number>;
+    awaiting_llm: number;
+    last_classified_at: string | null;
+  };
+  const [classStats, setClassStats] = useState<ClassificationStats | null>(null);
+  const [classStatsLoading, setClassStatsLoading] = useState(false);
+  const [classStatsError, setClassStatsError] = useState<string | null>(null);
+
+  // 39.49: Override / reclassify
+  const [overrideArticleId, setOverrideArticleId] = useState("");
+  const [overrideLevel, setOverrideLevel] = useState("low");
+  const [overrideCategory, setOverrideCategory] = useState("");
+  const [overrideReason, setOverrideReason] = useState("");
+  const [overrideRunning, setOverrideRunning] = useState(false);
+  const [overrideResult, setOverrideResult] = useState<string | null>(null);
+  const [overrideError, setOverrideError] = useState<string | null>(null);
+  const [reclassifyId, setReclassifyId] = useState("");
+  const [reclassifyRunning, setReclassifyRunning] = useState(false);
+  const [reclassifyResult, setReclassifyResult] = useState<string | null>(null);
+  const [reclassifyError, setReclassifyError] = useState<string | null>(null);
+
+  // 39.50: Audit log
+  type AuditItem = {
+    id: number;
+    headline: string;
+    source_url: string;
+    source_name: string | null;
+    published_at: string | null;
+    impact_level: string | null;
+    impact_category: string | null;
+    impact_reason: string | null;
+    expected_price_move: string | null;
+    classified_by: string | null;
+    classified_at: string | null;
+    keyword_score: number | null;
+    matched_categories: string[];
+  };
+  const [auditItems, setAuditItems] = useState<AuditItem[]>([]);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditLoading2, setAuditLoading2] = useState(false);
+  const [auditError2, setAuditError2] = useState<string | null>(null);
+  const [auditImpactFilter, setAuditImpactFilter] = useState("");
+  const [auditClassifiedByFilter, setAuditClassifiedByFilter] = useState("");
+
   // News Publisher Audit section
   const [auditData, setAuditData] = useState<NewsPublisherAuditResponse | null>(null);
   const [auditLoading, setAuditLoading] = useState(false);
@@ -643,6 +693,92 @@ export default function AdminPage() {
       setResetNoiseError(err instanceof Error ? err.message : "Reset failed.");
     } finally {
       setResetNoiseRunning(false);
+    }
+  };
+
+  // ── 39.48: Classification Stats ───────────────────────────────────────────
+
+  const loadClassStats = async () => {
+    if (!authHeaders) return;
+    setClassStatsError(null);
+    setClassStatsLoading(true);
+    try {
+      const data = await apiGet<ClassificationStats>(
+        "/api/admin/news/classification-stats",
+        { headers: authHeaders }
+      );
+      setClassStats(data);
+    } catch (err) {
+      setClassStatsError(err instanceof Error ? err.message : "Failed to load stats.");
+    } finally {
+      setClassStatsLoading(false);
+    }
+  };
+
+  // ── 39.49: Override / Reclassify ──────────────────────────────────────────
+
+  const runOverride = async () => {
+    if (!authHeaders) return;
+    const id = parseInt(overrideArticleId, 10);
+    if (isNaN(id)) { setOverrideError("Enter a valid article ID."); return; }
+    setOverrideError(null);
+    setOverrideResult(null);
+    setOverrideRunning(true);
+    try {
+      const data = await apiPost<{ article_id: number; message: string }, object>(
+        "/api/admin/news/override",
+        { article_id: id, impact_level: overrideLevel, impact_category: overrideCategory || undefined, reason: overrideReason || undefined },
+        { headers: authHeaders }
+      );
+      setOverrideResult(data.message);
+    } catch (err) {
+      setOverrideError(err instanceof Error ? err.message : "Override failed.");
+    } finally {
+      setOverrideRunning(false);
+    }
+  };
+
+  const runReclassify = async () => {
+    if (!authHeaders) return;
+    const id = parseInt(reclassifyId, 10);
+    if (isNaN(id)) { setReclassifyError("Enter a valid article ID."); return; }
+    setReclassifyError(null);
+    setReclassifyResult(null);
+    setReclassifyRunning(true);
+    try {
+      const data = await apiPost<{ article_id: number; message: string }, void>(
+        `/api/admin/news/reclassify/${id}`,
+        undefined,
+        { headers: authHeaders }
+      );
+      setReclassifyResult(data.message);
+    } catch (err) {
+      setReclassifyError(err instanceof Error ? err.message : "Reclassify failed.");
+    } finally {
+      setReclassifyRunning(false);
+    }
+  };
+
+  // ── 39.50: Classification Audit Log ──────────────────────────────────────
+
+  const loadAuditLog = async () => {
+    if (!authHeaders) return;
+    setAuditError2(null);
+    setAuditLoading2(true);
+    try {
+      const params = new URLSearchParams({ limit: "50" });
+      if (auditImpactFilter) params.set("impact", auditImpactFilter);
+      if (auditClassifiedByFilter) params.set("classified_by", auditClassifiedByFilter);
+      const data = await apiGet<{ total: number; items: AuditItem[] }>(
+        `/api/admin/news/classification-audit?${params.toString()}`,
+        { headers: authHeaders }
+      );
+      setAuditItems(data.items);
+      setAuditTotal(data.total);
+    } catch (err) {
+      setAuditError2(err instanceof Error ? err.message : "Failed to load audit log.");
+    } finally {
+      setAuditLoading2(false);
     }
   };
 
@@ -1653,12 +1789,247 @@ export default function AdminPage() {
         ) : null}
       </section>
 
+      {/* ── 39.48: News Classification Stats ────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">News Classification Stats</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Aggregated statistics from the <code className="rounded bg-slate-800 px-1 text-slate-300">news_articles</code> classification pipeline.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={loadClassStats}
+            disabled={!canUseAdminApi || classStatsLoading}
+            className="rounded bg-slate-700 px-4 py-2 text-sm font-medium text-white hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {classStatsLoading ? "Loading…" : "Load Stats"}
+          </button>
+        </div>
+        {classStatsError && <p className="mb-3 text-sm text-red-400">{classStatsError}</p>}
+        {classStats && (
+          <div className="space-y-4 font-mono text-sm">
+            {/* Top row: totals */}
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-4">
+              <div><dt className="text-slate-500">All time</dt><dd className="text-slate-200">{classStats.total_classified.toLocaleString()}</dd></div>
+              <div><dt className="text-slate-500">This week</dt><dd className="text-slate-200">{classStats.classified_this_week.toLocaleString()}</dd></div>
+              <div><dt className="text-slate-500">Today</dt><dd className="text-slate-200">{classStats.classified_today.toLocaleString()}</dd></div>
+              <div><dt className="text-slate-500">Awaiting LLM</dt><dd className={classStats.awaiting_llm > 0 ? "text-amber-400" : "text-slate-400"}>{classStats.awaiting_llm}</dd></div>
+            </dl>
+            {/* Impact breakdown */}
+            <div>
+              <p className="text-slate-500 text-xs mb-1.5 uppercase tracking-wide">By Impact Level</p>
+              <div className="flex flex-wrap gap-3">
+                {["high", "medium", "low", "unclassified"].map((lvl) => (
+                  <div key={lvl} className="flex items-center gap-1.5">
+                    <span className={`w-2 h-2 rounded-full flex-shrink-0 ${lvl === "high" ? "bg-red-500" : lvl === "medium" ? "bg-amber-500" : lvl === "low" ? "bg-slate-500" : "bg-slate-700"}`} />
+                    <span className="text-slate-400 capitalize">{lvl}:</span>
+                    <span className="text-slate-200">{(classStats.by_impact_level[lvl] ?? 0).toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {/* Classified by breakdown */}
+            <div>
+              <p className="text-slate-500 text-xs mb-1.5 uppercase tracking-wide">By Classifier</p>
+              <div className="flex flex-wrap gap-3">
+                {Object.entries(classStats.by_classified_by).sort(([, a], [, b]) => b - a).map(([k, v]) => (
+                  <div key={k} className="flex items-center gap-1.5">
+                    <span className="text-slate-400 text-xs">{k}:</span>
+                    <span className="text-slate-200">{v.toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {classStats.last_classified_at && (
+              <p className="text-xs text-slate-500">Last run: {new Date(classStats.last_classified_at).toLocaleString()}</p>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* ── 39.49: Manual Override & Reclassify ──────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4">
+          <h2 className="text-lg font-semibold text-slate-100">Manual Classification Override</h2>
+          <p className="mt-0.5 text-xs text-slate-400">
+            Override the impact level of a specific article, or re-queue it for LLM re-classification. Find article IDs in the Audit Log below.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+          {/* Override panel */}
+          <div className="space-y-3">
+            <p className="text-xs font-semibold text-slate-300 uppercase tracking-wide">Set Impact Level</p>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                placeholder="Article ID"
+                value={overrideArticleId}
+                onChange={(e) => setOverrideArticleId(e.target.value)}
+                className="w-28 rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm text-slate-200 placeholder-slate-500"
+              />
+              <select
+                value={overrideLevel}
+                onChange={(e) => setOverrideLevel(e.target.value)}
+                className="rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm text-slate-200"
+              >
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+            <input
+              type="text"
+              placeholder="Category (optional)"
+              value={overrideCategory}
+              onChange={(e) => setOverrideCategory(e.target.value)}
+              className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm text-slate-200 placeholder-slate-500"
+            />
+            <input
+              type="text"
+              placeholder="Reason (optional)"
+              value={overrideReason}
+              onChange={(e) => setOverrideReason(e.target.value)}
+              className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm text-slate-200 placeholder-slate-500"
+            />
+            <button
+              type="button"
+              onClick={runOverride}
+              disabled={!canUseAdminApi || overrideRunning || !overrideArticleId}
+              className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {overrideRunning ? "Saving…" : "Apply Override"}
+            </button>
+            {overrideError && <p className="text-xs text-red-400">{overrideError}</p>}
+            {overrideResult && <p className="text-xs text-emerald-400">{overrideResult}</p>}
+          </div>
+          {/* Reclassify panel */}
+          <div className="space-y-3">
+            <p className="text-xs font-semibold text-slate-300 uppercase tracking-wide">Re-queue for LLM</p>
+            <p className="text-xs text-slate-500">Resets impact_level to NULL so the article is picked up on the next classification run (~5 min).</p>
+            <div className="flex gap-2">
+              <input
+                type="number"
+                placeholder="Article ID"
+                value={reclassifyId}
+                onChange={(e) => setReclassifyId(e.target.value)}
+                className="w-28 rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm text-slate-200 placeholder-slate-500"
+              />
+              <button
+                type="button"
+                onClick={runReclassify}
+                disabled={!canUseAdminApi || reclassifyRunning || !reclassifyId}
+                className="rounded bg-violet-700 px-4 py-2 text-sm font-medium text-white hover:bg-violet-600 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {reclassifyRunning ? "Resetting…" : "Re-queue"}
+              </button>
+            </div>
+            {reclassifyError && <p className="text-xs text-red-400">{reclassifyError}</p>}
+            {reclassifyResult && <p className="text-xs text-emerald-400">{reclassifyResult}</p>}
+          </div>
+        </div>
+      </section>
+
+      {/* ── 39.50: Classification Audit Log ──────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Classification Audit Log</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Recent classified articles. Use to review LLM accuracy and find article IDs for overrides.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 items-center">
+            <select
+              value={auditImpactFilter}
+              onChange={(e) => setAuditImpactFilter(e.target.value)}
+              className="rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-xs text-slate-200"
+            >
+              <option value="">All levels</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+            <select
+              value={auditClassifiedByFilter}
+              onChange={(e) => setAuditClassifiedByFilter(e.target.value)}
+              className="rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-xs text-slate-200"
+            >
+              <option value="">All classifiers</option>
+              <option value="keyword_only">keyword_only</option>
+              <option value="llm_groq">llm_groq</option>
+              <option value="llm_deepseek">llm_deepseek</option>
+              <option value="manual">manual</option>
+            </select>
+            <button
+              type="button"
+              onClick={loadAuditLog}
+              disabled={!canUseAdminApi || auditLoading2}
+              className="rounded bg-slate-700 px-4 py-2 text-sm font-medium text-white hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              {auditLoading2 ? "Loading…" : "Load Audit Log"}
+            </button>
+          </div>
+        </div>
+        {auditError2 && <p className="mb-3 text-sm text-red-400">{auditError2}</p>}
+        {auditItems.length > 0 && (
+          <div>
+            <p className="text-xs text-slate-500 mb-2">Showing {auditItems.length} of {auditTotal.toLocaleString()} articles</p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-slate-500 border-b border-slate-700">
+                    <th className="pb-1.5 pr-3 font-medium">ID</th>
+                    <th className="pb-1.5 pr-3 font-medium">Level</th>
+                    <th className="pb-1.5 pr-3 font-medium">Category</th>
+                    <th className="pb-1.5 pr-3 font-medium w-64">Headline</th>
+                    <th className="pb-1.5 pr-3 font-medium">Classifier</th>
+                    <th className="pb-1.5 pr-3 font-medium">Classified</th>
+                    <th className="pb-1.5 font-medium">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800">
+                  {auditItems.map((item) => {
+                    const lvlCls = item.impact_level === "high" ? "text-red-400" : item.impact_level === "medium" ? "text-amber-400" : "text-slate-500";
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-800/40">
+                        <td className="py-2 pr-3 font-mono text-slate-400">{item.id}</td>
+                        <td className={`py-2 pr-3 font-medium capitalize ${lvlCls}`}>{item.impact_level ?? "—"}</td>
+                        <td className="py-2 pr-3 text-slate-400">{item.impact_category ?? "—"}</td>
+                        <td className="py-2 pr-3 max-w-xs">
+                          <a href={item.source_url} target="_blank" rel="noopener noreferrer" className="text-slate-200 hover:text-sky-300 line-clamp-2 leading-snug" title={item.headline}>
+                            {item.headline}
+                          </a>
+                        </td>
+                        <td className="py-2 pr-3 text-slate-500 font-mono">{item.classified_by ?? "—"}</td>
+                        <td className="py-2 pr-3 text-slate-500 whitespace-nowrap">{item.classified_at ? new Date(item.classified_at).toLocaleDateString() : "—"}</td>
+                        <td className="py-2">
+                          <button
+                            type="button"
+                            onClick={() => { setReclassifyId(String(item.id)); }}
+                            className="text-violet-400 hover:text-violet-300 text-[10px] transition-colors"
+                            title="Copy ID to re-queue field"
+                          >
+                            Re-queue
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* ── SEC Filing Classification ──────────────────────────────────────── */}
       <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification</h2>
-            <p             className="mt-0.5 text-xs text-slate-400">
+            <p className="mt-0.5 text-xs text-slate-400">
               Fetch and classify recent 8-K, 424B*, and 6-K filings (last 30 days) for all DB symbols.
               Results stored in <code className="rounded bg-slate-800 px-1 text-slate-300">sec_filing_classifications</code>.
               Scheduled daily at 8:00 AM ET (7-day window). Manual run uses 30-day window for catch-up.
