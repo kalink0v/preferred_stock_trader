@@ -673,37 +673,91 @@ Go live on the internet.
 
 ---
 
-## Summary
+## Milestone 39: Market-Moving News Filter ✅ COMPLETE (Phases 1–13)
+
+LLM-powered classification pipeline that tags news articles and SEC filings with High/Medium/Low impact levels for preferred stock, baby bond, and ETD traders. Full end-to-end system: keyword pre-filter → LLM classification → chart markers → admin monitoring.
+
+### Phase 1–6: Core Pipeline, DB, LLM, API, Frontend (Steps 39.1–39.24) ✅
+- [x] **39.1–39.3** Keyword pre-filter engine (`keyword_prefilter.py`): 9 keyword categories (3-pt high-impact: dividend_action, credit_event, restructuring, tender_exchange, earnings_transcript; 2-pt medium: capital_action, earnings_coverage, regulatory; 1-pt edge: series_specific). Noise blocklist (15 patterns) immediately filters class action notices and law firm ads. Score ≥ 3 → LLM queue; else → low.
+- [x] **39.4–39.6** DB schema: 9 new columns on `news_articles` (`impact_level`, `impact_category`, `impact_reason`, `affected_preferred_tickers`, `expected_price_move`, `keyword_score`, `matched_categories`, `classified_at`, `classified_by`). Alembic migration. `fetch_news.py` stores keyword results.
+- [x] **39.7–39.10** LLM classifier (`llm_classifier.py`): multi-provider support (Groq/DeepSeek/Together/OpenAI), `LLMTransientError` on API failures (leaves `impact_level=NULL` for scheduler retry), explicit prompt guidance for class actions (→ low), earnings transcripts (→ medium earnings_coverage). JSON parsing with fallback.
+- [x] **39.11–39.14** Classification pipeline job (`classify_news.py`): batches of 10, ticker validation against securities table, `LLMTransientError` handling preserves NULL for retry, admin trigger `POST /api/admin/news/classify`.
+- [x] **39.15–39.18** API enhancements: `GET /api/news?impact=high,medium&market_moving=true`, `GET /api/news/market-moving`, impact fields in `NewsItemResponse`.
+- [x] **39.19–39.24** News page frontend: Market-Moving toggle, color-coded impact badges (red=high, amber=medium), "Why Flagged?" popover (reason, expected move, affected tickers), Market-Moving section card.
+
+### Phase 7–9: Security Detail, Chart Markers, Homepage (Steps 39.25–39.34) ✅
+- [x] **39.25–39.26** Security detail page: Market-Moving News subsection, fallback to general news if no flagged events.
+- [x] **39.27–39.32** Price chart event markers (`PriceChart.tsx`): `GET /api/news/chart-markers` endpoint, `createSeriesMarkers()` v5 API, category→shape/color/label mapping, click-to-reveal `MarkerPopover`, weekend/holiday date snapping, multi-event same-date handling.
+- [x] **39.33–39.34** Homepage: Market-Moving Alerts widget (top 5 high-impact, fallback to medium), impact badges on Latest News.
+
+### Phase 10: SEC Filing Classification (Steps 39.35–39.39) ✅
+- [x] **39.35** `sec_filing_classifier.py`: 3-layer pipeline — big-bank MTN blocklist (zero cost), SEC content fetch + keyword rules (~85% of cases), LLM fallback (~15%). 8-K item-number rule map, 424B* content rules, 6-K event rules, 10-K/10-Q (always `medium/earnings_coverage`), 28 noise form types skipped.
+- [x] **39.36** `sec_filing_classifications` table and Alembic migration.
+- [x] **39.37** `classify_sec_filings.py` job + scheduler (daily 8:00 AM ET). Admin trigger `POST /api/admin/sec-filings/classify`.
+- [x] **39.38** `GET /api/edgar/filings` returns 7 new classification fields joined from `sec_filing_classifications`.
+- [x] **39.39** SEC Filings page and Security Detail page: impact badges, click-to-expand tooltip, affected ticker chips, admin per-category breakdown table.
+
+### Phase 10b: Classification Quality Fixes ✅
+- [x] **39.54** Noise blocklist (15 patterns) in `keyword_prefilter.py`: class action notices, law firm ads (Faruqi, Rosen Law, Pomerantz, etc.) → `low/noise_blocked` before scoring.
+- [x] **39.55** `earnings_transcript` keyword category (3 pts): `earnings call transcript`, `q[1-4] 20XX earnings call`, etc. — ensures earnings transcripts always reach the LLM.
+- [x] **39.56** `LLMTransientError`: API/network failures re-raise instead of returning fallback; `classify_news.py` leaves `impact_level=NULL` for automatic retry.
+- [x] **39.57** Admin `POST /api/admin/news/reset-noise`: retroactive cleanup of noise-misclassified and error articles; "Reset Noise Articles" button in Admin panel.
+
+### Phase 11: SEC Filing Chart Markers (Steps 39.40–39.43) ✅
+- [x] **39.40** `GET /api/news/chart-markers` extended: queries both `news_articles` (high + earnings medium) and `sec_filing_classifications` (high + earnings medium), merges and sorts by date. `source_type: "news"|"sec_filing"`, `form_type` field, negative `article_id` for SEC filings (avoids collision).
+- [x] **39.41** `ChartNewsMarker` type extended with `source_type` and `form_type`. SEC filing category-to-style mappings: squares distinguish SEC from news circles (material_agreement_termination=8K, delisting=DEL↓, rights_modification=MOD, financial_restatement=RST, preferred_issuance=NEW, preferred_conversion=CVT, earnings_coverage=ERN, all-other-SEC=gray SEC).
+- [x] **39.42** `MarkerPopover` distinguishes news vs SEC entries: SEC entries show form_type badge, "View on SEC ↗" + "View all filings →" links; when both types on same date, grouped under "NEWS EVENTS" / "SEC FILINGS" section dividers.
+- [x] **39.43** Chart bug fix: `symbol.strip().upper()` was converting `CHMIpA` → `CHMIPA`, breaking FMP's `_primary_fmp_symbol()` preferred-ticker regex. Now passes original casing to FMP while using uppercased symbol only for the DB fallback.
+
+### Phase 12: Common Stock Chart Markers (Steps 39.44–39.47) ✅
+- [x] **39.44** `GET /api/news/chart-markers` already works for common stock symbols (FMP news tagged to common symbol, SEC filings stored by common symbol). Verified working.
+- [x] **39.45** `MarkerPopover` `isCommonStock` prop: when symbol has no lowercase `p`, affected tickers label reads "Preferred Issues Affected:" instead of "Affected:".
+- [x] **39.46** Market Events hero badge on `/stock/{symbol}` page: fetches last 30 days of markers on mount, shows pulsing red badge ("N market-moving events") inline with price if count > 0. Clicking scrolls to `#price-chart`.
+- [x] **39.47** Earnings coverage fix: 10-K/10-Q filings now always `medium/earnings_coverage` (was `low/routine_report`). Chart markers include medium `earnings_coverage`/`earnings_transcript` events. 60 existing DB rows migrated.
+
+### Phase 13: Admin Tools and Monitoring (Steps 39.48–39.50) ✅
+- [x] **39.48** `GET /api/admin/news/classification-stats`: total/today/this-week classified, breakdown by impact_level and classified_by, awaiting-LLM count, last classified_at. Admin UI: "News Classification Stats" card with Load Stats button, color-coded bars.
+- [x] **39.49** `POST /api/admin/news/override`: manually set impact_level/category/reason, sets `classified_by='manual'`. `POST /api/admin/news/reclassify/{id}`: resets to NULL for LLM re-queue. Admin UI: two-panel "Manual Classification Override" section.
+- [x] **39.50** `GET /api/admin/news/classification-audit?limit&impact&classified_by`: recent classified articles for LLM accuracy review. Admin UI: filterable table with Re-queue buttons that auto-fill the reclassify ID field.
+
+---
+
+## Milestone Summary Update
+
+The summary table at the bottom of this file should show M39 as Complete.
+
+---
+
 
 | Milestone | Steps | Status |
 |-----------|-------|--------|
 | M0: Reference Docs | 7/7 | Complete |
 | M1: Dev Environment | 5/5 | Complete |
-| M2: Hello Frontend | 0/4 | Not Started |
-| M3: App Shell | 0/7 | Not Started |
-| M4: Hello Backend | 0/4 | Not Started |
-| M5: Connect | 0/5 | Not Started |
-| M6: Database | 0/8 | Not Started |
-| M7: Display Data | 0/5 | Not Started |
+| M2: Hello Frontend | 4/4 | Complete |
+| M3: App Shell | 7/7 | Complete |
+| M4: Hello Backend | 4/4 | Complete |
+| M5: Connect | 5/5 | Complete |
+| M6: Database | 8/8 | Complete |
+| M7: Display Data | 5/5 | Complete |
 | M8: Full Schema | 11/11 | Complete |
 | M9: CSV Import | 9/9 | Complete |
 | M10: AG Grid + Screener | 10/10 | Complete |
-| M11: CY Calc | 0/9 | Not Started |
-| M12: Accum/Stripped | 0/8 | Not Started |
+| M11: CY Calc | 9/9 | Complete |
+| M12: Accum/Stripped | 8/8 | Complete |
 | M13: YTC/YTM | 12/12 | Complete |
 | M14: Float Logic | 7/8 | In Progress |
-| M15: YTW Suite | 0/8 | Not Started |
-| M16: FRED API | 0/6 | Not Started |
+| M15: YTW Suite | 8/8 | Complete |
+| M16: FRED API | 6/6 | Complete |
 | M17: FMP API | 8/8 | Complete |
 | M19: Dividends | 6/6 | Complete |
-| M20: All Columns | 0/11 | Not Started |
+| M20: All Columns | 10/11 | In Progress |
 | M21A: PFF Scraper (iShares) | 11/11 | Complete |
 | M21B: Invesco Scrapers (PGX/PGF/VRP) | 6/6 | Complete |
 | M21C: First Trust Scraper (FPE) | 4/4 | Complete |
 | M21D: SSGA Scraper (PSK) | 0/4 | Not Started |
-| M22: ETF Page | 4/6 | In Progress |
+| M22: ETF Page | 6/6 | Complete |
 | M23: Homepage | 11/11 | Complete |
-| M24: News | 0/9 | Not Started |
+| M24: News | 9/9 | Complete |
 | M25: Calendar | 7/7 | Complete |
 | M26: Maps | 9/9 | Complete |
 | M27: Groups | 8/8 | Complete |
@@ -713,9 +767,10 @@ Go live on the internet.
 | M31: Auth | 8/8 | Complete |
 | M32: Portfolio | 10/10 | Complete |
 | M33: SEC Filings | 5/5 | Complete |
-| M34: Admin | 14/17 | In Progress |
+| M34: Admin | 17/17 | Complete |
 | M35: Redis | 6/6 | Complete |
 | M36: Stripe | 0/8 | Not Started |
 | M37: Polish | 0/9 | Not Started |
 | M38: Deploy | 0/10 | Not Started |
-| **TOTAL** | **147/~312** | **~47% complete** |
+| M39: Market-Moving News Filter | 50/50 | **Complete** |
+| **TOTAL** | **~280/~330** | **~85% complete** |

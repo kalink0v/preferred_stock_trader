@@ -706,6 +706,93 @@ Paginated list of financial news articles served from the `news_articles` DB tab
 | `youtube` | `youtube.com` |
 | `other` | Everything else (shown in All News only) |
 
+**Impact classification fields** (added in Milestone 39):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `impact_level` | string\|null | `"high"`, `"medium"`, `"low"`, or `null` (unclassified) |
+| `impact_category` | string\|null | e.g. `dividend_suspension`, `redemption_notice`, `credit_downgrade`, `earnings_coverage` |
+| `impact_reason` | string\|null | One-sentence LLM explanation |
+| `affected_preferred_tickers` | string[] | Validated preferred/ETD tickers mentioned |
+| `expected_price_move` | string\|null | e.g. `"-3-5%"`, `"neutral"`, `"unknown"` |
+
+Additional query parameters for impact filtering:
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `impact` | string | Filter by level(s): `"high"`, `"medium"`, `"low"`, `"high,medium"` |
+| `market_moving` | boolean | Shortcut for `impact=high,medium` |
+
+---
+
+### `GET /api/news/market-moving`
+
+Returns only high and medium impact articles, most recent first. Used by homepage and Security Detail page Market-Moving widgets. (Milestone 39.16)
+
+- **Auth**: Public
+- **Cache**: 60s
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `page` | integer | Default `1` |
+| `limit` | integer | Default `20`, max `100` |
+| `symbol` | string | Filter by preferred or common-stock ticker |
+
+---
+
+### `GET /api/news/chart-markers`
+
+Returns high-impact + earnings-coverage event markers for a symbol, formatted for overlaying on Lightweight Charts price charts. Combines news articles and SEC filing classifications into a single sorted list. (Milestone 39.27, extended 39.40)
+
+- **Auth**: Public
+- **Cache**: `Cache-Control: max-age=120`
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `symbol` | string | **Required.** Preferred or common-stock ticker |
+| `from_date` | string | ISO date lower bound (YYYY-MM-DD), inclusive |
+| `to_date` | string | ISO date upper bound (YYYY-MM-DD), inclusive |
+
+**Response** `200 OK`:
+```json
+{
+  "markers": [
+    {
+      "date": "2026-02-19",
+      "impact_level": "medium",
+      "impact_category": "earnings_coverage",
+      "headline": "10-K: Earnings Coverage",
+      "reason": "Annual report — review for dividend coverage and payout ratios.",
+      "expected_price_move": "unknown",
+      "source_url": "https://www.sec.gov/...",
+      "source_name": "SEC EDGAR",
+      "article_id": -1444,
+      "affected_tickers": [],
+      "source_type": "sec_filing",
+      "form_type": "10-K"
+    },
+    {
+      "date": "2026-02-20",
+      "impact_level": "medium",
+      "impact_category": "earnings_coverage",
+      "headline": "AGM Q4 2025 Earnings Call Transcript",
+      "reason": "Earnings call transcript covering Q4 2025 results.",
+      "expected_price_move": "unknown",
+      "source_url": "https://seekingalpha.com/...",
+      "source_name": "seekingalpha.com",
+      "article_id": 12345,
+      "affected_tickers": [],
+      "source_type": "news",
+      "form_type": null
+    }
+  ]
+}
+```
+
+- `source_type`: `"news"` or `"sec_filing"`
+- `article_id`: positive for news articles, negative (= `-id`) for SEC filing classification rows to avoid collision
+- Includes: `impact_level = "high"` events of any category, plus `impact_level = "medium"` events where category is `earnings_coverage` or `earnings_transcript`
+
 ---
 
 ## 8. Calendar
@@ -1911,6 +1998,8 @@ Documented here for completeness so agents know which code file handles each dat
 | `/api/dividends/{symbol}` | GET | Public | 19 |
 | `/api/dividends/upcoming` | GET | Public | 19 |
 | `/api/news` | GET | Public | 24 |
+| `/api/news/market-moving` | GET | Public | 39 |
+| `/api/news/chart-markers` | GET | Public | 39 |
 | `/api/calendar/dividends` | GET | Public | 25 |
 | `/api/calendar/earnings` | GET | Public | 25 |
 | `/api/groups` | GET | Public | 27 |
@@ -1940,6 +2029,13 @@ Documented here for completeness so agents know which code file handles each dat
 | `/api/admin/news-publisher-audit` | GET | Admin | 34 |
 | `/api/admin/news/fetch` | POST | Admin | 34 |
 | `/api/admin/news/scout` | POST | Admin | 34 |
+| `/api/admin/news/classify` | POST | Admin | 39 |
+| `/api/admin/news/reset-noise` | POST | Admin | 39 |
+| `/api/admin/news/classification-stats` | GET | Admin | 39 |
+| `/api/admin/news/override` | POST | Admin | 39 |
+| `/api/admin/news/reclassify/{id}` | POST | Admin | 39 |
+| `/api/admin/news/classification-audit` | GET | Admin | 39 |
+| `/api/admin/sec-filings/classify` | POST | Admin | 39 |
 | `/api/admin/prices/fetch` | POST | Admin | 34 |
 | `/api/admin/dividends/fetch` | POST | Admin | 34 |
 | `/api/admin/dividends/backfill` | POST | Admin | 34 |
