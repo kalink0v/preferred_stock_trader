@@ -87,6 +87,12 @@ TEST_CASES = [
      "KEY", "8-K", "91576",
      "https://www.sec.gov/Archives/edgar/data/91576/000119312524198310/d876079d8k.htm",
      "low", "regulation_fd"),
+
+    # Regression: 424B7 common stock resale supplement with preferred ToC boilerplate
+    ("BANC 424B7 voting common stock resale — NOT preferred_issuance",
+     "BANC", "424B7", "1169770",
+     "https://www.sec.gov/Archives/edgar/data/1169770/000114036126008253/ny20066096x2_424b7.htm",
+     "medium", "common_equity_offering"),
 ]
 
 async def run():

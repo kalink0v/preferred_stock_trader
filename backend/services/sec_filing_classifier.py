@@ -307,10 +307,19 @@ def _classify_event_from_content(text: str) -> tuple[str, str, str] | None:
 
 def _classify_424b_from_content(text: str) -> tuple[str, str, str] | None:
     """
-    Apply deterministic keyword rules to the first ~800 chars of filing text.
+    Apply deterministic keyword rules to fetched 424B filing text.
 
     Returns (impact_level, impact_category, reason) or None if ambiguous.
-    Rules are ordered from most to least specific.
+
+    Rule ordering is intentional and critical:
+    1. Merger/proxy — always low, exit early
+    2. Common equity — checked BEFORE preferred to handle shelf supplements
+       that list all security types (common stock, preferred stock, warrants)
+       in their table of contents.  If the opening section says "Voting Common
+       Stock", that wins even if "Depositary Shares" appears 3000 chars later
+       in a boilerplate ToC inherited from the base shelf prospectus.
+    3. Preferred — restricted to first 1500 chars to avoid ToC false positives
+    4. Listed / unlisted notes, shelf programs
     """
     # Merger/proxy supplement — always low regardless of other content
     if _MERGER_PROXY_RE.search(text):
@@ -320,8 +329,22 @@ def _classify_424b_from_content(text: str) -> tuple[str, str, str] | None:
             "Prospectus supplement to a merger proxy statement — not a new security issuance.",
         )
 
-    # Preferred stock / depositary shares — high
-    if _PREFERRED_RE.search(text):
+    # Common stock offering — check BEFORE preferred.
+    # 424B7 resale supplements and ATM supplements for common stock will have
+    # "common stock" in the title (first ~500 chars), while shelf ToC sections
+    # may mention "preferred stock" and "depositary shares" much later.
+    title_section = text[:1500]
+    if _COMMON_EQUITY_RE.search(title_section):
+        return (
+            "medium",
+            "common_equity_offering",
+            "New common stock offering — dilution may affect book value and preferred dividend coverage.",
+        )
+
+    # Preferred stock / depositary shares — high.
+    # Only scan the title section (first 1500 chars) to avoid matching "Preferred Stock"
+    # mentioned in the Table of Contents or exhibit list of a base shelf prospectus.
+    if _PREFERRED_RE.search(title_section):
         return (
             "high",
             "preferred_issuance",
@@ -353,14 +376,6 @@ def _classify_424b_from_content(text: str) -> tuple[str, str, str] | None:
             "low",
             "debt_program",
             "Global notes or MTN program filing — institutional debt, not preferred/ETD relevant.",
-        )
-
-    # Common stock offering — medium (dilution affects preferred holders)
-    if _COMMON_EQUITY_RE.search(text):
-        return (
-            "medium",
-            "common_equity_offering",
-            "New common stock offering — dilution may affect book value and preferred dividend coverage.",
         )
 
     # Notes due with no exchange info — ambiguous, send to LLM
