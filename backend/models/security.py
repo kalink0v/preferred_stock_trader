@@ -48,6 +48,13 @@ class Security(Base):
         default=False,
         server_default=text("false"),
     )
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     is_cumulative: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     distribution_dates: Mapped[str | None] = mapped_column(String(200), nullable=True)
     frequency: Mapped[int | None] = mapped_column(Integer, nullable=True)

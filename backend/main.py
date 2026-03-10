@@ -1,4 +1,3 @@
-import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import logging
@@ -9,7 +8,7 @@ load_dotenv()  # Load .env before any os.getenv() calls
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
@@ -71,74 +70,10 @@ configure_app_logging()
 logger = logging.getLogger(__name__)
 
 
-async def _startup_etf_holdings_check() -> None:
-    """
-    Auto-fetch ETF holdings on startup if the most recent weekday's data is missing.
-
-    Fund providers always publish the *previous* weekday's holdings, so we check
-    whether we have data for that date rather than for today.
-
-    Runs a few seconds after startup to let the DB connection pool warm up.
-    Skips weekends (no new data is published on weekends).
-    """
-    from datetime import date, timedelta
-
-    await asyncio.sleep(5)
-
-    today = date.today()
-    if today.weekday() >= 5:  # Saturday=5, Sunday=6
-        logger.info("Startup ETF check: today is a weekend — skipping auto-fetch.")
-        return
-
-    # Expected data date: most recent weekday before today
-    expected = today - timedelta(days=1)
-    while expected.weekday() >= 5:
-        expected -= timedelta(days=1)
-
-    try:
-        from database import async_session_maker
-        from jobs.fetch_etf_holdings import ISHARES_ETF_SYMBOLS, INVESCO_ETF_SYMBOLS, FIRST_TRUST_ETF_SYMBOLS
-        from models.etf_holding import EtfHolding
-
-        scraper_etfs = sorted(ISHARES_ETF_SYMBOLS | INVESCO_ETF_SYMBOLS | FIRST_TRUST_ETF_SYMBOLS)
-
-        async with async_session_maker() as db:
-            result = await db.execute(
-                select(EtfHolding.etf_symbol)
-                .where(
-                    EtfHolding.etf_symbol.in_(scraper_etfs),
-                    EtfHolding.snapshot_date == expected,
-                )
-                .distinct()
-            )
-            etfs_with_data = {row[0] for row in result.all()}
-
-        missing = [s for s in scraper_etfs if s not in etfs_with_data]
-
-        if not missing:
-            logger.info(
-                "Startup ETF check: all scraper ETFs have data for %s — no auto-fetch needed.",
-                expected,
-            )
-            return
-
-        logger.info(
-            "Startup ETF check: missing holdings for %s (expected date %s) — triggering auto-fetch.",
-            missing,
-            expected,
-        )
-        from jobs.scheduler import run_scheduled_etf_holdings_fetch
-        await run_scheduled_etf_holdings_fetch()
-
-    except Exception:
-        logger.exception("Startup ETF holdings check failed — continuing normally.")
-
-
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     start_scheduler()
     logger.info("Application startup: scheduler initialization requested.")
-    asyncio.create_task(_startup_etf_holdings_check())
     try:
         yield
     finally:

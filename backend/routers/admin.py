@@ -10,6 +10,7 @@ import csv
 import io
 import logging
 import os
+import time as _time
 from datetime import date, timedelta
 from typing import Any
 
@@ -26,6 +27,7 @@ from jobs.classify_news import classify_unprocessed_news
 from jobs.classify_sec_filings import classify_recent_sec_filings
 from jobs.fetch_benchmarks import fetch_and_store_benchmark_rates
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
+from jobs.fetch_earnings import fetch_and_store_earnings
 from jobs.fetch_etf_holdings import (
     ISHARES_ETF_SYMBOLS,
     INVESCO_ETF_SYMBOLS,
@@ -46,6 +48,7 @@ from models.price import Price
 from models.security import Security
 from models.user import User
 from services.api_cache import invalidate_securities_cache
+from services.job_log import job_log
 from services.keyword_prefilter import is_noise
 
 logger = logging.getLogger(__name__)
@@ -65,6 +68,7 @@ _dividends_backfill_running: bool = False
 _price_history_backfill_running: bool = False
 _benchmarks_fetch_running: bool = False
 _calculations_running: bool = False
+_earnings_fetch_running: bool = False
 
 
 def _expected_data_date(today: date) -> date:
@@ -811,6 +815,7 @@ async def trigger_news_fetch(
             detail="News fetch is already running. Wait for it to finish.",
         )
     _news_fetch_running = True
+    t0 = _time.monotonic()
     try:
         result = await fetch_and_store_news()
         message_parts = [
@@ -820,6 +825,20 @@ async def trigger_news_fetch(
         ]
         if result.errors:
             message_parts.append(f"{len(result.errors)} errors")
+        job_log.record(
+            "news_fetch", "manual",
+            "error" if result.errors else "ok",
+            {
+                "symbols": result.symbols_queried,
+                "fetched": result.articles_fetched,
+                "inserted": result.articles_inserted,
+                "updated": result.articles_updated,
+                "skipped": result.articles_skipped,
+                "errors": len(result.errors),
+            },
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            error_message=result.errors[0] if result.errors else None,
+        )
         return NewsFetchResponse(
             symbols_queried=result.symbols_queried,
             articles_fetched=result.articles_fetched,
@@ -871,6 +890,7 @@ async def trigger_news_classify(
             detail="LLM_API_KEY is not configured. Add it to .env to enable classification.",
         )
     _news_classify_running = True
+    t0 = _time.monotonic()
     try:
         result = await classify_unprocessed_news()
         message_parts = [
@@ -881,6 +901,21 @@ async def trigger_news_classify(
         ]
         if result.errors:
             message_parts.append(f"{result.errors} errors")
+        job_log.record(
+            "news_classify", "manual",
+            "error" if result.errors else "ok",
+            {
+                "processed": result.articles_processed,
+                "high": result.high,
+                "medium": result.medium,
+                "low": result.low,
+                "tokens": result.total_tokens_used,
+                "avg_latency_ms": round(result.avg_latency_ms),
+                "errors": result.errors,
+            },
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            error_message=result.error_messages[0] if result.error_messages else None,
+        )
         return NewsClassifyResponse(
             articles_processed=result.articles_processed,
             high=result.high,
@@ -1031,6 +1066,7 @@ async def trigger_sec_filing_classify(
             detail="FMP_API_KEY is not configured.",
         )
     _sec_filing_classify_running = True
+    t0 = _time.monotonic()
     try:
         result = await classify_recent_sec_filings(lookback_days=lookback_days)
         message_parts = [
@@ -1052,6 +1088,22 @@ async def trigger_sec_filing_classify(
             )
             for cat, cnt in sorted(result.category_counts.items(), key=lambda x: -x[1])
         ]
+        job_log.record(
+            "sec_filings_classify", "manual",
+            "error" if result.errors else "ok",
+            {
+                "symbols": result.symbols_processed,
+                "fetched": result.filings_fetched,
+                "classified": result.filings_classified,
+                "skipped_existing": result.filings_skipped_existing,
+                "high": result.high,
+                "medium": result.medium,
+                "low": result.low,
+                "errors": result.errors,
+            },
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            error_message=result.error_messages[0] if result.error_messages else None,
+        )
         return SecFilingClassifyResponse(
             symbols_processed=result.symbols_processed,
             filings_fetched=result.filings_fetched,
@@ -1179,8 +1231,25 @@ async def trigger_prices_fetch(
             detail="Prices fetch is already running.",
         )
     _prices_fetch_running = True
+    t0 = _time.monotonic()
     try:
         result = await fetch_and_store_prices_for_universe()
+        job_log.record(
+            "price_fetch", "manual",
+            "error" if result.errors else "ok",
+            {
+                "requested": result.requested_symbols,
+                "fetched": result.fetched_quotes,
+                "stored": result.stored_quotes,
+                "inserted": result.inserted_prices,
+                "updated": result.updated_prices,
+                "missing": len(result.missing_symbols),
+                "recalculated": result.recalculation_symbols,
+                "errors": len(result.errors),
+            },
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            error_message=result.errors[0] if result.errors else None,
+        )
         return PricesFetchResponse(
             requested_symbols=result.requested_symbols,
             fetched_quotes=result.fetched_quotes,
@@ -1233,8 +1302,25 @@ async def trigger_dividends_fetch(
             detail="Dividends fetch is already running.",
         )
     _dividends_fetch_running = True
+    t0 = _time.monotonic()
     try:
         result = await fetch_and_store_dividends_daily()
+        job_log.record(
+            "dividend_fetch", "manual",
+            "error" if result.errors else "ok",
+            {
+                "requested": result.requested_symbols,
+                "processed": result.processed_symbols,
+                "inserted": result.inserted_rows,
+                "updated": result.updated_rows,
+                "failed": result.failed_symbols,
+                "empty": result.empty_symbols,
+                "recalculated": result.recalculation_symbols,
+                "errors": len(result.errors) if result.errors else 0,
+            },
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            error_message=result.errors[0] if result.errors else None,
+        )
         return DividendsFetchResponse(
             requested_symbols=result.requested_symbols,
             processed_symbols=result.processed_symbols,
@@ -1285,8 +1371,24 @@ async def trigger_dividends_backfill(
             detail="Dividends backfill is already running.",
         )
     _dividends_backfill_running = True
+    t0 = _time.monotonic()
     try:
         result = await backfill_dividend_history()
+        job_log.record(
+            "dividend_backfill", "manual",
+            "error" if result.errors else "ok",
+            {
+                "requested": result.requested_symbols,
+                "processed": result.processed_symbols,
+                "inserted": result.inserted_rows,
+                "updated": result.updated_rows,
+                "failed": len(result.failed_symbols),
+                "empty": len(result.empty_symbols),
+                "errors": len(result.errors),
+            },
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            error_message=result.errors[0] if result.errors else None,
+        )
         return DividendsBackfillResponse(
             requested_symbols=result.requested_symbols,
             processed_symbols=result.processed_symbols,
@@ -1343,10 +1445,27 @@ async def trigger_price_history_backfill(
             detail="Price history backfill is already running.",
         )
     _price_history_backfill_running = True
+    t0 = _time.monotonic()
     try:
         result = await backfill_price_history_52w(
             from_date=body.from_date,
             to_date=body.to_date,
+        )
+        job_log.record(
+            "price_history_backfill", "manual",
+            "error" if result.errors else "ok",
+            {
+                "requested": result.requested_symbols,
+                "processed": result.processed_symbols,
+                "inserted": result.inserted_rows,
+                "updated": result.updated_rows,
+                "failed": len(result.failed_symbols),
+                "from_date": result.from_date,
+                "to_date": result.to_date,
+                "errors": len(result.errors),
+            },
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            error_message=result.errors[0] if result.errors else None,
         )
         return PriceHistoryBackfillResponse(
             requested_symbols=result.requested_symbols,
@@ -1399,12 +1518,27 @@ async def trigger_benchmarks_fetch(
             detail="Benchmark rates fetch is already running.",
         )
     _benchmarks_fetch_running = True
+    t0 = _time.monotonic()
     try:
         result = await fetch_and_store_benchmark_rates()
         rate_summaries = [
             f"{obs.benchmark_type}={obs.rate_value} ({obs.rate_date})"
             for obs in result.fetched
         ]
+        job_log.record(
+            "benchmarks_fetch", "manual",
+            "error" if result.errors else "ok",
+            {
+                "rates_fetched": len(result.fetched),
+                "inserted": result.inserted,
+                "updated": result.updated,
+                "failed": result.failed,
+                "recalculated": result.recalculation_symbols,
+                "errors": len(result.errors),
+            },
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            error_message=result.errors[0] if result.errors else None,
+        )
         return BenchmarksFetchResponse(
             inserted=result.inserted,
             updated=result.updated,
@@ -1453,8 +1587,23 @@ async def trigger_news_scout(
             detail="News scout is already running.",
         )
     _news_scout_running = True
+    t0 = _time.monotonic()
     try:
         result = await scout_news_publishers()
+        job_log.record(
+            "news_scout", "manual",
+            "error" if result.errors else "ok",
+            {
+                "fetched": result.articles_fetched,
+                "sites_seen": result.sites_seen,
+                "classified": result.sites_classified,
+                "unclassified": result.sites_unclassified,
+                "upserted": result.upserted,
+                "errors": len(result.errors),
+            },
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            error_message=result.errors[0] if result.errors else None,
+        )
         return NewsScoutResponse(
             symbols_queried=result.symbols_queried,
             articles_fetched=result.articles_fetched,
@@ -1508,11 +1657,24 @@ async def trigger_calculations_run(
             detail="Calculations run is already in progress.",
         )
     _calculations_running = True
+    t0 = _time.monotonic()
     try:
         result = await run_cy_batch(db, symbols=body.symbols)
         await db.commit()
         invalidate_securities_cache(body.symbols)
         scope = f"{len(body.symbols)} symbol(s)" if body.symbols else "all securities"
+        job_log.record(
+            "cy_calculations", "manual",
+            "ok",
+            {
+                "scope": scope,
+                "processed": result.get("processed", 0),
+                "updated": result.get("updated", 0),
+                "created": result.get("created", 0),
+                "skipped": result.get("skipped", 0),
+            },
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+        )
         return CalculationsRunResponse(
             **result,
             message=(
@@ -1523,3 +1685,90 @@ async def trigger_calculations_run(
         )
     finally:
         _calculations_running = False
+
+
+# ---------------------------------------------------------------------------
+# Earnings Fetch — manual trigger for the daily earnings calendar job
+# ---------------------------------------------------------------------------
+
+class EarningsFetchResponse(BaseModel):
+    calendar_rows_fetched: int
+    symbols_matched: int
+    securities_updated: int
+    eps_backfilled: int
+    error_count: int
+    message: str
+
+
+@router.post("/earnings/fetch", response_model=EarningsFetchResponse)
+async def trigger_earnings_fetch(
+    _: None = Depends(require_admin),
+) -> EarningsFetchResponse:
+    """
+    Run the daily earnings calendar fetch: pull upcoming earnings from FMP and
+    update next_report_date / eps fields on matching securities.
+    Blocks until complete; 409 if already running.
+    """
+    global _earnings_fetch_running
+    if _earnings_fetch_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Earnings fetch is already running.",
+        )
+    _earnings_fetch_running = True
+    t0 = _time.monotonic()
+    try:
+        result = await fetch_and_store_earnings()
+        job_log.record(
+            "earnings_fetch", "manual",
+            "error" if result.errors else "ok",
+            {
+                "calendar_rows": result.calendar_rows_fetched,
+                "matched": result.symbols_matched,
+                "updated": result.securities_updated,
+                "eps_backfilled": result.eps_backfilled,
+                "errors": len(result.errors),
+            },
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            error_message=result.errors[0] if result.errors else None,
+        )
+        return EarningsFetchResponse(
+            calendar_rows_fetched=result.calendar_rows_fetched,
+            symbols_matched=result.symbols_matched,
+            securities_updated=result.securities_updated,
+            eps_backfilled=result.eps_backfilled,
+            error_count=len(result.errors),
+            message=(
+                f"Fetched {result.calendar_rows_fetched} calendar rows, "
+                f"matched={result.symbols_matched}, updated={result.securities_updated}, "
+                f"eps_backfilled={result.eps_backfilled}"
+            ),
+        )
+    finally:
+        _earnings_fetch_running = False
+
+
+# ---------------------------------------------------------------------------
+# Job Activity Log — in-memory log of all scheduled and manual job runs
+# ---------------------------------------------------------------------------
+
+@router.get("/job-log")
+async def get_job_log(
+    limit: int = Query(default=50, ge=1, le=200),
+    _: None = Depends(require_admin),
+) -> list[dict]:
+    """
+    Return the most recent job run entries from the in-memory activity log.
+    Includes both scheduled and manually-triggered runs.
+    Entries are ordered newest-first, capped at `limit` (default 50, max 200).
+    """
+    return job_log.entries(limit=limit)
+
+
+@router.delete("/job-log")
+async def clear_job_log(
+    _: None = Depends(require_admin),
+) -> dict:
+    """Clear all entries from the in-memory job activity log."""
+    job_log.clear()
+    return {"cleared": True}

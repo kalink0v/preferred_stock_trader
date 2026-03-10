@@ -143,6 +143,25 @@ type BulkCreditRatingsUploadResponse = {
   errors: string[];
 };
 
+type EarningsFetchResponse = {
+  calendar_rows_fetched: number;
+  symbols_matched: number;
+  securities_updated: number;
+  eps_backfilled: number;
+  error_count: number;
+  message: string;
+};
+
+type JobLogEntry = {
+  job_name: string;
+  trigger: string;
+  status: string;
+  summary: Record<string, string | number | null>;
+  timestamp: string;
+  duration_ms: number | null;
+  error_message: string | null;
+};
+
 type NewsPublisherAuditEntry = {
   id: number;
   site: string;
@@ -441,6 +460,17 @@ export default function AdminPage() {
   const [calcResult, setCalcResult] = useState<CalculationsRunResponse | null>(null);
   const [calcError, setCalcError] = useState<string | null>(null);
 
+  // Earnings Fetch section
+  const [earningsFetchRunning, setEarningsFetchRunning] = useState(false);
+  const [earningsFetchResult, setEarningsFetchResult] = useState<EarningsFetchResponse | null>(null);
+  const [earningsFetchError, setEarningsFetchError] = useState<string | null>(null);
+
+  // Activity Log section
+  const [jobLog, setJobLog] = useState<JobLogEntry[] | null>(null);
+  const [jobLogLoading, setJobLogLoading] = useState(false);
+  const [jobLogError, setJobLogError] = useState<string | null>(null);
+  const jobLogPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
   useEffect(() => {
     const query = symbolInput.trim();
     if (!canUseAdminApi || query.length < 2) {
@@ -588,8 +618,7 @@ export default function AdminPage() {
         { headers: authHeaders }
       );
       setNewsFetchResult(data);
-    } catch (err) {
-      setNewsFetchError(err instanceof Error ? err.message : "News fetch failed.");
+      loadJobLog();
     } finally {
       setNewsFetchRunning(false);
     }
@@ -648,6 +677,7 @@ export default function AdminPage() {
         "/api/admin/sec-filings/classify", undefined, { headers: authHeaders }
       );
       setSecFilingClassifyResult(data);
+      loadJobLog();
     } catch (err) {
       setSecFilingClassifyError(err instanceof Error ? err.message : "SEC filing classify failed.");
     } finally {
@@ -676,11 +706,16 @@ export default function AdminPage() {
       loadEtfStatus();
       loadAudit();
       loadDataQuality();
+      loadJobLog();
     }
     return () => {
       if (etfPollRef.current) {
         clearInterval(etfPollRef.current);
         etfPollRef.current = null;
+      }
+      if (jobLogPollRef.current) {
+        clearInterval(jobLogPollRef.current);
+        jobLogPollRef.current = null;
       }
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -698,6 +733,7 @@ export default function AdminPage() {
         "/api/admin/prices/fetch", undefined, { headers: authHeaders }
       );
       setPricesFetchResult(data);
+      loadJobLog();
     } catch (err) {
       setPricesFetchError(err instanceof Error ? err.message : "Prices fetch failed.");
     } finally {
@@ -717,6 +753,7 @@ export default function AdminPage() {
         "/api/admin/dividends/fetch", undefined, { headers: authHeaders }
       );
       setDividendsFetchResult(data);
+      loadJobLog();
     } catch (err) {
       setDividendsFetchError(err instanceof Error ? err.message : "Dividends fetch failed.");
     } finally {
@@ -736,6 +773,7 @@ export default function AdminPage() {
         "/api/admin/dividends/backfill", undefined, { headers: authHeaders }
       );
       setDividendsBackfillResult(data);
+      loadJobLog();
     } catch (err) {
       setDividendsBackfillError(err instanceof Error ? err.message : "Dividends backfill failed.");
     } finally {
@@ -760,6 +798,7 @@ export default function AdminPage() {
         { headers: authHeaders }
       );
       setPriceHistoryResult(data);
+      loadJobLog();
     } catch (err) {
       setPriceHistoryError(err instanceof Error ? err.message : "Price history backfill failed.");
     } finally {
@@ -779,8 +818,8 @@ export default function AdminPage() {
         "/api/admin/benchmarks/fetch", undefined, { headers: authHeaders }
       );
       setBenchmarksFetchResult(data);
-    } catch (err) {
-      setBenchmarksFetchError(err instanceof Error ? err.message : "Benchmarks fetch failed.");
+      loadJobLog();
+    } catch (err) {      setBenchmarksFetchError(err instanceof Error ? err.message : "Benchmarks fetch failed.");
     } finally {
       setBenchmarksFetchRunning(false);
     }
@@ -798,6 +837,7 @@ export default function AdminPage() {
         "/api/admin/news/scout", undefined, { headers: authHeaders }
       );
       setNewsScoutResult(data);
+      loadJobLog();
     } catch (err) {
       setNewsScoutError(err instanceof Error ? err.message : "News scout failed.");
     } finally {
@@ -822,10 +862,58 @@ export default function AdminPage() {
         { headers: authHeaders }
       );
       setCalcResult(data);
+      loadJobLog();
     } catch (err) {
       setCalcError(err instanceof Error ? err.message : "Calculations run failed.");
     } finally {
       setCalcRunning(false);
+    }
+  };
+
+  const runEarningsFetch = async () => {
+    if (!authHeaders) { setEarningsFetchError("Your admin session is not ready."); return; }
+    setEarningsFetchError(null);
+    setEarningsFetchResult(null);
+    setEarningsFetchRunning(true);
+    try {
+      const data = await apiPost<EarningsFetchResponse, void>(
+        "/api/admin/earnings/fetch",
+        undefined,
+        { headers: authHeaders }
+      );
+      setEarningsFetchResult(data);
+      loadJobLog();
+    } catch (err) {
+      setEarningsFetchError(err instanceof Error ? err.message : "Earnings fetch failed.");
+    } finally {
+      setEarningsFetchRunning(false);
+    }
+  };
+
+  const loadJobLog = async () => {
+    if (!authHeaders) return;
+    setJobLogLoading(true);
+    setJobLogError(null);
+    try {
+      const data = await apiGet<JobLogEntry[]>(
+        "/api/admin/job-log?limit=100",
+        { headers: authHeaders }
+      );
+      setJobLog(data);
+    } catch (err) {
+      setJobLogError(err instanceof Error ? err.message : "Failed to load job log.");
+    } finally {
+      setJobLogLoading(false);
+    }
+  };
+
+  const clearJobLog = async () => {
+    if (!authHeaders) return;
+    try {
+      await fetch("/api/admin/job-log", { method: "DELETE", headers: authHeaders });
+      setJobLog([]);
+    } catch {
+      // silent — not critical
     }
   };
 
@@ -2094,6 +2182,41 @@ export default function AdminPage() {
         ) : null}
       </section>
 
+      {/* ── Earnings Fetch ───────────────────────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Earnings Fetch</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Run the earnings calendar fetch: pulls upcoming earnings from FMP and updates{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">next_report_date</code> /{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">eps</code> fields. Same as the scheduled job (Mon–Fri 7:00 AM ET).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runEarningsFetch}
+            disabled={!canUseAdminApi || earningsFetchRunning}
+            className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {earningsFetchRunning ? "Running…" : "Run Earnings Fetch"}
+          </button>
+        </div>
+        {earningsFetchError ? <p className="mb-3 text-sm text-red-400">{earningsFetchError}</p> : null}
+        {earningsFetchResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">{earningsFetchResult.message}</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+              <div><dt className="text-slate-500">Calendar rows</dt><dd className="text-slate-200">{earningsFetchResult.calendar_rows_fetched}</dd></div>
+              <div><dt className="text-slate-500">Symbols matched</dt><dd className="text-slate-200">{earningsFetchResult.symbols_matched}</dd></div>
+              <div><dt className="text-slate-500">Securities updated</dt><dd className="text-emerald-400">{earningsFetchResult.securities_updated}</dd></div>
+              <div><dt className="text-slate-500">EPS backfilled</dt><dd className="text-sky-400">{earningsFetchResult.eps_backfilled}</dd></div>
+              <div><dt className="text-slate-500">Errors</dt><dd className={earningsFetchResult.error_count > 0 ? "text-red-400" : "text-slate-400"}>{earningsFetchResult.error_count}</dd></div>
+            </dl>
+          </div>
+        ) : null}
+      </section>
+
       {/* ── CY Calculations ─────────────────────────────────────────────────── */}
       <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -2140,6 +2263,92 @@ export default function AdminPage() {
             </dl>
           </div>
         ) : null}
+      </section>
+
+      {/* ── Activity Log ─────────────────────────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Activity Log</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Real-time log of all scheduled and manually-triggered job runs. Newest first. Resets on server restart.
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={loadJobLog}
+              disabled={!canUseAdminApi || jobLogLoading}
+              className="rounded bg-slate-700 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-600 disabled:opacity-50"
+            >
+              {jobLogLoading ? "Loading…" : "Refresh"}
+            </button>
+            <button
+              type="button"
+              onClick={clearJobLog}
+              disabled={!canUseAdminApi}
+              className="rounded bg-slate-800 border border-slate-600 px-3 py-1.5 text-sm font-medium text-slate-400 hover:text-red-400 hover:border-red-500 disabled:opacity-50"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+        {jobLogError ? <p className="mb-3 text-sm text-red-400">{jobLogError}</p> : null}
+        {jobLog === null ? (
+          <p className="text-sm text-slate-500">Loading log…</p>
+        ) : jobLog.length === 0 ? (
+          <p className="text-sm text-slate-500">No job runs recorded yet.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse font-mono text-xs">
+              <thead>
+                <tr className="border-b border-slate-700 text-left text-slate-400">
+                  <th className="py-1.5 pr-4 font-medium">Time (UTC)</th>
+                  <th className="py-1.5 pr-4 font-medium">Job</th>
+                  <th className="py-1.5 pr-4 font-medium">Trigger</th>
+                  <th className="py-1.5 pr-4 font-medium">Status</th>
+                  <th className="py-1.5 pr-4 font-medium">Duration</th>
+                  <th className="py-1.5 font-medium">Summary / Error</th>
+                </tr>
+              </thead>
+              <tbody>
+                {jobLog.map((entry, i) => {
+                  const ts = new Date(entry.timestamp);
+                  const timeStr = ts.toISOString().replace("T", " ").slice(0, 19);
+                  const statusColor =
+                    entry.status === "ok" ? "text-emerald-400" :
+                    entry.status === "error" ? "text-red-400" :
+                    "text-slate-400";
+                  const triggerColor =
+                    entry.trigger === "manual" ? "text-sky-400" : "text-slate-400";
+                  const summaryStr = entry.error_message
+                    ? entry.error_message
+                    : Object.entries(entry.summary)
+                        .filter(([, v]) => v !== null && v !== undefined)
+                        .map(([k, v]) => `${k}=${v}`)
+                        .join("  ");
+                  const durationStr = entry.duration_ms != null
+                    ? entry.duration_ms >= 1000
+                      ? `${(entry.duration_ms / 1000).toFixed(1)}s`
+                      : `${entry.duration_ms}ms`
+                    : "—";
+                  return (
+                    <tr key={i} className="border-b border-slate-800 hover:bg-slate-800/40">
+                      <td className="py-1.5 pr-4 text-slate-400 whitespace-nowrap">{timeStr}</td>
+                      <td className="py-1.5 pr-4 text-slate-200 whitespace-nowrap">{entry.job_name}</td>
+                      <td className={`py-1.5 pr-4 whitespace-nowrap ${triggerColor}`}>{entry.trigger}</td>
+                      <td className={`py-1.5 pr-4 whitespace-nowrap font-semibold ${statusColor}`}>{entry.status}</td>
+                      <td className="py-1.5 pr-4 text-slate-400 whitespace-nowrap">{durationStr}</td>
+                      <td className={`py-1.5 break-all ${entry.error_message ? "text-red-300" : "text-slate-300"}`}>
+                        {summaryStr}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </section>
       </main>
     </RequireAdmin>

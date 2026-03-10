@@ -588,6 +588,19 @@ Manual data entry for ratings, corrections, new securities, and operational ETF/
 
 **Post-34 admin auth hardening:** Admin access now uses authenticated user roles end-to-end. `/admin` is middleware-protected for admin accounts, the Admin link remains hidden for non-admin users, and backend `/api/admin/*` endpoints now require a valid bearer token with `users.is_admin = true` instead of a browser-entered shared `X-Admin-Key`.
 
+**Scheduler & Admin Panel Cleanup (post-34):**
+
+- Removed `_startup_etf_holdings_check()` from `backend/main.py` — ETF holdings no longer auto-fetch on every backend restart (too aggressive during development; admin panel button is the right trigger).
+- Re-enabled the ETF holdings **daily scheduled job** (`fetch_etf_holdings_daily`, Mon–Fri 6:00 AM ET) in `backend/jobs/scheduler.py`.
+- Reduced news publisher scout from 3× per day to **once daily at 9:00 AM ET** (job ID renamed `scout_news_publishers_daily`).
+- Added `POST /api/admin/earnings/fetch` endpoint and **Earnings Fetch** section in the admin panel UI. Runs `fetch_and_store_earnings()` (same as the 7:00 AM scheduled job). Result panel shows calendar_rows_fetched, symbols_matched, securities_updated, eps_backfilled, errors.
+- Added **in-memory job activity log** (`backend/services/job_log.py`): thread-safe ring buffer (200 entries) storing every scheduled and manual job run with timestamp, trigger type (scheduled/manual), status (ok/error/skipped), key summary stats, duration_ms, and error_message.
+  - All `run_scheduled_*` functions in `backend/jobs/scheduler.py` now record to `job_log` with timing.
+  - All manual job endpoints in `backend/routers/admin.py` now record to `job_log` with timing.
+  - `GET /api/admin/job-log?limit=N` — returns newest-first entries (max 200).
+  - `DELETE /api/admin/job-log` — clears the log.
+- Added **Activity Log** section at the bottom of the admin panel UI (`frontend/src/app/admin/page.tsx`): table showing time, job name, trigger, status, duration, and summary/error for every run. Loads on page open; refreshed automatically after every manual run button click. Refresh + Clear buttons.
+
 ---
 
 ## Milestone 35: Redis Caching Layer (6 steps)

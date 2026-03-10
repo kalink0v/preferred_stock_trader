@@ -1485,6 +1485,66 @@ Omit `symbols` or set to `null` to recalculate all securities.
 
 ---
 
+### `POST /api/admin/earnings/fetch`
+
+Run the earnings calendar fetch job once. Pulls upcoming earnings from FMP and updates `next_report_date` / `eps` fields. Same as the scheduled job (Mon–Fri 7:00 AM ET). Blocks until complete; 409 if already running.
+
+- **Auth**: Admin bearer token
+
+**Response** `200 OK`:
+```json
+{
+  "calendar_rows_fetched": 120,
+  "symbols_matched": 47,
+  "securities_updated": 45,
+  "eps_backfilled": 12,
+  "error_count": 0,
+  "message": "Fetched 120 calendar rows, matched=47, updated=45, eps_backfilled=12"
+}
+```
+
+---
+
+### `GET /api/admin/job-log`
+
+Return the most recent job run entries from the in-memory activity log (newest first). Includes both scheduled and manually-triggered runs. Resets on server restart.
+
+- **Auth**: Admin bearer token
+- **Query params**: `limit` (int, 1–200, default 50)
+
+**Response** `200 OK` — array of entries:
+```json
+[
+  {
+    "job_name": "price_fetch",
+    "trigger": "scheduled",
+    "status": "ok",
+    "summary": { "requested": 693, "fetched": 690, "stored": 690, "missing": 3, "recalculated": 687, "errors": 0 },
+    "timestamp": "2026-03-10T14:35:00.000000+00:00",
+    "duration_ms": 4200,
+    "error_message": null
+  }
+]
+```
+
+Possible `status` values: `ok`, `error`, `skipped`.
+Possible `trigger` values: `scheduled`, `manual`.
+
+---
+
+### `DELETE /api/admin/job-log`
+
+Clear all entries from the in-memory job activity log.
+
+- **Auth**: Admin bearer token
+
+**Response** `200 OK`:
+```json
+{ "cleared": true }
+```
+
+---
+
 ### `PUT /api/admin/securities/{symbol}`
 
 Update any field on a security record (data correction).
@@ -1818,12 +1878,15 @@ Documented here for completeness so agents know which code file handles each dat
 
 | Job | File | Schedule | What it Does |
 |-----|------|----------|--------------|
-| Fetch Prices | `backend/jobs/fetch_prices.py` | Every 1–5 min (market hours) | Calls FMP API, updates `prices` table, triggers yield recalc for changed symbols |
-| Fetch Benchmarks | `backend/jobs/fetch_benchmarks.py` | Daily at 7:00 AM ET | Calls FRED API, updates `benchmark_rates` table, triggers yield recalc for all floaters |
-| Fetch Dividends | `backend/jobs/fetch_dividends.py` | Daily at 7:30 AM ET | Calls FMP API, updates `dividends` table, recalculates accumulated dividends |
-| Fetch ETF Holdings | `backend/jobs/fetch_etf_holdings.py` | Daily at 6:00 AM ET | Calls FMP ETF Holdings API for all 14 ETFs, inserts new snapshot rows into `etf_holdings` |
-| Fetch News | `backend/jobs/fetch_news.py` | Every 5 min, 7 days/week | Fetches FMP stock news for all DB `common_stock_symbol` values, classifies `publisher_section` via `news_classifier.py`, upserts into `news_articles` (dedup by `source_url`) |
-| Scout News Publishers | `backend/jobs/scout_news_publishers.py` | 09:00, 13:00, 17:00 ET weekdays | Audits FMP publisher landscape, upserts frequency data into `news_publisher_discoveries`, logs WARNING for any unclassified `site` values |
+| Fetch Prices | `backend/jobs/fetch_prices.py` | Every 5 min Mon–Fri (market hours guarded) | Calls FMP API, updates `prices` table, triggers yield recalc for changed symbols |
+| Fetch Benchmarks | `backend/jobs/fetch_benchmarks.py` | Manual only (no schedule) | Calls FRED API, updates `benchmark_rates` table, triggers yield recalc for all floaters |
+| Fetch Dividends | `backend/jobs/fetch_dividends.py` | Mon–Fri 7:30 AM ET | Calls FMP API, updates `dividends` table, recalculates accumulated dividends |
+| Fetch Earnings | `backend/jobs/fetch_earnings.py` | Mon–Fri 7:00 AM ET | Calls FMP earnings calendar, updates `next_report_date` / eps fields on securities |
+| Fetch ETF Holdings | `backend/jobs/fetch_etf_holdings.py` | Mon–Fri 6:00 AM ET | Scrapes iShares/Invesco/First Trust ETF pages + FMP, inserts snapshot rows into `etf_holdings` |
+| Fetch News | `backend/jobs/fetch_news.py` | Every 5 min, 7 days/week | Fetches FMP stock news for all DB `common_stock_symbol` values, upserts into `news_articles` |
+| Scout News Publishers | `backend/jobs/scout_news_publishers.py` | Mon–Fri 9:00 AM ET (once daily) | Audits FMP publisher landscape, upserts frequency data into `news_publisher_discoveries` |
+| Classify News | `backend/jobs/classify_news.py` | Every 5 min offset+2, 7 days/week (requires LLM_API_KEY) | LLM-classifies unprocessed articles with keyword_score ≥ 3 |
+| Classify SEC Filings | `backend/jobs/classify_sec_filings.py` | Mon–Fri 8:00 AM ET | Fetches and classifies recent 8-K/424B5/6-K filings for all DB symbols |
 | Recalculate Yields | `backend/jobs/recalculate_yields.py` | Triggered (not scheduled) | Reads updated prices/rates, computes all yield fields, writes to `calculated_metrics` |
 
 ---
@@ -1883,6 +1946,9 @@ Documented here for completeness so agents know which code file handles each dat
 | `/api/admin/price-history/backfill` | POST | Admin | 34 |
 | `/api/admin/benchmarks/fetch` | POST | Admin | 34 |
 | `/api/admin/calculations/run` | POST | Admin | 34 |
+| `/api/admin/earnings/fetch` | POST | Admin | 34 |
+| `/api/admin/job-log` | GET | Admin | 34 |
+| `/api/admin/job-log` | DELETE | Admin | 34 |
 | `/api/securities/breadth` | GET | Public | 23 |
 | `/api/securities/{symbol}/comments` | GET | Public | 30 |
 | `/api/securities/{symbol}/comments` | POST | Auth | 30 |
