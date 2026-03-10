@@ -745,6 +745,8 @@ LLM-powered classification pipeline that tags news articles and SEC filings with
 
 **SEC filings page cache fix** — `Cache-Control` on `GET /api/edgar/filings` reduced from `max-age=300, swr=300` to `max-age=60, swr=30`. Admin overrides visible within 60 seconds.
 
+**SEC classifier performance fix (438s → ~30s)** — Root cause: `classify_recent_sec_filings()` called `fmp.fetch_sec_filings()` sequentially for 293 symbols × 3 form types = 879 blocking `urllib` calls. At ~0.5s/call this caused 438-second run times observed in production, blocking the scheduler and making the webapp lag. Fix: FMP fetch phase now uses `asyncio.gather` + `asyncio.to_thread` with batches of 20 symbols in parallel. Classification phase (SEC HTTP + LLM) stays sequential. Also reduced `_SEC_FETCH_TIMEOUT` from 10s to 4s. Verified: 10 symbols + 66 filings in 2.0s (was ~15s); full 293-symbol run expected ~30s (was 438s).
+
 ### Phase 13c: Scheduler / News Classify Performance (Fix Blocking Webapp)
 
 **Problem**: The scheduled news-classify job (`run_scheduled_news_classify`) ran on the same asyncio event loop and shared the same DB connection pool as the FastAPI web server. When the job ran (~every 5 min), it could block the webapp for minutes (e.g. 240s with 0 articles processed) because of pool starvation and sequential processing.

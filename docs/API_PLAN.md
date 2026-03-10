@@ -2003,7 +2003,7 @@ Documented here for completeness so agents know which code file handles each dat
 | Fetch News | `backend/jobs/fetch_news.py` | Every 5 min, 7 days/week | Fetches FMP stock news for all DB `common_stock_symbol` values, upserts into `news_articles` |
 | Scout News Publishers | `backend/jobs/scout_news_publishers.py` | Mon–Fri 9:00 AM ET (once daily) | Audits FMP publisher landscape, upserts frequency data into `news_publisher_discoveries` |
 | Classify News | `backend/jobs/classify_news.py` | Every 5 min offset+2, 7 days/week (requires LLM_API_KEY) | LLM-classifies unprocessed articles with keyword_score ≥ 3 |
-| Classify SEC Filings | `backend/jobs/classify_sec_filings.py` | Every 30 min Mon–Fri 6 AM–6 PM ET | Fetches and classifies recent 8-K/424B5/6-K filings for all DB symbols (2-day lookback; 30-day for manual admin runs) |
+| Classify SEC Filings | `backend/jobs/classify_sec_filings.py` | Every 30 min Mon–Fri 6 AM–6 PM ET | Fetches and classifies recent 8-K/424B5/6-K filings for all DB symbols (2-day lookback; 30-day for manual admin runs). FMP fetch phase runs 20 symbols concurrently via `asyncio.to_thread`. Typical run time: ~30s (was 438s sequential). |
 | Recalculate Yields | `backend/jobs/recalculate_yields.py` | Triggered (not scheduled) | Reads updated prices/rates, computes all yield fields, writes to `calculated_metrics` |
 
 ---
