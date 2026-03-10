@@ -720,6 +720,25 @@ LLM-powered classification pipeline that tags news articles and SEC filings with
 - [x] **39.49** `POST /api/admin/news/override`: manually set impact_level/category/reason, sets `classified_by='manual'`. `POST /api/admin/news/reclassify/{id}`: resets to NULL for LLM re-queue. Admin UI: two-panel "Manual Classification Override" section.
 - [x] **39.50** `GET /api/admin/news/classification-audit?limit&impact&classified_by`: recent classified articles for LLM accuracy review. Admin UI: filterable table with Re-queue buttons that auto-fill the reclassify ID field.
 
+### Phase 13b: Post-Launch Fixes and Enhancements ✅
+
+**SEC Filing Admin Tools** (mirrors Phase 13 news tools)
+- [x] `GET /api/admin/sec-filings/classification-stats`: total/today/this-week, by impact_level, classified_by, form_type, last classified_at.
+- [x] `POST /api/admin/sec-filings/override`: manually set impact_level/category/reason on a filing row, `classified_by='manual'`.
+- [x] `POST /api/admin/sec-filings/reclassify/{id}`: deletes the row so filing is re-fetched and re-classified on the next 30-min run.
+- [x] `GET /api/admin/sec-filings/classification-audit?limit&impact&classified_by&form_type`: filterable audit log with SEC ↗ links and per-row Re-queue buttons.
+- [x] Admin UI: three new sections between SEC Filing Classification (run button) and News Publisher Audit.
+
+**Scheduler tuning** — SEC filing classification changed from once-daily (8:00 AM ET) to every 30 minutes Mon–Fri 6 AM–6 PM ET (`classify_sec_filings_30min`). Max detection lag for new 8-K/424B filings: 30 minutes. Default lookback reduced from 7 days to 2 days.
+
+**Big-bank MTN blocklist fix** — `_is_big_bank_mtn()` guard was `form == "424B2"` only; JPM/BAC/WFC/GS/MS/C also file 424B3/B5/B7 for structured notes. Removed the form-type restriction — CIK check now blocks all 424B\* variants. 7 existing misclassified rows corrected.
+
+**Earnings coverage on charts** — `GET /api/news/chart-markers` now includes `medium` events where `impact_category` is `earnings_coverage` or `earnings_transcript`. 10-K/10-Q filings always classify as `medium/earnings_coverage` (never `low/routine_report`). 60 existing rows migrated.
+
+**Chart bug fix** — Preferred ticker `CHMIpA` was uppercased to `CHMIPA` before FMP call, breaking `_primary_fmp_symbol()` regex. Now passes original casing to FMP, uppercase only for DB fallback.
+
+**SEC filings page cache fix** — `Cache-Control` on `GET /api/edgar/filings` reduced from `max-age=300, swr=300` to `max-age=60, swr=30`. Admin overrides visible within 60 seconds.
+
 ---
 
 ## Global Header Search Bar ✅
