@@ -1226,12 +1226,15 @@ class NewsAuditResponse(BaseModel):
 async def get_news_classification_audit(
     _: None = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
-    limit: int = Query(50, ge=1, le=200, description="Number of recent articles to return."),
+    limit: int = Query(50, ge=1, le=200, description="Number of articles per page."),
+    offset: int = Query(0, ge=0, description="Number of articles to skip (for pagination)."),
     impact: str | None = Query(None, description="Filter by impact level: high, medium, low."),
     classified_by: str | None = Query(None, description="Filter by classified_by value."),
+    search: str | None = Query(None, description="Search headline text (case-insensitive substring)."),
 ) -> NewsAuditResponse:
     """
-    Returns recent classified news articles for audit and LLM accuracy review.
+    Returns classified news articles for audit and LLM accuracy review.
+    Supports pagination (limit/offset) and headline text search.
     Filterable by impact_level and classified_by. (Milestone 39.50)
     """
     conditions = [NewsArticle.classified_at.isnot(None)]
@@ -1239,6 +1242,8 @@ async def get_news_classification_audit(
         conditions.append(NewsArticle.impact_level == impact.lower().strip())
     if classified_by:
         conditions.append(NewsArticle.classified_by == classified_by.strip())
+    if search:
+        conditions.append(NewsArticle.headline.ilike(f"%{search.strip()}%"))
 
     total: int = (await db.execute(
         select(func.count()).select_from(NewsArticle).where(*conditions)
@@ -1248,6 +1253,7 @@ async def get_news_classification_audit(
         select(NewsArticle)
         .where(*conditions)
         .order_by(NewsArticle.classified_at.desc())
+        .offset(offset)
         .limit(limit)
     )).scalars().all()
 
@@ -1574,12 +1580,15 @@ async def get_sec_filing_classification_audit(
     _: None = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
     limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0, description="Number of rows to skip (for pagination)."),
     impact: str | None = Query(None, description="Filter by impact level."),
     classified_by: str | None = Query(None, description="Filter by classified_by value."),
     form_type: str | None = Query(None, description="Filter by form type (e.g. 8-K, 424B5)."),
+    search: str | None = Query(None, description="Filter by symbol (case-insensitive substring)."),
 ) -> SecFilingAuditResponse:
     """
-    Recent classified SEC filings for audit and accuracy review.
+    Classified SEC filings for audit and accuracy review.
+    Supports pagination (limit/offset) and symbol search.
     Filterable by impact_level, classified_by, and form_type.
     """
     from models.sec_filing_classification import SecFilingClassification
@@ -1591,6 +1600,8 @@ async def get_sec_filing_classification_audit(
         conditions.append(SecFilingClassification.classified_by == classified_by.strip())
     if form_type:
         conditions.append(SecFilingClassification.form_type == form_type.strip().upper())
+    if search:
+        conditions.append(SecFilingClassification.symbol.ilike(f"%{search.strip().upper()}%"))
 
     total: int = (await db.execute(
         select(func.count()).select_from(SecFilingClassification).where(*conditions)
@@ -1600,6 +1611,7 @@ async def get_sec_filing_classification_audit(
         select(SecFilingClassification)
         .where(*conditions)
         .order_by(SecFilingClassification.classified_at.desc())
+        .offset(offset)
         .limit(limit)
     )).scalars().all()
 

@@ -718,7 +718,7 @@ LLM-powered classification pipeline that tags news articles and SEC filings with
 ### Phase 13: Admin Tools and Monitoring (Steps 39.48–39.50) ✅
 - [x] **39.48** `GET /api/admin/news/classification-stats`: total/today/this-week classified, breakdown by impact_level and classified_by, awaiting-LLM count, last classified_at. Admin UI: "News Classification Stats" card with Load Stats button, color-coded bars.
 - [x] **39.49** `POST /api/admin/news/override`: manually set impact_level/category/reason, sets `classified_by='manual'`. `POST /api/admin/news/reclassify/{id}`: resets to NULL for LLM re-queue. Admin UI: two-panel "Manual Classification Override" section.
-- [x] **39.50** `GET /api/admin/news/classification-audit?limit&impact&classified_by`: recent classified articles for LLM accuracy review. Admin UI: filterable table with Re-queue buttons that auto-fill the reclassify ID field.
+- [x] **39.50** `GET /api/admin/news/classification-audit?limit&offset&impact&classified_by&search`: paginated classified articles for LLM accuracy review. Admin UI: headline search input, `«‹ Page X/Y ›»` pagination controls, range indicator ("Showing 1–50 of N"), and Re-queue buttons that auto-fill the reclassify ID field.
 
 ### Phase 13b: Post-Launch Fixes and Enhancements ✅
 
@@ -726,8 +726,14 @@ LLM-powered classification pipeline that tags news articles and SEC filings with
 - [x] `GET /api/admin/sec-filings/classification-stats`: total/today/this-week, by impact_level, classified_by, form_type, last classified_at.
 - [x] `POST /api/admin/sec-filings/override`: manually set impact_level/category/reason on a filing row, `classified_by='manual'`.
 - [x] `POST /api/admin/sec-filings/reclassify/{id}`: deletes the row so filing is re-fetched and re-classified on the next 30-min run.
-- [x] `GET /api/admin/sec-filings/classification-audit?limit&impact&classified_by&form_type`: filterable audit log with SEC ↗ links and per-row Re-queue buttons.
+- [x] `GET /api/admin/sec-filings/classification-audit?limit&offset&impact&classified_by&form_type&search`: paginated filterable audit log with symbol search, `«‹ Page X/Y ›»` pagination controls, SEC ↗ links, and per-row Re-queue buttons.
 - [x] Admin UI: three new sections between SEC Filing Classification (run button) and News Publisher Audit.
+
+**Audit Log Pagination & Search** — both Classification Audit Log (news) and SEC Filing Classification Audit Log now support full pagination (`limit`/`offset`) and search (headline substring for news; symbol substring for SEC). Admin UI shows page-range indicator ("Showing 1–50 of N") and `«‹ Page X/Y ›»` navigation. Previously fixed at 50 rows with no navigation.
+
+**8-K content-escalation fix** — `sec_filing_classifier.py`: 8-K filings whose item-number rule yields `low` or `medium` now also fetch the filing content and run `_classify_event_from_content()`. If a high-impact pattern fires (e.g. dividend suspension buried inside a 7.01 Regulation FD attachment), the result is escalated to `high` and `classified_by` is set to `8k_rule+content_escalation`. Zero LLM cost — pure regex. No-op for the ~90%+ of filings that contain no high-impact language.
+
+**AHT dividend suspension backfill** — Jan 13 2026 8-K (`aht-20260113.htm`) pre-dated the historical backfill window and had never been ingested. Manually re-classified via one-off script: `high/dividend_suspension` via `8k_rule+content_escalation`, stored as id 1826. Confirms the content-escalation fix works end-to-end on a real filing.
 
 **Scheduler tuning** — SEC filing classification changed from once-daily (8:00 AM ET) to every 30 minutes Mon–Fri 6 AM–6 PM ET (`classify_sec_filings_30min`). Max detection lag for new 8-K/424B filings: 30 minutes. Default lookback reduced from 7 days to 2 days.
 

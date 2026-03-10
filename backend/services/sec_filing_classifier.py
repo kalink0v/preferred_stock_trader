@@ -655,6 +655,36 @@ async def classify_filing(
                         matched_categories=[],
                         llm_used=False,
                     )
+            # Content escalation for low/medium items (e.g. Item 7.01 Regulation FD,
+            # Item 9.01, Item 1.01).  Companies occasionally bury dividend suspensions,
+            # redemption notices, or other high-impact events inside a 7.01 press-release
+            # attachment (AHT Jan 2026 is the canonical example).  Fetch the filing and
+            # run event detection; if a high-impact pattern fires, override the rule result.
+            # Zero LLM cost — pure regex.  No-op for the ~90%+ of filings that contain no
+            # event language (the rule result is returned unchanged).
+            if level in ("low", "medium") and filing_url:
+                content_text_escalation = await _fetch_filing_text(filing_url)
+                if content_text_escalation:
+                    event_rule = _classify_event_from_content(content_text_escalation)
+                    if event_rule:
+                        e_level, e_category, e_reason = event_rule
+                        logger.debug(
+                            "classify_filing: %s 8-K item rule=%s/%s escalated to %s/%s via content_rule",
+                            symbol, level, category, e_level, e_category,
+                        )
+                        return SecFilingClassificationResult(
+                            impact_level=e_level,
+                            impact_category=e_category,
+                            impact_reason=e_reason,
+                            classified_by="8k_rule+content_escalation",
+                            affected_tickers=[],
+                            expected_price_move="-5-15%",
+                            matched_8k_items=items,
+                            keyword_score=0,
+                            matched_categories=[],
+                            llm_used=False,
+                        )
+
             if use_llm and any(i in _LLM_CANDIDATE_ITEMS for i in items):
                 try:
                     llm = await classify_sec_filing(

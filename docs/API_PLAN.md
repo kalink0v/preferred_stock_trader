@@ -2064,12 +2064,12 @@ Documented here for completeness so agents know which code file handles each dat
 | `/api/admin/news/classification-stats` | GET | Admin | 39 |
 | `/api/admin/news/override` | POST | Admin | 39 |
 | `/api/admin/news/reclassify/{id}` | POST | Admin | 39 |
-| `/api/admin/news/classification-audit` | GET | Admin | 39 |
+| `/api/admin/news/classification-audit` | GET | Admin | 39 | `limit`, `offset`, `impact`, `classified_by`, `search` (headline substring) |
 | `/api/admin/sec-filings/classify` | POST | Admin | 39 |
 | `/api/admin/sec-filings/classification-stats` | GET | Admin | 39 |
 | `/api/admin/sec-filings/override` | POST | Admin | 39 |
 | `/api/admin/sec-filings/reclassify/{id}` | POST | Admin | 39 |
-| `/api/admin/sec-filings/classification-audit` | GET | Admin | 39 |
+| `/api/admin/sec-filings/classification-audit` | GET | Admin | 39 | `limit`, `offset`, `impact`, `classified_by`, `form_type`, `search` (symbol substring) |
 | `/api/admin/prices/fetch` | POST | Admin | 34 |
 | `/api/admin/dividends/fetch` | POST | Admin | 34 |
 | `/api/admin/dividends/backfill` | POST | Admin | 34 |

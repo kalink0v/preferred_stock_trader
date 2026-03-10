@@ -450,6 +450,9 @@ export default function AdminPage() {
   const [auditError2, setAuditError2] = useState<string | null>(null);
   const [auditImpactFilter, setAuditImpactFilter] = useState("");
   const [auditClassifiedByFilter, setAuditClassifiedByFilter] = useState("");
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditSearch, setAuditSearch] = useState("");
+  const AUDIT_PAGE_SIZE = 50;
 
   // News Publisher Audit section
   const [auditData, setAuditData] = useState<NewsPublisherAuditResponse | null>(null);
@@ -553,6 +556,9 @@ export default function AdminPage() {
   const [secAuditError, setSecAuditError] = useState<string | null>(null);
   const [secAuditImpactFilter, setSecAuditImpactFilter] = useState("");
   const [secAuditFormTypeFilter, setSecAuditFormTypeFilter] = useState("");
+  const [secAuditPage, setSecAuditPage] = useState(1);
+  const [secAuditSearch, setSecAuditSearch] = useState("");
+  const SEC_AUDIT_PAGE_SIZE = 50;
 
   // Calculations section
   const [calcSymbolsInput, setCalcSymbolsInput] = useState("");
@@ -811,20 +817,25 @@ export default function AdminPage() {
 
   // ── 39.50: Classification Audit Log ──────────────────────────────────────
 
-  const loadAuditLog = async () => {
+  const loadAuditLog = async (page = auditPage) => {
     if (!authHeaders) return;
     setAuditError2(null);
     setAuditLoading2(true);
     try {
-      const params = new URLSearchParams({ limit: "50" });
+      const params = new URLSearchParams({
+        limit: String(AUDIT_PAGE_SIZE),
+        offset: String((page - 1) * AUDIT_PAGE_SIZE),
+      });
       if (auditImpactFilter) params.set("impact", auditImpactFilter);
       if (auditClassifiedByFilter) params.set("classified_by", auditClassifiedByFilter);
+      if (auditSearch.trim()) params.set("search", auditSearch.trim());
       const data = await apiGet<{ total: number; items: AuditItem[] }>(
         `/api/admin/news/classification-audit?${params.toString()}`,
         { headers: authHeaders }
       );
       setAuditItems(data.items);
       setAuditTotal(data.total);
+      setAuditPage(page);
     } catch (err) {
       setAuditError2(err instanceof Error ? err.message : "Failed to load audit log.");
     } finally {
@@ -933,20 +944,25 @@ export default function AdminPage() {
 
   // ── SEC Filing Audit Log ──────────────────────────────────────────────────
 
-  const loadSecAuditLog = async () => {
+  const loadSecAuditLog = async (page = secAuditPage) => {
     if (!authHeaders) return;
     setSecAuditError(null);
     setSecAuditLoading(true);
     try {
-      const params = new URLSearchParams({ limit: "50" });
+      const params = new URLSearchParams({
+        limit: String(SEC_AUDIT_PAGE_SIZE),
+        offset: String((page - 1) * SEC_AUDIT_PAGE_SIZE),
+      });
       if (secAuditImpactFilter) params.set("impact", secAuditImpactFilter);
       if (secAuditFormTypeFilter) params.set("form_type", secAuditFormTypeFilter);
+      if (secAuditSearch.trim()) params.set("search", secAuditSearch.trim());
       const data = await apiGet<{ total: number; items: SecAuditItem[] }>(
         `/api/admin/sec-filings/classification-audit?${params.toString()}`,
         { headers: authHeaders }
       );
       setSecAuditItems(data.items);
       setSecAuditTotal(data.total);
+      setSecAuditPage(page);
     } catch (err) {
       setSecAuditError(err instanceof Error ? err.message : "Failed to load SEC audit log.");
     } finally {
@@ -2074,6 +2090,14 @@ export default function AdminPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2 items-center">
+            <input
+              type="text"
+              placeholder="Search headline…"
+              value={auditSearch}
+              onChange={(e) => setAuditSearch(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { setAuditPage(1); loadAuditLog(1); } }}
+              className="rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-xs text-slate-200 placeholder-slate-500 w-44"
+            />
             <select
               value={auditImpactFilter}
               onChange={(e) => setAuditImpactFilter(e.target.value)}
@@ -2097,7 +2121,7 @@ export default function AdminPage() {
             </select>
             <button
               type="button"
-              onClick={loadAuditLog}
+              onClick={() => { setAuditPage(1); loadAuditLog(1); }}
               disabled={!canUseAdminApi || auditLoading2}
               className="rounded bg-slate-700 px-4 py-2 text-sm font-medium text-white hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed"
             >
@@ -2108,7 +2132,40 @@ export default function AdminPage() {
         {auditError2 && <p className="mb-3 text-sm text-red-400">{auditError2}</p>}
         {auditItems.length > 0 && (
           <div>
-            <p className="text-xs text-slate-500 mb-2">Showing {auditItems.length} of {auditTotal.toLocaleString()} articles</p>
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-xs text-slate-500">
+                Showing {((auditPage - 1) * AUDIT_PAGE_SIZE) + 1}–{Math.min(auditPage * AUDIT_PAGE_SIZE, auditTotal)} of {auditTotal.toLocaleString()} articles
+              </p>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => loadAuditLog(1)}
+                  disabled={auditPage === 1 || auditLoading2}
+                  className="rounded px-2 py-1 text-xs bg-slate-700 text-slate-300 hover:bg-slate-600 disabled:opacity-40 disabled:cursor-not-allowed"
+                >«</button>
+                <button
+                  type="button"
+                  onClick={() => loadAuditLog(auditPage - 1)}
+                  disabled={auditPage === 1 || auditLoading2}
+                  className="rounded px-2 py-1 text-xs bg-slate-700 text-slate-300 hover:bg-slate-600 disabled:opacity-40 disabled:cursor-not-allowed"
+                >‹</button>
+                <span className="text-xs text-slate-400 px-1">
+                  Page {auditPage} / {Math.max(1, Math.ceil(auditTotal / AUDIT_PAGE_SIZE))}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => loadAuditLog(auditPage + 1)}
+                  disabled={auditPage >= Math.ceil(auditTotal / AUDIT_PAGE_SIZE) || auditLoading2}
+                  className="rounded px-2 py-1 text-xs bg-slate-700 text-slate-300 hover:bg-slate-600 disabled:opacity-40 disabled:cursor-not-allowed"
+                >›</button>
+                <button
+                  type="button"
+                  onClick={() => loadAuditLog(Math.ceil(auditTotal / AUDIT_PAGE_SIZE))}
+                  disabled={auditPage >= Math.ceil(auditTotal / AUDIT_PAGE_SIZE) || auditLoading2}
+                  className="rounded px-2 py-1 text-xs bg-slate-700 text-slate-300 hover:bg-slate-600 disabled:opacity-40 disabled:cursor-not-allowed"
+                >»</button>
+              </div>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
@@ -2368,6 +2425,14 @@ export default function AdminPage() {
             </p>
           </div>
           <div className="flex flex-wrap gap-2 items-center">
+            <input
+              type="text"
+              placeholder="Search symbol…"
+              value={secAuditSearch}
+              onChange={(e) => setSecAuditSearch(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") { setSecAuditPage(1); loadSecAuditLog(1); } }}
+              className="rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-xs text-slate-200 placeholder-slate-500 w-32"
+            />
             <select value={secAuditImpactFilter} onChange={(e) => setSecAuditImpactFilter(e.target.value)}
               className="rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-xs text-slate-200">
               <option value="">All levels</option>
@@ -2385,7 +2450,7 @@ export default function AdminPage() {
               <option value="10-Q">10-Q</option>
               <option value="6-K">6-K</option>
             </select>
-            <button type="button" onClick={loadSecAuditLog} disabled={!canUseAdminApi || secAuditLoading}
+            <button type="button" onClick={() => { setSecAuditPage(1); loadSecAuditLog(1); }} disabled={!canUseAdminApi || secAuditLoading}
               className="rounded bg-slate-700 px-4 py-2 text-sm font-medium text-white hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed">
               {secAuditLoading ? "Loading…" : "Load Audit Log"}
             </button>
@@ -2394,7 +2459,40 @@ export default function AdminPage() {
         {secAuditError && <p className="mb-3 text-sm text-red-400">{secAuditError}</p>}
         {secAuditItems.length > 0 && (
           <div>
-            <p className="text-xs text-slate-500 mb-2">Showing {secAuditItems.length} of {secAuditTotal.toLocaleString()} filings</p>
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-xs text-slate-500">
+                Showing {((secAuditPage - 1) * SEC_AUDIT_PAGE_SIZE) + 1}–{Math.min(secAuditPage * SEC_AUDIT_PAGE_SIZE, secAuditTotal)} of {secAuditTotal.toLocaleString()} filings
+              </p>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => loadSecAuditLog(1)}
+                  disabled={secAuditPage === 1 || secAuditLoading}
+                  className="rounded px-2 py-1 text-xs bg-slate-700 text-slate-300 hover:bg-slate-600 disabled:opacity-40 disabled:cursor-not-allowed"
+                >«</button>
+                <button
+                  type="button"
+                  onClick={() => loadSecAuditLog(secAuditPage - 1)}
+                  disabled={secAuditPage === 1 || secAuditLoading}
+                  className="rounded px-2 py-1 text-xs bg-slate-700 text-slate-300 hover:bg-slate-600 disabled:opacity-40 disabled:cursor-not-allowed"
+                >‹</button>
+                <span className="text-xs text-slate-400 px-1">
+                  Page {secAuditPage} / {Math.max(1, Math.ceil(secAuditTotal / SEC_AUDIT_PAGE_SIZE))}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => loadSecAuditLog(secAuditPage + 1)}
+                  disabled={secAuditPage >= Math.ceil(secAuditTotal / SEC_AUDIT_PAGE_SIZE) || secAuditLoading}
+                  className="rounded px-2 py-1 text-xs bg-slate-700 text-slate-300 hover:bg-slate-600 disabled:opacity-40 disabled:cursor-not-allowed"
+                >›</button>
+                <button
+                  type="button"
+                  onClick={() => loadSecAuditLog(Math.ceil(secAuditTotal / SEC_AUDIT_PAGE_SIZE))}
+                  disabled={secAuditPage >= Math.ceil(secAuditTotal / SEC_AUDIT_PAGE_SIZE) || secAuditLoading}
+                  className="rounded px-2 py-1 text-xs bg-slate-700 text-slate-300 hover:bg-slate-600 disabled:opacity-40 disabled:cursor-not-allowed"
+                >»</button>
+              </div>
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-xs">
                 <thead>
