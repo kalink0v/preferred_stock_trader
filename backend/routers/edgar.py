@@ -182,7 +182,7 @@ async def get_filings(
     limit: int = Query(20, ge=1, le=100, description="Maximum number of filings to return."),
     db: AsyncSession = Depends(get_db),
 ) -> FilingSearchResponse:
-    response.headers["Cache-Control"] = "max-age=300, stale-while-revalidate=300"
+    response.headers["Cache-Control"] = "max-age=60, stale-while-revalidate=30"
 
     resolved_symbol, company_name, resolved_cik = await _resolve_symbol(
         db=db,

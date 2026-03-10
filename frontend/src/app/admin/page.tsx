@@ -504,6 +504,56 @@ export default function AdminPage() {
   const [secFilingClassifyResult, setSecFilingClassifyResult] = useState<SecFilingClassifyResponse | null>(null);
   const [secFilingClassifyError, setSecFilingClassifyError] = useState<string | null>(null);
 
+  // SEC Filing Classification Stats
+  type SecFilingStats = {
+    total_classified: number;
+    classified_today: number;
+    classified_this_week: number;
+    by_impact_level: Record<string, number>;
+    by_classified_by: Record<string, number>;
+    by_form_type: Record<string, number>;
+    last_classified_at: string | null;
+  };
+  const [secStats, setSecStats] = useState<SecFilingStats | null>(null);
+  const [secStatsLoading, setSecStatsLoading] = useState(false);
+  const [secStatsError, setSecStatsError] = useState<string | null>(null);
+
+  // SEC Filing Override / Reclassify
+  const [secOverrideFilingId, setSecOverrideFilingId] = useState("");
+  const [secOverrideLevel, setSecOverrideLevel] = useState("low");
+  const [secOverrideCategory, setSecOverrideCategory] = useState("");
+  const [secOverrideReason, setSecOverrideReason] = useState("");
+  const [secOverrideRunning, setSecOverrideRunning] = useState(false);
+  const [secOverrideResult, setSecOverrideResult] = useState<string | null>(null);
+  const [secOverrideError, setSecOverrideError] = useState<string | null>(null);
+  const [secReclassifyId, setSecReclassifyId] = useState("");
+  const [secReclassifyRunning, setSecReclassifyRunning] = useState(false);
+  const [secReclassifyResult, setSecReclassifyResult] = useState<string | null>(null);
+  const [secReclassifyError, setSecReclassifyError] = useState<string | null>(null);
+
+  // SEC Filing Audit Log
+  type SecAuditItem = {
+    id: number;
+    symbol: string;
+    form_type: string | null;
+    filing_date: string | null;
+    filing_url: string;
+    impact_level: string | null;
+    impact_category: string | null;
+    impact_reason: string | null;
+    expected_price_move: string | null;
+    classified_by: string | null;
+    classified_at: string | null;
+    matched_8k_items: string[];
+    affected_preferred_tickers: string[];
+  };
+  const [secAuditItems, setSecAuditItems] = useState<SecAuditItem[]>([]);
+  const [secAuditTotal, setSecAuditTotal] = useState(0);
+  const [secAuditLoading, setSecAuditLoading] = useState(false);
+  const [secAuditError, setSecAuditError] = useState<string | null>(null);
+  const [secAuditImpactFilter, setSecAuditImpactFilter] = useState("");
+  const [secAuditFormTypeFilter, setSecAuditFormTypeFilter] = useState("");
+
   // Calculations section
   const [calcSymbolsInput, setCalcSymbolsInput] = useState("");
   const [calcRunning, setCalcRunning] = useState(false);
@@ -818,6 +868,89 @@ export default function AdminPage() {
       setSecFilingClassifyError(err instanceof Error ? err.message : "SEC filing classify failed.");
     } finally {
       setSecFilingClassifyRunning(false);
+    }
+  };
+
+  // ── SEC Filing Classification Stats ──────────────────────────────────────
+
+  const loadSecStats = async () => {
+    if (!authHeaders) return;
+    setSecStatsError(null);
+    setSecStatsLoading(true);
+    try {
+      const data = await apiGet<SecFilingStats>(
+        "/api/admin/sec-filings/classification-stats", { headers: authHeaders }
+      );
+      setSecStats(data);
+    } catch (err) {
+      setSecStatsError(err instanceof Error ? err.message : "Failed to load SEC stats.");
+    } finally {
+      setSecStatsLoading(false);
+    }
+  };
+
+  // ── SEC Filing Override / Reclassify ─────────────────────────────────────
+
+  const runSecOverride = async () => {
+    if (!authHeaders) return;
+    const id = parseInt(secOverrideFilingId, 10);
+    if (isNaN(id)) { setSecOverrideError("Enter a valid filing ID."); return; }
+    setSecOverrideError(null);
+    setSecOverrideResult(null);
+    setSecOverrideRunning(true);
+    try {
+      const data = await apiPost<{ filing_id: number; message: string }, object>(
+        "/api/admin/sec-filings/override",
+        { filing_id: id, impact_level: secOverrideLevel, impact_category: secOverrideCategory || undefined, reason: secOverrideReason || undefined },
+        { headers: authHeaders }
+      );
+      setSecOverrideResult(data.message);
+    } catch (err) {
+      setSecOverrideError(err instanceof Error ? err.message : "Override failed.");
+    } finally {
+      setSecOverrideRunning(false);
+    }
+  };
+
+  const runSecReclassify = async () => {
+    if (!authHeaders) return;
+    const id = parseInt(secReclassifyId, 10);
+    if (isNaN(id)) { setSecReclassifyError("Enter a valid filing ID."); return; }
+    setSecReclassifyError(null);
+    setSecReclassifyResult(null);
+    setSecReclassifyRunning(true);
+    try {
+      const data = await apiPost<{ filing_id: number; message: string }, void>(
+        `/api/admin/sec-filings/reclassify/${id}`, undefined, { headers: authHeaders }
+      );
+      setSecReclassifyResult(data.message);
+    } catch (err) {
+      setSecReclassifyError(err instanceof Error ? err.message : "Reclassify failed.");
+    } finally {
+      setSecReclassifyRunning(false);
+    }
+  };
+
+  // ── SEC Filing Audit Log ──────────────────────────────────────────────────
+
+  const loadSecAuditLog = async () => {
+    if (!authHeaders) return;
+    setSecAuditError(null);
+    setSecAuditLoading(true);
+    try {
+      const params = new URLSearchParams({ limit: "50" });
+      if (secAuditImpactFilter) params.set("impact", secAuditImpactFilter);
+      if (secAuditFormTypeFilter) params.set("form_type", secAuditFormTypeFilter);
+      const data = await apiGet<{ total: number; items: SecAuditItem[] }>(
+        `/api/admin/sec-filings/classification-audit?${params.toString()}`,
+        { headers: authHeaders }
+      );
+      setSecAuditItems(data.items);
+      setSecAuditTotal(data.total);
+    } catch (err) {
+      setSecAuditError(err instanceof Error ? err.message : "Failed to load SEC audit log.");
+    } finally {
+      setSecAuditLoading(false);
     }
   };
 
@@ -2108,15 +2241,212 @@ export default function AdminPage() {
         ) : null}
       </section>
 
+      {/* ── SEC Filing Classification Stats ─────────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification Stats</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Aggregated metrics from the <code className="rounded bg-slate-800 px-1 text-slate-300">sec_filing_classifications</code> table.
+              Scheduled every 30 min Mon–Fri 6AM–6PM ET.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={loadSecStats}
+            disabled={!canUseAdminApi || secStatsLoading}
+            className="rounded bg-slate-700 px-4 py-2 text-sm font-medium text-white hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {secStatsLoading ? "Loading…" : "Load Stats"}
+          </button>
+        </div>
+        {secStatsError && <p className="mb-3 text-sm text-red-400">{secStatsError}</p>}
+        {secStats && (
+          <div className="space-y-4 font-mono text-sm">
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-3">
+              <div><dt className="text-slate-500">All time</dt><dd className="text-slate-200">{secStats.total_classified.toLocaleString()}</dd></div>
+              <div><dt className="text-slate-500">This week</dt><dd className="text-slate-200">{secStats.classified_this_week.toLocaleString()}</dd></div>
+              <div><dt className="text-slate-500">Today</dt><dd className="text-slate-200">{secStats.classified_today.toLocaleString()}</dd></div>
+            </dl>
+            <div>
+              <p className="text-slate-500 text-xs mb-1.5 uppercase tracking-wide">By Impact Level</p>
+              <div className="flex flex-wrap gap-3">
+                {["high", "medium", "low", "unclassified"].map((lvl) => (
+                  <div key={lvl} className="flex items-center gap-1.5">
+                    <span className={`w-2 h-2 rounded-full flex-shrink-0 ${lvl === "high" ? "bg-red-500" : lvl === "medium" ? "bg-amber-500" : lvl === "low" ? "bg-slate-500" : "bg-slate-700"}`} />
+                    <span className="text-slate-400 capitalize">{lvl}:</span>
+                    <span className="text-slate-200">{(secStats.by_impact_level[lvl] ?? 0).toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="text-slate-500 text-xs mb-1.5 uppercase tracking-wide">By Form Type</p>
+              <div className="flex flex-wrap gap-3">
+                {Object.entries(secStats.by_form_type).sort(([, a], [, b]) => b - a).map(([k, v]) => (
+                  <div key={k} className="flex items-center gap-1.5">
+                    <span className="text-slate-400 text-xs">{k}:</span>
+                    <span className="text-slate-200">{v.toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="text-slate-500 text-xs mb-1.5 uppercase tracking-wide">By Classifier</p>
+              <div className="flex flex-wrap gap-3">
+                {Object.entries(secStats.by_classified_by).sort(([, a], [, b]) => b - a).map(([k, v]) => (
+                  <div key={k} className="flex items-center gap-1.5">
+                    <span className="text-slate-400 text-xs">{k}:</span>
+                    <span className="text-slate-200">{v.toLocaleString()}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {secStats.last_classified_at && (
+              <p className="text-xs text-slate-500">Last run: {new Date(secStats.last_classified_at).toLocaleString()}</p>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* ── SEC Filing Manual Override & Reclassify ──────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4">
+          <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification Override</h2>
+          <p className="mt-0.5 text-xs text-slate-400">
+            Override the impact level of a specific filing, or delete its classification so it is re-processed on the next 30-min run. Find filing IDs in the Audit Log below.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
+          <div className="space-y-3">
+            <p className="text-xs font-semibold text-slate-300 uppercase tracking-wide">Set Impact Level</p>
+            <div className="flex gap-2">
+              <input type="number" placeholder="Filing ID" value={secOverrideFilingId} onChange={(e) => setSecOverrideFilingId(e.target.value)}
+                className="w-28 rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm text-slate-200 placeholder-slate-500" />
+              <select value={secOverrideLevel} onChange={(e) => setSecOverrideLevel(e.target.value)}
+                className="rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm text-slate-200">
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </div>
+            <input type="text" placeholder="Category (optional)" value={secOverrideCategory} onChange={(e) => setSecOverrideCategory(e.target.value)}
+              className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm text-slate-200 placeholder-slate-500" />
+            <input type="text" placeholder="Reason (optional)" value={secOverrideReason} onChange={(e) => setSecOverrideReason(e.target.value)}
+              className="w-full rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm text-slate-200 placeholder-slate-500" />
+            <button type="button" onClick={runSecOverride} disabled={!canUseAdminApi || secOverrideRunning || !secOverrideFilingId}
+              className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed">
+              {secOverrideRunning ? "Saving…" : "Apply Override"}
+            </button>
+            {secOverrideError && <p className="text-xs text-red-400">{secOverrideError}</p>}
+            {secOverrideResult && <p className="text-xs text-emerald-400">{secOverrideResult}</p>}
+          </div>
+          <div className="space-y-3">
+            <p className="text-xs font-semibold text-slate-300 uppercase tracking-wide">Re-queue for Classification</p>
+            <p className="text-xs text-slate-500">Deletes the classification row so it is re-fetched and re-classified on the next scheduled run (~30 min).</p>
+            <div className="flex gap-2">
+              <input type="number" placeholder="Filing ID" value={secReclassifyId} onChange={(e) => setSecReclassifyId(e.target.value)}
+                className="w-28 rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm text-slate-200 placeholder-slate-500" />
+              <button type="button" onClick={runSecReclassify} disabled={!canUseAdminApi || secReclassifyRunning || !secReclassifyId}
+                className="rounded bg-violet-700 px-4 py-2 text-sm font-medium text-white hover:bg-violet-600 disabled:opacity-50 disabled:cursor-not-allowed">
+                {secReclassifyRunning ? "Deleting…" : "Re-queue"}
+              </button>
+            </div>
+            {secReclassifyError && <p className="text-xs text-red-400">{secReclassifyError}</p>}
+            {secReclassifyResult && <p className="text-xs text-emerald-400">{secReclassifyResult}</p>}
+          </div>
+        </div>
+      </section>
+
+      {/* ── SEC Filing Classification Audit Log ──────────────────────────────── */}
+      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification Audit Log</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Recent classified SEC filings. Use to review classifier accuracy and find filing IDs for overrides.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 items-center">
+            <select value={secAuditImpactFilter} onChange={(e) => setSecAuditImpactFilter(e.target.value)}
+              className="rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-xs text-slate-200">
+              <option value="">All levels</option>
+              <option value="high">High</option>
+              <option value="medium">Medium</option>
+              <option value="low">Low</option>
+            </select>
+            <select value={secAuditFormTypeFilter} onChange={(e) => setSecAuditFormTypeFilter(e.target.value)}
+              className="rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-xs text-slate-200">
+              <option value="">All forms</option>
+              <option value="8-K">8-K</option>
+              <option value="424B5">424B5</option>
+              <option value="424B2">424B2</option>
+              <option value="10-K">10-K</option>
+              <option value="10-Q">10-Q</option>
+              <option value="6-K">6-K</option>
+            </select>
+            <button type="button" onClick={loadSecAuditLog} disabled={!canUseAdminApi || secAuditLoading}
+              className="rounded bg-slate-700 px-4 py-2 text-sm font-medium text-white hover:bg-slate-600 disabled:opacity-50 disabled:cursor-not-allowed">
+              {secAuditLoading ? "Loading…" : "Load Audit Log"}
+            </button>
+          </div>
+        </div>
+        {secAuditError && <p className="mb-3 text-sm text-red-400">{secAuditError}</p>}
+        {secAuditItems.length > 0 && (
+          <div>
+            <p className="text-xs text-slate-500 mb-2">Showing {secAuditItems.length} of {secAuditTotal.toLocaleString()} filings</p>
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-slate-500 border-b border-slate-700">
+                    <th className="pb-1.5 pr-3 font-medium">ID</th>
+                    <th className="pb-1.5 pr-3 font-medium">Symbol</th>
+                    <th className="pb-1.5 pr-3 font-medium">Form</th>
+                    <th className="pb-1.5 pr-3 font-medium">Filed</th>
+                    <th className="pb-1.5 pr-3 font-medium">Level</th>
+                    <th className="pb-1.5 pr-3 font-medium">Category</th>
+                    <th className="pb-1.5 pr-3 font-medium">Classifier</th>
+                    <th className="pb-1.5 pr-3 font-medium">Classified</th>
+                    <th className="pb-1.5 font-medium">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800">
+                  {secAuditItems.map((item) => {
+                    const lvlCls = item.impact_level === "high" ? "text-red-400" : item.impact_level === "medium" ? "text-amber-400" : "text-slate-500";
+                    return (
+                      <tr key={item.id} className="hover:bg-slate-800/40">
+                        <td className="py-2 pr-3 font-mono text-slate-400">{item.id}</td>
+                        <td className="py-2 pr-3 font-mono font-medium text-sky-400">
+                          <a href={`/sec-filings?symbol=${item.symbol}`} className="hover:underline">{item.symbol}</a>
+                        </td>
+                        <td className="py-2 pr-3 font-mono text-slate-300">{item.form_type ?? "—"}</td>
+                        <td className="py-2 pr-3 text-slate-500 whitespace-nowrap">{item.filing_date ?? "—"}</td>
+                        <td className={`py-2 pr-3 font-medium capitalize ${lvlCls}`}>{item.impact_level ?? "—"}</td>
+                        <td className="py-2 pr-3 text-slate-400 max-w-[140px] truncate" title={item.impact_category ?? ""}>{item.impact_category ?? "—"}</td>
+                        <td className="py-2 pr-3 text-slate-500 font-mono">{item.classified_by ?? "—"}</td>
+                        <td className="py-2 pr-3 text-slate-500 whitespace-nowrap">{item.classified_at ? new Date(item.classified_at).toLocaleDateString() : "—"}</td>
+                        <td className="py-2 flex gap-2">
+                          <a href={item.filing_url} target="_blank" rel="noopener noreferrer" className="text-slate-500 hover:text-slate-300 text-[10px]">SEC ↗</a>
+                          <button type="button" onClick={() => { setSecReclassifyId(String(item.id)); }}
+                            className="text-violet-400 hover:text-violet-300 text-[10px] transition-colors" title="Copy ID to re-queue field">
+                            Re-queue
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+      </section>
+
       {/* ── News Publisher Audit ───────────────────────────────────────────── */}
       <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">News Publisher Audit</h2>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Publishers discovered by the scout job (3×/day). Add unclassified sites to{" "}
-              <code className="rounded bg-slate-800 px-1 text-slate-300">news_classifier.py</code>.
-            </p>
           </div>
           <button
             type="button"

@@ -1380,8 +1380,249 @@ async def trigger_sec_filing_classify(
 
 
 # ---------------------------------------------------------------------------
-# News Publisher Audit — scout job audit data from news_publisher_discoveries
+# SEC Filing: classification stats, manual override, audit log
+# (mirrors the equivalent news classification tools)
 # ---------------------------------------------------------------------------
+
+class SecFilingClassificationStatsResponse(BaseModel):
+    total_classified: int
+    classified_today: int
+    classified_this_week: int
+    by_impact_level: dict[str, int]
+    by_classified_by: dict[str, int]
+    by_form_type: dict[str, int]
+    last_classified_at: str | None
+
+
+@router.get("/sec-filings/classification-stats", response_model=SecFilingClassificationStatsResponse)
+async def get_sec_filing_classification_stats(
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> SecFilingClassificationStatsResponse:
+    """
+    Aggregated classification metrics for sec_filing_classifications table.
+    """
+    from models.sec_filing_classification import SecFilingClassification
+
+    now = datetime.now(tz=timezone.utc)
+    today_start = datetime(now.year, now.month, now.day, tzinfo=timezone.utc)
+    week_start = today_start - timedelta(days=7)
+
+    total_classified: int = (await db.execute(
+        select(func.count()).select_from(SecFilingClassification)
+        .where(SecFilingClassification.impact_level.isnot(None))
+    )).scalar_one()
+
+    classified_today: int = (await db.execute(
+        select(func.count()).select_from(SecFilingClassification)
+        .where(SecFilingClassification.classified_at >= today_start)
+    )).scalar_one()
+
+    classified_this_week: int = (await db.execute(
+        select(func.count()).select_from(SecFilingClassification)
+        .where(SecFilingClassification.classified_at >= week_start)
+    )).scalar_one()
+
+    level_rows = (await db.execute(
+        select(SecFilingClassification.impact_level, func.count().label("cnt"))
+        .group_by(SecFilingClassification.impact_level)
+    )).all()
+    by_impact_level: dict[str, int] = {
+        (r[0] if r[0] is not None else "unclassified"): r[1] for r in level_rows
+    }
+
+    classif_rows = (await db.execute(
+        select(SecFilingClassification.classified_by, func.count().label("cnt"))
+        .where(SecFilingClassification.classified_by.isnot(None))
+        .group_by(SecFilingClassification.classified_by)
+    )).all()
+    by_classified_by: dict[str, int] = {r[0]: r[1] for r in classif_rows}
+
+    form_rows = (await db.execute(
+        select(SecFilingClassification.form_type, func.count().label("cnt"))
+        .where(SecFilingClassification.form_type.isnot(None))
+        .group_by(SecFilingClassification.form_type)
+    )).all()
+    by_form_type: dict[str, int] = {r[0]: r[1] for r in form_rows}
+
+    last_ts = (await db.execute(
+        select(func.max(SecFilingClassification.classified_at))
+    )).scalar_one()
+    last_classified_at = last_ts.isoformat() if last_ts else None
+
+    return SecFilingClassificationStatsResponse(
+        total_classified=total_classified,
+        classified_today=classified_today,
+        classified_this_week=classified_this_week,
+        by_impact_level=by_impact_level,
+        by_classified_by=by_classified_by,
+        by_form_type=by_form_type,
+        last_classified_at=last_classified_at,
+    )
+
+
+_VALID_SEC_OVERRIDE_LEVELS = {"high", "medium", "low"}
+
+
+class SecFilingOverrideRequest(BaseModel):
+    filing_id: int
+    impact_level: str
+    impact_category: str | None = None
+    reason: str | None = None
+
+
+class SecFilingOverrideResponse(BaseModel):
+    filing_id: int
+    message: str
+
+
+class SecFilingReclassifyResponse(BaseModel):
+    filing_id: int
+    message: str
+
+
+@router.post("/sec-filings/override", response_model=SecFilingOverrideResponse)
+async def override_sec_filing_classification(
+    body: SecFilingOverrideRequest,
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> SecFilingOverrideResponse:
+    """
+    Manually set the impact_level (and optionally category/reason) for a
+    SEC filing classification row. Sets classified_by = 'manual'.
+    """
+    from models.sec_filing_classification import SecFilingClassification
+
+    if body.impact_level not in _VALID_SEC_OVERRIDE_LEVELS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Invalid impact_level '{body.impact_level}'. Must be high, medium, or low.",
+        )
+    values: dict = {
+        "impact_level": body.impact_level,
+        "classified_by": "manual",
+        "classified_at": datetime.now(tz=timezone.utc),
+    }
+    if body.impact_category is not None:
+        values["impact_category"] = body.impact_category
+    if body.reason is not None:
+        values["impact_reason"] = body.reason
+
+    result = await db.execute(
+        update(SecFilingClassification)
+        .where(SecFilingClassification.id == body.filing_id)
+        .values(**values)
+    )
+    await db.commit()
+    if result.rowcount == 0:
+        raise HTTPException(status_code=404, detail=f"Filing id={body.filing_id} not found.")
+    return SecFilingOverrideResponse(
+        filing_id=body.filing_id,
+        message=f"Filing {body.filing_id} manually set to '{body.impact_level}'.",
+    )
+
+
+@router.post("/sec-filings/reclassify/{filing_id}", response_model=SecFilingReclassifyResponse)
+async def reclassify_sec_filing(
+    filing_id: int,
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> SecFilingReclassifyResponse:
+    """
+    Delete the classification row so the filing is re-processed on the next
+    scheduled run (every 30 min during market hours). The filing URL is removed
+    from known_urls so the classifier fetches and re-classifies it fresh.
+    """
+    from models.sec_filing_classification import SecFilingClassification
+    from sqlalchemy import delete
+
+    result = await db.execute(
+        delete(SecFilingClassification).where(SecFilingClassification.id == filing_id)
+    )
+    await db.commit()
+    if result.rowcount == 0:
+        raise HTTPException(status_code=404, detail=f"Filing id={filing_id} not found.")
+    return SecFilingReclassifyResponse(
+        filing_id=filing_id,
+        message=f"Filing {filing_id} deleted — will be re-classified on next scheduler run.",
+    )
+
+
+class SecFilingAuditItem(BaseModel):
+    id: int
+    symbol: str
+    form_type: str | None
+    filing_date: str | None
+    filing_url: str
+    impact_level: str | None
+    impact_category: str | None
+    impact_reason: str | None
+    expected_price_move: str | None
+    classified_by: str | None
+    classified_at: str | None
+    matched_8k_items: list[str]
+    affected_preferred_tickers: list[str]
+
+
+class SecFilingAuditResponse(BaseModel):
+    total: int
+    items: list[SecFilingAuditItem]
+
+
+@router.get("/sec-filings/classification-audit", response_model=SecFilingAuditResponse)
+async def get_sec_filing_classification_audit(
+    _: None = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    limit: int = Query(50, ge=1, le=200),
+    impact: str | None = Query(None, description="Filter by impact level."),
+    classified_by: str | None = Query(None, description="Filter by classified_by value."),
+    form_type: str | None = Query(None, description="Filter by form type (e.g. 8-K, 424B5)."),
+) -> SecFilingAuditResponse:
+    """
+    Recent classified SEC filings for audit and accuracy review.
+    Filterable by impact_level, classified_by, and form_type.
+    """
+    from models.sec_filing_classification import SecFilingClassification
+
+    conditions = [SecFilingClassification.classified_at.isnot(None)]
+    if impact:
+        conditions.append(SecFilingClassification.impact_level == impact.lower().strip())
+    if classified_by:
+        conditions.append(SecFilingClassification.classified_by == classified_by.strip())
+    if form_type:
+        conditions.append(SecFilingClassification.form_type == form_type.strip().upper())
+
+    total: int = (await db.execute(
+        select(func.count()).select_from(SecFilingClassification).where(*conditions)
+    )).scalar_one()
+
+    rows = (await db.execute(
+        select(SecFilingClassification)
+        .where(*conditions)
+        .order_by(SecFilingClassification.classified_at.desc())
+        .limit(limit)
+    )).scalars().all()
+
+    items = [
+        SecFilingAuditItem(
+            id=f.id,
+            symbol=f.symbol,
+            form_type=f.form_type,
+            filing_date=f.filing_date,
+            filing_url=f.filing_url,
+            impact_level=f.impact_level,
+            impact_category=f.impact_category,
+            impact_reason=f.impact_reason,
+            expected_price_move=f.expected_price_move,
+            classified_by=f.classified_by,
+            classified_at=f.classified_at.isoformat() if f.classified_at else None,
+            matched_8k_items=list(f.matched_8k_items or []),
+            affected_preferred_tickers=list(f.affected_preferred_tickers or []),
+        )
+        for f in rows
+    ]
+
+    return SecFilingAuditResponse(total=total, items=items)
 
 class NewsPublisherAuditEntry(BaseModel):
     id: int
