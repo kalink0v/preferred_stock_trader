@@ -84,7 +84,8 @@ SKIP_FORM_TYPES = frozenset({
 })
 
 _INTER_CALL_DELAY = 1.5   # seconds between LLM calls
-_LOOKBACK_DAYS = 7        # fetch filings from the last N days
+_LOOKBACK_DAYS = 2        # fetch filings from the last N days (scheduled runs)
+                          # admin manual runs use 30-day lookback via override
 
 
 @dataclass

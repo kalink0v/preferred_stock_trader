@@ -506,15 +506,19 @@ def start_scheduler() -> None:
             max_instances=1,
             misfire_grace_time=300,
         )
-        # SEC filing classification: once daily at 8:00 AM ET weekdays
+        # SEC filing classification: every 30 min Mon-Fri during market hours (6 AM–6 PM ET).
+        # Lookback is 2 days (catches overnight filings + any stragglers); deduplication
+        # ensures already-classified filings are never re-processed.
         _scheduler.add_job(
             run_scheduled_sec_filings_classify,
-            trigger=CronTrigger(day_of_week="mon-fri", hour=8, minute=0, timezone=EASTERN_TZ),
-            id="classify_sec_filings_daily",
+            trigger=CronTrigger(
+                day_of_week="mon-fri", hour="6-18", minute="0,30", timezone=EASTERN_TZ
+            ),
+            id="classify_sec_filings_30min",
             replace_existing=True,
             coalesce=True,
             max_instances=1,
-            misfire_grace_time=1800,
+            misfire_grace_time=600,
         )
 
     # News LLM classification: every 5 min offset by 2 min from news fetch.
@@ -542,7 +546,7 @@ def start_scheduler() -> None:
         "fetch_dividends_daily at 7:30 AM ET weekdays, "
         "fetch_news_5min every 5 min (7 days/week), "
         "scout_news_publishers_daily at 09:00 ET weekdays, "
-        "classify_sec_filings_daily at 08:00 AM ET weekdays. "
+        "classify_sec_filings_30min every 30 min Mon-Fri 6AM-6PM ET. "
     ) if has_fmp_key else "(FMP jobs disabled — no FMP_API_KEY) "
     llm_job = "classify_news_5min every 5 min (offset +2 min). " if _has_llm_api_key() else "(LLM classify disabled — no LLM_API_KEY) "
     logger.info("APScheduler started: %s%s(fetch_etf_holdings_daily at 06:00 AM ET weekdays.)", fmp_jobs, llm_job)
