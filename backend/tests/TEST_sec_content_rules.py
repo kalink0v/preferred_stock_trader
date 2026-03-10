@@ -93,6 +93,13 @@ TEST_CASES = [
      "BANC", "424B7", "1169770",
      "https://www.sec.gov/Archives/edgar/data/1169770/000114036126008253/ny20066096x2_424b7.htm",
      "medium", "common_equity_offering"),
+
+    # Item 2.02 earnings release — brief 8-K wrapper pointing to Exhibit 99.1 press release.
+    # Signal keywords are in the exhibit, not the 4KB window, so medium is correct.
+    ("SuRo Capital 8-K Item 2.02 earnings (no signals in 4KB window)",
+     "SSSS", "8-K", "1509470",
+     "https://www.sec.gov/Archives/edgar/data/1509470/000149315226009475/form8-k.htm",
+     "medium", "earnings_coverage"),
 ]
 
 async def run():

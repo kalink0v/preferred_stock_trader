@@ -447,6 +447,7 @@ _8K_ITEM_RULES: dict[str, tuple[str, str]] = {
     "1.01": ("low",    "material_agreement_entry"),
     "1.02": ("high",   "material_agreement_termination"),
     "1.03": ("high",   "bankruptcy_receivership"),
+    "2.02": ("medium", "earnings_coverage"),   # Results of Operations / earnings release
     "2.04": ("high",   "default_triggering_event"),
     "3.01": ("high",   "delisting_notice"),
     "3.02": ("low",    "unregistered_equity_sale"),
@@ -464,6 +465,26 @@ _8K_ITEM_RULES: dict[str, tuple[str, str]] = {
 }
 _LLM_CANDIDATE_ITEMS = {"1.02", "1.03", "2.04", "3.01", "3.03", "4.02", "5.01"}
 _ITEM_RE = re.compile(r"\b(?:item[s]?\s*)(\d+\.\d+)", re.IGNORECASE)
+
+# Keywords in an earnings 8-K (Item 2.02) body that indicate direct relevance
+# to preferred / baby bond / ETD holders. Any match upgrades medium -> high.
+_EARNINGS_PREFERRED_SIGNAL_RE = re.compile(
+    r"dividend\s+coverage"
+    r"|fixed[- ]charge\s+coverage"
+    r"|interest\s+coverage\s+ratio"
+    r"|net\s+(?:investment\s+income|interest\s+(?:income|margin))"
+    r"|net\s+asset\s+value\b"
+    r"|\bnav\s+per\s+(?:share|unit)"
+    r"|payout\s+ratio"
+    r"|preferred\s+dividend"
+    r"|distribution\s+(?:per\s+share|coverage|rate)"
+    r"|fixed\s+charge\s+(?:coverage|ratio)"
+    r"|eps\s+(?:miss|beat|below|above|exceeded|fell\s+short)"
+    r"|earnings\s+(?:miss|beat|below\s+expectations|exceeded)"
+    r"|net\s+loss\s+(?:per\s+share|attributable)"
+    r"|(?:below|above)\s+(?:analyst|consensus)\s+(?:estimate|expectation)",
+    re.IGNORECASE,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -519,6 +540,7 @@ def _generate_rule_reason(form_type: str, items: list[str], level: str, category
         "articles_amendment":              "articles amendment may alter preferred stock rights or terms",
         "bylaws_amendment":                "bylaws amendment may affect shareholder rights and preferred stock governance",
         "auditor_change":                  "auditor change warrants monitoring for financial reporting concerns",
+        "earnings_coverage":               "quarterly or annual earnings release — review for dividend coverage, NAV, and net investment income",
         "new_issuance":                    "new preferred stock or baby bond offering that may affect existing holder dilution",
         "other_events":                    "other material events disclosed under Item 8.01 of Form 8-K",
         "financial_statements":            "routine financial statement attachment",
@@ -574,6 +596,46 @@ async def classify_filing(
 
         if rule_result:
             level, category = rule_result
+
+            # Item 2.02: earnings release — fetch content to check for preferred-specific
+            # signals (dividend coverage, NAV, net investment income, etc.)
+            # No keyword hit → medium; hit → high. Zero LLM cost either way.
+            if "2.02" in items and filing_url:
+                content_text_202 = await _fetch_filing_text(filing_url)
+                if content_text_202 and _EARNINGS_PREFERRED_SIGNAL_RE.search(content_text_202):
+                    return SecFilingClassificationResult(
+                        impact_level="high",
+                        impact_category="earnings_coverage",
+                        impact_reason=(
+                            "Earnings release (Item 2.02) contains preferred-relevant signals "
+                            "(dividend coverage, NAV, net investment income, or EPS impact) — "
+                            "review for preferred/ETD dividend safety."
+                        ),
+                        classified_by="8k_rule+content_rule",
+                        affected_tickers=[],
+                        expected_price_move="unknown",
+                        matched_8k_items=items,
+                        keyword_score=0,
+                        matched_categories=[],
+                        llm_used=False,
+                    )
+                # No preferred signals found — return medium as-is
+                return SecFilingClassificationResult(
+                    impact_level="medium",
+                    impact_category="earnings_coverage",
+                    impact_reason=(
+                        "Earnings release (Item 2.02) — quarterly or annual results "
+                        "for a tracked issuer; review for dividend coverage data."
+                    ),
+                    classified_by="8k_rule",
+                    affected_tickers=[],
+                    expected_price_move="unknown",
+                    matched_8k_items=items,
+                    keyword_score=0,
+                    matched_categories=[],
+                    llm_used=False,
+                )
+
             # For Item 3.03 (rights modification), fetch content to check for preferred conversion
             # which is a more specific and actionable category
             if "3.03" in items and filing_url:
@@ -664,6 +726,42 @@ async def classify_filing(
                 content_rule_result = _rule_classify_8k(content_items)
                 if content_rule_result:
                     c_level, c_category = content_rule_result
+
+                    # Item 2.02 found via content: apply the same earnings signal upgrade
+                    if "2.02" in content_items:
+                        if _EARNINGS_PREFERRED_SIGNAL_RE.search(content_text):
+                            return SecFilingClassificationResult(
+                                impact_level="high",
+                                impact_category="earnings_coverage",
+                                impact_reason=(
+                                    "Earnings release (Item 2.02) contains preferred-relevant signals "
+                                    "(dividend coverage, NAV, net investment income, or EPS impact) — "
+                                    "review for preferred/ETD dividend safety."
+                                ),
+                                classified_by="content_item_rule",
+                                affected_tickers=[],
+                                expected_price_move="unknown",
+                                matched_8k_items=content_items,
+                                keyword_score=kw["keyword_score"],
+                                matched_categories=kw["matched_categories"],
+                                llm_used=False,
+                            )
+                        return SecFilingClassificationResult(
+                            impact_level="medium",
+                            impact_category="earnings_coverage",
+                            impact_reason=(
+                                "Earnings release (Item 2.02) — quarterly or annual results "
+                                "for a tracked issuer; review for dividend coverage data."
+                            ),
+                            classified_by="content_item_rule",
+                            affected_tickers=[],
+                            expected_price_move="unknown",
+                            matched_8k_items=content_items,
+                            keyword_score=kw["keyword_score"],
+                            matched_categories=kw["matched_categories"],
+                            llm_used=False,
+                        )
+
                     return SecFilingClassificationResult(
                         impact_level=c_level,
                         impact_category=c_category,
