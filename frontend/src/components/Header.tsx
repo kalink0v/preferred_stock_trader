@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
 import ThemeToggle from "@/components/ThemeToggle";
+import GlobalSearch from "@/components/GlobalSearch";
 
 const navigationLinks = [
   { href: "/", label: "Home" },
@@ -66,6 +67,7 @@ export default function Header() {
               ))}
             </ul>
           </nav>
+          <GlobalSearch />
           {status === "authenticated" ? (
             <div className="flex items-center gap-2 text-sm">
               <span className="rounded-full border border-slate-300 px-3 py-1 text-slate-700 dark:border-slate-700 dark:text-slate-200">

@@ -65,9 +65,16 @@ Flat horizontal nav bar pinned to the top of every page.
 - **Global search bar**: A compact search input always visible in the header (between nav links
   and the right-side controls). Allows searching by security symbol or company name from any
   page. Typing at least 2 characters opens an autocomplete dropdown (from
-  `GET /api/securities/search?q={query}&limit=10`). Each suggestion shows Symbol + Company Name
-  (truncated). Selecting a result navigates to `/security/{symbol}`. Pressing Enter with a
-  partial query navigates to `/screener?search={query}`.
+  `GET /api/securities/search?q={query}&limit=10`). Each suggestion shows:
+  - **Symbol** + **type badge** (`PFD` blue / `ETD` violet / `Conv` teal / `Common` amber)
+  - **Rate type badge** for non-common results (`Fixed` slate / `Float` cyan / `Fix→Float` orange / `Fix-Reset` yellow / `Special` pink)
+  - **CY %** in green (current yield from `calculated_metrics`) — preferred/ETD/CONV only
+  - **Company name** (truncated; common stock names are cleaned of coupon/series suffixes)
+  - **Sector** tag (right-aligned)
+  - Selecting a preferred/ETD/CONV result navigates to `/security/{symbol}`.
+  - Selecting a common stock result navigates to `/stock/{symbol}`.
+  - Pressing Enter with results showing (none highlighted) navigates to the first result.
+  - Pressing Enter with no results navigates to `/screener?search={query}`.
 - **Right side**: Dark/light theme toggle button, Login/Register button (or username + dropdown
   when logged in).
 - **Active link**: The currently active page link is visually highlighted (underline, bold, or

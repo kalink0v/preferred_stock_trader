@@ -500,6 +500,10 @@ class SecuritySummary(BaseModel):
     symbol: str
     company_name: str
     sector: str | None = None
+    result_type: str = "preferred"  # "preferred" | "common"
+    fi_type: str | None = None  # "PFD" | "ETD" | "CONV" | None (for common stocks)
+    rate_type: str | None = None  # "Fixed" | "Float" | "Fixed-to-Float" | None
+    cy: float | None = None  # Current yield from calculated_metrics
 
 
 @router.get("/securities", response_model=PaginatedSecuritiesResponse)
@@ -924,33 +928,108 @@ async def search_securities(
     limit: int = Query(10, ge=1, le=20),
     db: AsyncSession = Depends(get_db),
 ) -> list[SecuritySummary]:
+    from routers.dashboard import _clean_company_name
+
     query = q.strip()
     if len(query) < 2:
         return []
 
     symbol_prefix = f"{query.upper()}%"
     company_contains = f"%{query}%"
-    rank_symbol_match = case((func.upper(Security.symbol).like(symbol_prefix), 0), else_=1)
-    stmt = (
-        select(Security.symbol, Security.company_name, Security.sector)
+
+    # --- Preferred stocks / baby bonds (with fi_type, rate_type, cy) ---
+    rank_preferred = case((func.upper(Security.symbol).like(symbol_prefix), 0), else_=1)
+    preferred_stmt = (
+        select(
+            Security.symbol,
+            Security.company_name,
+            Security.sector,
+            Security.fi_type,
+            Security.rate_type,
+            CalculatedMetric.cy,
+            rank_preferred.label("rank"),
+        )
+        .outerjoin(CalculatedMetric, CalculatedMetric.security_id == Security.id)
         .where(
             or_(
                 func.upper(Security.symbol).like(symbol_prefix),
                 Security.company_name.ilike(company_contains),
             )
         )
-        .order_by(rank_symbol_match.asc(), Security.symbol.asc())
         .limit(limit)
     )
-    result = await db.execute(stmt)
-    return [
-        SecuritySummary(
-            symbol=row.symbol,
-            company_name=row.company_name,
-            sector=row.sector,
+
+    # --- Common stocks: fetch all matching (common_stock_symbol, company_name, sector) rows ---
+    # We'll deduplicate in Python and clean the names there.
+    common_stmt = (
+        select(
+            Security.common_stock_symbol,
+            Security.company_name,
+            Security.sector,
         )
-        for row in result.all()
-    ]
+        .where(
+            Security.common_stock_symbol.isnot(None),
+            or_(
+                func.upper(Security.common_stock_symbol).like(symbol_prefix),
+                Security.company_name.ilike(company_contains),
+            ),
+        )
+    )
+
+    preferred_result = await db.execute(preferred_stmt)
+    common_result = await db.execute(common_stmt)
+
+    preferred_rows = preferred_result.all()
+
+    # Deduplicate common stocks: one entry per common_stock_symbol, shortest cleaned name wins
+    common_map: dict[str, tuple[str, str | None]] = {}  # symbol -> (clean_name, sector)
+    for row in common_result.all():
+        sym = row.common_stock_symbol
+        cleaned = _clean_company_name(row.company_name) or row.company_name
+        if sym not in common_map or len(cleaned) < len(common_map[sym][0]):
+            common_map[sym] = (cleaned, row.sector)
+
+    # Sort commons: symbol-prefix matches first, then alphabetically
+    def _common_rank(sym: str) -> tuple[int, str]:
+        return (0 if sym.upper().startswith(query.upper()) else 1, sym)
+
+    sorted_commons = sorted(common_map.items(), key=lambda kv: _common_rank(kv[0]))
+
+    results: list[SecuritySummary] = []
+
+    # Interleave preferred (ranked) first, then fill remaining slots with commons
+    for row in preferred_rows:
+        results.append(
+            SecuritySummary(
+                symbol=row.symbol,
+                company_name=row.company_name,
+                sector=row.sector,
+                fi_type=row.fi_type,
+                rate_type=row.rate_type,
+                cy=float(row.cy) if row.cy is not None else None,
+                result_type="preferred",
+            )
+        )
+
+    for sym, (name, sector) in sorted_commons:
+        results.append(
+            SecuritySummary(
+                symbol=sym,
+                company_name=name,
+                sector=sector,
+                fi_type=None,
+                result_type="common",
+            )
+        )
+
+    # Sort combined: symbol-prefix matches first, preferred before common on equal rank
+    def _result_rank(r: SecuritySummary) -> tuple[int, int, str]:
+        symbol_match = 0 if r.symbol.upper().startswith(query.upper()) else 1
+        type_order = 0 if r.result_type == "preferred" else 1
+        return (symbol_match, type_order, r.symbol)
+
+    results.sort(key=_result_rank)
+    return results[:limit]
 
 
 # ---------------------------------------------------------------------------

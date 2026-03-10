@@ -349,7 +349,7 @@ Full detail record for a single security. Returns all fields including ETF holdi
 
 ### `GET /api/securities/search`
 
-Lightweight symbol/name search for autocomplete inputs (e.g., Portfolio "Add Position", Yield Calculator "Load from Symbol").
+Lightweight symbol/name search for the global header search bar and autocomplete inputs (e.g., Portfolio "Add Position", Yield Calculator "Load from Symbol"). Returns both preferred/ETD/CONV securities **and** common stock parent tickers in a single ranked list.
 
 - **Auth**: Public
 - **Cache**: None (fast query, no cache needed)
@@ -364,10 +364,36 @@ Lightweight symbol/name search for autocomplete inputs (e.g., Portfolio "Add Pos
 **Response** `200 OK`:
 ```json
 [
-  { "symbol": "ABRpD", "company_name": "Arbor Realty Trust, Inc. 6.375% Series D...", "sector": "MORTGAGE" },
-  { "symbol": "ABRpE", "company_name": "Arbor Realty Trust, Inc. 6.25% Series E...", "sector": "MORTGAGE" }
+  {
+    "symbol": "ABRpD",
+    "company_name": "Arbor Realty Trust, Inc. 6.375% Series D...",
+    "sector": "MORTGAGE",
+    "result_type": "preferred",
+    "fi_type": "PFD",
+    "rate_type": "Fix",
+    "cy": 7.23
+  },
+  {
+    "symbol": "ABR",
+    "company_name": "Arbor Realty Trust",
+    "sector": "MORTGAGE",
+    "result_type": "common",
+    "fi_type": null,
+    "rate_type": null,
+    "cy": null
+  }
 ]
 ```
+
+**`result_type`** values:
+- `"preferred"` — preferred stock, baby bond, or convertible security from the `securities` table
+- `"common"` — parent company common stock ticker (derived from `securities.common_stock_symbol`)
+
+**`fi_type`** values (preferred only): `"PFD"` · `"ETD"` · `"CONV"` · `null`
+
+**`rate_type`** values (preferred only): `"Fix"` · `"Float"` · `"Fix-Float"` · `"Fix-Reset"` · `"Special"` · `null`
+
+**Sorting**: Symbol-prefix matches rank first; within the same rank, preferred securities sort before common stocks, then alphabetically by symbol. Common stock company names are cleaned of coupon/series suffixes (e.g. "Arbor Realty Trust 6.375% Series D…" → "Arbor Realty Trust").
 
 ---
 

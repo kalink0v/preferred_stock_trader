@@ -240,7 +240,6 @@ const ALL_COLUMNS: { field: string; headerName: string }[] = [
   { field: "benchmark_type", headerName: "Benchmark" },
   { field: "benchmark_rate", headerName: "Benchmark Rate" },
   { field: "fixed_rate", headerName: "Fixed Rate" },
-  { field: "fixed_rate", headerName: "Fixed Rate" },
   { field: "arrc_value", headerName: "ARRC" },
   { field: "min_rate", headerName: "Min Rate" },
   { field: "max_rate", headerName: "Max Rate" },

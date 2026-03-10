@@ -722,6 +722,27 @@ LLM-powered classification pipeline that tags news articles and SEC filings with
 
 ---
 
+## Global Header Search Bar ✅
+
+### Phase 1: Initial Implementation
+- [x] **S1.1** `GlobalSearch` component (`frontend/src/components/GlobalSearch.tsx`): compact search input in the header between nav links and auth controls. Debounced 250ms, min 2 characters to trigger.
+- [x] **S1.2** Autocomplete dropdown: queries `GET /api/securities/search?q={query}&limit=10`. Keyboard navigation (↑/↓ arrows, Enter to select, Escape to close). Click-outside closes dropdown.
+- [x] **S1.3** Enter key behaviour: navigates to the highlighted result, or if none highlighted goes to the first result, or falls back to `/screener?search={query}` when no results.
+
+### Phase 2: Common Stocks + FI Type Badges
+- [x] **S2.1** Backend: `GET /api/securities/search` extended with `UNION`-style query — preferred/ETD/CONV from `securities` table **plus** parent common stock tickers from `common_stock_symbol`. Returns `result_type: "preferred" | "common"`.
+- [x] **S2.2** Common stock company names cleaned of coupon/series suffixes using `_clean_company_name()` (same regex as calendar earnings). Deduplication: one entry per `common_stock_symbol`, shortest cleaned name wins.
+- [x] **S2.3** Navigation: preferred/ETD/CONV → `/security/{symbol}`; common stocks → `/stock/{symbol}`.
+- [x] **S2.4** Type badges: `PFD` (blue) · `ETD` (violet) · `Conv` (teal) · `Common` (amber).
+
+### Phase 3: Rate Type + CY Badges
+- [x] **S3.1** Backend: `SecuritySummary` extended with `fi_type`, `rate_type`, and `cy`. Preferred query joins `calculated_metrics` for live CY. Common stock rows return `null` for all three.
+- [x] **S3.2** Rate type badges (preferred/ETD/CONV only): `Fixed` (slate) · `Float` (cyan) · `Fix→Float` (orange) · `Fix-Reset` (yellow) · `Special` (pink). Exact match against DB values (`Fix`, `Float`, `Fix-Float`, `Fix-Reset`, `Special`).
+- [x] **S3.3** CY displayed in green (e.g. `6.54%`) in the right column of each dropdown row. Hidden for common stocks and securities with no calculated yield.
+- [x] **S3.4** Screener `ALL_COLUMNS` duplicate `fixed_rate` entry removed (was causing React key warning).
+
+---
+
 ## Milestone Summary Update
 
 The summary table at the bottom of this file should show M39 as Complete.
