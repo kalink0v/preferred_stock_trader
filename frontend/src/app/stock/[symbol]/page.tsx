@@ -335,6 +335,21 @@ export default function CommonStockPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
+  // Market Events badge — count of high-impact events in last 30 days
+  const [marketEventCount, setMarketEventCount] = useState<number>(0);
+
+  useEffect(() => {
+    if (!symbol) return;
+    const fromDate = new Date();
+    fromDate.setDate(fromDate.getDate() - 30);
+    const fromStr = fromDate.toISOString().slice(0, 10);
+    apiGet<{ markers: unknown[] }>(
+      `/api/news/chart-markers?symbol=${encodeURIComponent(symbol)}&from_date=${fromStr}`
+    )
+      .then((d) => setMarketEventCount(d.markers.length))
+      .catch(() => setMarketEventCount(0));
+  }, [symbol]);
+
   useEffect(() => {
     if (!symbol) return;
     setLoading(true);
@@ -434,13 +449,27 @@ export default function CommonStockPage() {
                     ({Math.abs(changePct).toFixed(2)}%)
                   </span>
                 )}
+                {marketEventCount > 0 && (
+                  <a
+                    href="#price-chart"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-950/70 border border-red-800/60 text-red-300 text-xs font-medium hover:bg-red-900/60 transition-colors"
+                    title="High-impact market events in the last 30 days — click to view on chart"
+                  >
+                    <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse flex-shrink-0" />
+                    {marketEventCount} market-moving event{marketEventCount !== 1 ? "s" : ""}
+                  </a>
+                )}
               </div>
             </div>
           ) : null}
         </div>
 
         {/* Price Chart — hide when there's a terminal error (unknown symbol) */}
-        {!error && <PriceChart symbol={symbol} />}
+        {!error && (
+          <div id="price-chart">
+            <PriceChart symbol={symbol} />
+          </div>
+        )}
 
         {/* Fundamentals Grid — hide when there's a terminal error */}
         {!error && (

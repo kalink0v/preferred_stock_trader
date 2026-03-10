@@ -30,7 +30,7 @@ from typing import Sequence
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
@@ -349,13 +349,23 @@ async def get_chart_markers(
         except ValueError:
             raise HTTPException(status_code=422, detail=f"Invalid to_date format: {to_date!r}. Expected YYYY-MM-DD.")
 
-    # ── Query 1: high-impact news articles ───────────────────────────────────
+    # ── Query 1: high-impact + earnings-coverage news articles ───────────────
+    # Include "high" always, plus "medium" for earnings_coverage / earnings_transcript
+    # categories (these are important for preferred holders but not as urgent as
+    # dividend cuts or downgrades, so they were classified medium).
+    _EARNINGS_CATEGORIES = ("earnings_coverage", "earnings_transcript")
     base_symbol_condition = or_(
         NewsArticle.tagged_symbols.contains([resolved_common]),
         NewsArticle.affected_preferred_tickers.contains([sym_upper]),
     )
     news_conditions = [
-        NewsArticle.impact_level == "high",
+        or_(
+            NewsArticle.impact_level == "high",
+            and_(
+                NewsArticle.impact_level == "medium",
+                NewsArticle.impact_category.in_(_EARNINGS_CATEGORIES),
+            ),
+        ),
         base_symbol_condition,
     ]
     if from_dt is not None:
@@ -393,13 +403,19 @@ async def get_chart_markers(
             )
         )
 
-    # ── Query 2: high-impact SEC filing classifications ───────────────────────
+    # ── Query 2: high-impact + earnings-coverage SEC filing classifications ───
     sec_symbol_condition = or_(
         SecFilingClassification.symbol == resolved_common,
         SecFilingClassification.affected_preferred_tickers.contains([sym_upper]),
     )
     sec_conditions = [
-        SecFilingClassification.impact_level == "high",
+        or_(
+            SecFilingClassification.impact_level == "high",
+            and_(
+                SecFilingClassification.impact_level == "medium",
+                SecFilingClassification.impact_category.in_(_EARNINGS_CATEGORIES),
+            ),
+        ),
         sec_symbol_condition,
     ]
     # filing_date is stored as "YYYY-MM-DD" string — compare lexicographically

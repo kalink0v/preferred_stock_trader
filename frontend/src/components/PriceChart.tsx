@@ -198,9 +198,10 @@ type MarkerPopoverProps = {
   articles: ChartNewsMarker[];
   onClose: () => void;
   symbol: string;
+  isCommonStock: boolean;
 };
 
-function MarkerPopover({ articles, onClose, symbol }: MarkerPopoverProps) {
+function MarkerPopover({ articles, onClose, symbol, isCommonStock }: MarkerPopoverProps) {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -260,7 +261,9 @@ function MarkerPopover({ articles, onClose, symbol }: MarkerPopoverProps) {
         )}
         {art.affected_tickers.length > 0 && (
           <div className="flex flex-wrap items-center gap-1">
-            <span className="text-slate-500 uppercase tracking-wide text-[9px]">Affected:</span>
+            <span className="text-slate-500 uppercase tracking-wide text-[9px]">
+              {isCommonStock ? "Preferred Issues Affected:" : "Affected:"}
+            </span>
             {art.affected_tickers.map((t) => (
               <Link
                 key={t}
@@ -315,7 +318,9 @@ function MarkerPopover({ articles, onClose, symbol }: MarkerPopoverProps) {
         )}
         {art.affected_tickers.length > 0 && (
           <div className="flex flex-wrap items-center gap-1">
-            <span className="text-slate-500 uppercase tracking-wide text-[9px]">Affected:</span>
+            <span className="text-slate-500 uppercase tracking-wide text-[9px]">
+              {isCommonStock ? "Preferred Issues Affected:" : "Affected:"}
+            </span>
             {art.affected_tickers.map((t) => (
               <Link
                 key={t}
@@ -791,6 +796,7 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
           <MarkerPopover
             articles={popoverArticles}
             symbol={symbol}
+            isCommonStock={!/p[A-Za-z0-9]/.test(symbol)}
             onClose={() => setPopoverDate(null)}
           />
         )}

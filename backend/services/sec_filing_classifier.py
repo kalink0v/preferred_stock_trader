@@ -837,29 +837,20 @@ async def classify_filing(
     # -------- 10-K / 10-Q (keyword scan only, no fetch, no LLM) ------------
     if form in ("10-K", "10-Q", "10-K/A", "10-Q/A"):
         kw = prefilter_article(headline=f"{company} {form_type}", summary=desc)
-        if kw["keyword_score"] >= LLM_THRESHOLD:
-            return SecFilingClassificationResult(
-                impact_level="high",
-                impact_category="earnings_coverage",
-                impact_reason=(
-                    f"Annual/quarterly report with preferred-relevant keywords "
-                    f"({', '.join(kw['matched_categories'])}) — review for dividend coverage data."
-                ),
-                classified_by="keyword_only",
-                affected_tickers=[],
-                expected_price_move="unknown",
-                matched_8k_items=[],
-                keyword_score=kw["keyword_score"],
-                matched_categories=kw["matched_categories"],
-                llm_used=False,
-            )
+        # All 10-K/10-Q filings for tracked companies are earnings-relevant.
+        # FMP rarely supplies a useful description, so keyword hits are unreliable.
+        # Use "high" when preferred keywords fire, "medium" otherwise (never "low").
+        impact = "high" if kw["keyword_score"] >= LLM_THRESHOLD else "medium"
         return SecFilingClassificationResult(
-            impact_level="low",
-            impact_category="routine_report",
-            impact_reason="Routine annual or quarterly report with no preferred-specific keywords detected.",
+            impact_level=impact,
+            impact_category="earnings_coverage",
+            impact_reason=(
+                f"Annual/quarterly report — review for dividend coverage, payout ratios, "
+                f"and preferred distribution safety."
+            ),
             classified_by="keyword_only",
             affected_tickers=[],
-            expected_price_move="neutral",
+            expected_price_move="unknown",
             matched_8k_items=[],
             keyword_score=kw["keyword_score"],
             matched_categories=kw["matched_categories"],
