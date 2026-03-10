@@ -815,8 +815,11 @@ async def classify_filing(
     if form in ("424B5", "424B2", "424B3", "424B4", "424B7"):
         kw = prefilter_article(headline=f"{company} {form_type}", summary=desc)
 
-        # Step 1: big-bank MTN blocklist — no fetch, no LLM
-        if form == "424B2" and _is_big_bank_mtn(cik, filing_url):
+        # Step 1: big-bank MTN blocklist — applies to ALL 424B* variants.
+        # JPM, BAC, WFC, GS, C, MS etc. use 424B2/B3/B5/B7 interchangeably for
+        # structured note programs.  If the CIK is on the blocklist, block it
+        # regardless of the exact sub-form.
+        if _is_big_bank_mtn(cik, filing_url):
             return SecFilingClassificationResult(
                 impact_level="low",
                 impact_category="structured_note",
