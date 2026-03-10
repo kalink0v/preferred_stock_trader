@@ -35,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import get_db
 from models.news_article import NewsArticle
+from models.sec_filing_classification import SecFilingClassification
 from models.security import Security
 from services.news_classifier import ALL_SECTIONS, SECTION_OTHER
 
@@ -282,7 +283,7 @@ async def get_market_moving_news(
 
 
 # ---------------------------------------------------------------------------
-# GET /api/news/chart-markers  (39.27)
+# GET /api/news/chart-markers  (39.27, extended in 39.40 for SEC filings)
 # ---------------------------------------------------------------------------
 
 class ChartMarker(BaseModel):
@@ -294,8 +295,11 @@ class ChartMarker(BaseModel):
     expected_price_move: str | None
     source_url: str
     source_name: str | None
-    article_id: int
+    article_id: int         # news article id, or negative SEC filing classification id
     affected_tickers: list[str]
+    # Phase 11: source type differentiation
+    source_type: str        # "news" or "sec_filing"
+    form_type: str | None   # e.g. "8-K", "424B5" — null for news markers
 
 
 class ChartMarkersResponse(BaseModel):
@@ -311,15 +315,18 @@ async def get_chart_markers(
     db: AsyncSession = Depends(get_db),
 ) -> ChartMarkersResponse:
     """
-    Returns high-impact news articles for the given symbol formatted as chart
-    event markers suitable for overlaying on a Lightweight Charts price chart.
+    Returns high-impact event markers for the given symbol formatted for
+    overlaying on a Lightweight Charts price chart.
 
-    Only impact_level='high' articles are returned (the most actionable events).
+    Includes both news articles (impact_level='high') and SEC filing
+    classifications (impact_level='high'), distinguished by source_type.
+
+    Only impact_level='high' events are returned (the most actionable).
     Date range is inclusive. If omitted, no date filter is applied.
 
     The `date` field is truncated to YYYY-MM-DD so it aligns with daily candle
-    bar timestamps. When multiple articles share the same date they are all
-    returned — the frontend merges them into a single marker with a count label.
+    bar timestamps. Multiple events on the same date are all returned — the
+    frontend merges them into a single marker with a count label.
     """
     response.headers["Cache-Control"] = "max-age=120, stale-while-revalidate=60"
 
@@ -337,40 +344,37 @@ async def get_chart_markers(
             raise HTTPException(status_code=422, detail=f"Invalid from_date format: {from_date!r}. Expected YYYY-MM-DD.")
     if to_date:
         try:
-            # End of day for to_date
             parsed_to = date.fromisoformat(to_date)
             to_dt = datetime(parsed_to.year, parsed_to.month, parsed_to.day, 23, 59, 59, tzinfo=timezone.utc)
         except ValueError:
             raise HTTPException(status_code=422, detail=f"Invalid to_date format: {to_date!r}. Expected YYYY-MM-DD.")
 
-    # Query: high-impact articles tagged with resolved common symbol OR
-    # affected_preferred_tickers contains the exact preferred ticker
+    # ── Query 1: high-impact news articles ───────────────────────────────────
     base_symbol_condition = or_(
         NewsArticle.tagged_symbols.contains([resolved_common]),
         NewsArticle.affected_preferred_tickers.contains([sym_upper]),
     )
-    conditions = [
+    news_conditions = [
         NewsArticle.impact_level == "high",
         base_symbol_condition,
     ]
     if from_dt is not None:
-        conditions.append(NewsArticle.published_at >= from_dt)
+        news_conditions.append(NewsArticle.published_at >= from_dt)
     if to_dt is not None:
-        conditions.append(NewsArticle.published_at <= to_dt)
+        news_conditions.append(NewsArticle.published_at <= to_dt)
 
-    stmt = (
+    news_stmt = (
         select(NewsArticle)
-        .where(*conditions)
+        .where(*news_conditions)
         .order_by(NewsArticle.published_at.asc())
         .limit(100)
     )
-    articles: Sequence[NewsArticle] = (await db.execute(stmt)).scalars().all()
+    articles = (await db.execute(news_stmt)).scalars().all()
 
     markers: list[ChartMarker] = []
     for art in articles:
         if art.published_at is None:
             continue
-        # Truncate to date-only for chart alignment
         date_str = art.published_at.strftime("%Y-%m-%d")
         markers.append(
             ChartMarker(
@@ -384,8 +388,59 @@ async def get_chart_markers(
                 source_name=art.source_name,
                 article_id=art.id,
                 affected_tickers=list(art.affected_preferred_tickers or []),
+                source_type="news",
+                form_type=None,
             )
         )
+
+    # ── Query 2: high-impact SEC filing classifications ───────────────────────
+    sec_symbol_condition = or_(
+        SecFilingClassification.symbol == resolved_common,
+        SecFilingClassification.affected_preferred_tickers.contains([sym_upper]),
+    )
+    sec_conditions = [
+        SecFilingClassification.impact_level == "high",
+        sec_symbol_condition,
+    ]
+    # filing_date is stored as "YYYY-MM-DD" string — compare lexicographically
+    if from_date:
+        sec_conditions.append(SecFilingClassification.filing_date >= from_date)
+    if to_date:
+        sec_conditions.append(SecFilingClassification.filing_date <= to_date)
+
+    sec_stmt = (
+        select(SecFilingClassification)
+        .where(*sec_conditions)
+        .order_by(SecFilingClassification.filing_date.asc())
+        .limit(100)
+    )
+    sec_filings = (await db.execute(sec_stmt)).scalars().all()
+
+    for filing in sec_filings:
+        if not filing.filing_date:
+            continue
+        # Format category as readable headline: "8-K: Material Agreement Termination"
+        category_display = (filing.impact_category or "general").replace("_", " ").title()
+        headline = f"{filing.form_type or 'SEC Filing'}: {category_display}"
+        markers.append(
+            ChartMarker(
+                date=filing.filing_date,
+                impact_level=filing.impact_level or "high",
+                impact_category=filing.impact_category,
+                headline=headline,
+                reason=filing.impact_reason,
+                expected_price_move=filing.expected_price_move,
+                source_url=filing.filing_url,
+                source_name="SEC EDGAR",
+                article_id=-filing.id,   # negative to avoid collision with news IDs
+                affected_tickers=list(filing.affected_preferred_tickers or []),
+                source_type="sec_filing",
+                form_type=filing.form_type,
+            )
+        )
+
+    # ── Merge and sort by date ascending ─────────────────────────────────────
+    markers.sort(key=lambda m: m.date)
 
     return ChartMarkersResponse(markers=markers)
 

@@ -66,6 +66,9 @@ export type ChartNewsMarker = {
   source_name: string | null;
   article_id: number;
   affected_tickers: string[];
+  // Phase 11: source type differentiation
+  source_type: "news" | "sec_filing";
+  form_type: string | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -119,14 +122,50 @@ function buildMarkerDateMap(
 
 /**
  * Map impact_category to marker shape and label for Lightweight Charts.
+ * SEC filing markers use square shapes to distinguish from news circle markers.
  */
-function categoryToMarkerStyle(category: string | null): {
+function categoryToMarkerStyle(
+  category: string | null,
+  sourceType: "news" | "sec_filing" = "news",
+): {
   shape: "circle" | "square" | "arrowUp" | "arrowDown";
   color: string;
   textColor: string;
   label: string;
 } {
   const cat = (category ?? "").toLowerCase();
+  const isSec = sourceType === "sec_filing";
+
+  // ── SEC-specific categories ──────────────────────────────────────────────
+  if (isSec) {
+    if (cat === "material_agreement_termination")
+      return { shape: "square", color: "#ef4444", textColor: "#fff", label: "8K" };
+    if (cat === "bankruptcy_receivership")
+      return { shape: "square", color: "#ef4444", textColor: "#fff", label: "!" };
+    if (cat === "default_triggering_event")
+      return { shape: "square", color: "#ef4444", textColor: "#fff", label: "DEF" };
+    if (cat === "delisting_notice" || cat === "preferred_delisting")
+      return { shape: "arrowDown", color: "#ef4444", textColor: "#fff", label: "DEL" };
+    if (cat === "rights_modification")
+      return { shape: "square", color: "#f97316", textColor: "#fff", label: "MOD" };
+    if (cat === "financial_restatement")
+      return { shape: "square", color: "#ef4444", textColor: "#fff", label: "RST" };
+    if (cat === "preferred_issuance" || cat === "listed_notes")
+      return { shape: "square", color: "#f59e0b", textColor: "#fff", label: "NEW" };
+    if (cat === "preferred_conversion")
+      return { shape: "square", color: "#f97316", textColor: "#fff", label: "CVT" };
+    if (cat === "earnings_coverage")
+      return { shape: "square", color: "#f59e0b", textColor: "#fff", label: "ERN" };
+    // SEC categories that overlap with news — use square to distinguish
+    if (cat.includes("redemption") || cat === "redemption_notice")
+      return { shape: "square", color: "#f97316", textColor: "#fff", label: "R" };
+    if (cat.includes("dividend") && (cat.includes("suspend") || cat.includes("defer") || cat.includes("omit") || cat.includes("cut")))
+      return { shape: "square", color: "#ef4444", textColor: "#fff", label: "D" };
+    // All other SEC categories
+    return { shape: "square", color: "#64748b", textColor: "#fff", label: "SEC" };
+  }
+
+  // ── News categories ───────────────────────────────────────────────────────
   if (cat.includes("dividend") && (cat.includes("cut") || cat.includes("suspend") || cat.includes("defer") || cat.includes("omit"))) {
     return { shape: "circle", color: "#ef4444", textColor: "#fff", label: "D" };
   }
@@ -182,10 +221,138 @@ function MarkerPopover({ articles, onClose, symbol }: MarkerPopoverProps) {
   if (articles.length === 0) return null;
   const dateLabel = articles[0].date;
 
+  const newsArticles = articles.filter((a) => a.source_type !== "sec_filing");
+  const secFilings = articles.filter((a) => a.source_type === "sec_filing");
+  const hasBothTypes = newsArticles.length > 0 && secFilings.length > 0;
+
+  function EntryBadge({ art }: { art: ChartNewsMarker }) {
+    const style = categoryToMarkerStyle(art.impact_category, art.source_type);
+    return (
+      <span
+        className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold text-white"
+        style={{ backgroundColor: style.color }}
+      >
+        {fmtCategory(art.impact_category) || "High Impact"}
+      </span>
+    );
+  }
+
+  function NewsEntry({ art }: { art: ChartNewsMarker }) {
+    return (
+      <div className="px-3 py-3 space-y-1.5">
+        <div className="flex items-center gap-1.5">
+          <EntryBadge art={art} />
+        </div>
+        <a
+          href={art.source_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block text-slate-100 hover:text-sky-300 leading-snug font-medium transition-colors"
+        >
+          {art.headline}
+        </a>
+        {art.reason && <p className="text-slate-400 leading-relaxed">{art.reason}</p>}
+        {art.expected_price_move && (
+          <div className="flex items-center gap-1.5 text-slate-400">
+            <span className="text-slate-500">Expected move:</span>
+            <span className="font-mono text-slate-200">{art.expected_price_move}</span>
+          </div>
+        )}
+        {art.affected_tickers.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-slate-500 uppercase tracking-wide text-[9px]">Affected:</span>
+            {art.affected_tickers.map((t) => (
+              <Link
+                key={t}
+                href={`/security/${t}`}
+                onClick={onClose}
+                className="text-[10px] px-1.5 py-0.5 rounded bg-violet-900/60 text-violet-300 border border-violet-700/40 hover:bg-violet-800/60 transition-colors font-medium"
+              >
+                {t}
+              </Link>
+            ))}
+          </div>
+        )}
+        <div className="flex items-center gap-2 pt-0.5">
+          <span className="text-slate-600">{art.source_name ?? "Unknown"}</span>
+          <Link
+            href={`/news?symbol=${encodeURIComponent(symbol)}`}
+            onClick={onClose}
+            className="text-sky-400 hover:text-sky-300 ml-auto transition-colors"
+          >
+            View in News →
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  function SecFilingEntry({ art }: { art: ChartNewsMarker }) {
+    return (
+      <div className="px-3 py-3 space-y-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <EntryBadge art={art} />
+          {art.form_type && (
+            <span className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-700 text-slate-300 border border-slate-600">
+              {art.form_type}
+            </span>
+          )}
+        </div>
+        <a
+          href={art.source_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block text-slate-100 hover:text-sky-300 leading-snug font-medium transition-colors"
+        >
+          {art.headline}
+        </a>
+        {art.reason && <p className="text-slate-400 leading-relaxed">{art.reason}</p>}
+        {art.expected_price_move && art.expected_price_move !== "unknown" && (
+          <div className="flex items-center gap-1.5 text-slate-400">
+            <span className="text-slate-500">Expected move:</span>
+            <span className="font-mono text-slate-200">{art.expected_price_move}</span>
+          </div>
+        )}
+        {art.affected_tickers.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1">
+            <span className="text-slate-500 uppercase tracking-wide text-[9px]">Affected:</span>
+            {art.affected_tickers.map((t) => (
+              <Link
+                key={t}
+                href={`/security/${t}`}
+                onClick={onClose}
+                className="text-[10px] px-1.5 py-0.5 rounded bg-violet-900/60 text-violet-300 border border-violet-700/40 hover:bg-violet-800/60 transition-colors font-medium"
+              >
+                {t}
+              </Link>
+            ))}
+          </div>
+        )}
+        <div className="flex items-center gap-2 pt-0.5">
+          <a
+            href={art.source_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-slate-500 hover:text-slate-300 transition-colors"
+          >
+            View on SEC ↗
+          </a>
+          <Link
+            href={`/sec-filings?symbol=${encodeURIComponent(symbol)}`}
+            onClick={onClose}
+            className="text-sky-400 hover:text-sky-300 ml-auto transition-colors"
+          >
+            View all filings →
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={ref}
-      className="absolute z-50 top-2 right-2 w-80 max-h-[340px] overflow-y-auto rounded-xl border border-red-800/60 bg-slate-950 shadow-2xl text-xs"
+      className="absolute z-50 top-2 right-2 w-80 max-h-[400px] overflow-y-auto rounded-xl border border-red-800/60 bg-slate-950 shadow-2xl text-xs"
       style={{ backdropFilter: "blur(4px)" }}
     >
       {/* Header */}
@@ -206,76 +373,30 @@ function MarkerPopover({ articles, onClose, symbol }: MarkerPopoverProps) {
         </button>
       </div>
 
-      {/* Articles */}
+      {/* Entries, grouped by type when both present */}
       <div className="divide-y divide-slate-800">
-        {articles.map((art) => {
-          const style = categoryToMarkerStyle(art.impact_category);
-          return (
-            <div key={art.article_id} className="px-3 py-3 space-y-1.5">
-              {/* Badge */}
-              <div className="flex items-center gap-1.5">
-                <span
-                  className="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold text-white"
-                  style={{ backgroundColor: style.color }}
-                >
-                  {fmtCategory(art.impact_category) || "High Impact"}
-                </span>
-              </div>
-
-              {/* Headline */}
-              <a
-                href={art.source_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="block text-slate-100 hover:text-sky-300 leading-snug font-medium transition-colors"
-              >
-                {art.headline}
-              </a>
-
-              {/* Reason */}
-              {art.reason && (
-                <p className="text-slate-400 leading-relaxed">{art.reason}</p>
-              )}
-
-              {/* Price move */}
-              {art.expected_price_move && (
-                <div className="flex items-center gap-1.5 text-slate-400">
-                  <span className="text-slate-500">Expected move:</span>
-                  <span className="font-mono text-slate-200">{art.expected_price_move}</span>
-                </div>
-              )}
-
-              {/* Affected tickers */}
-              {art.affected_tickers.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1">
-                  <span className="text-slate-500 uppercase tracking-wide text-[9px]">Affected:</span>
-                  {art.affected_tickers.map((t) => (
-                    <Link
-                      key={t}
-                      href={`/security/${t}`}
-                      onClick={onClose}
-                      className="text-[10px] px-1.5 py-0.5 rounded bg-violet-900/60 text-violet-300 border border-violet-700/40 hover:bg-violet-800/60 transition-colors font-medium"
-                    >
-                      {t}
-                    </Link>
-                  ))}
-                </div>
-              )}
-
-              {/* Footer links */}
-              <div className="flex items-center gap-2 pt-0.5">
-                <span className="text-slate-600">{art.source_name ?? "Unknown"}</span>
-                <Link
-                  href={`/news?symbol=${encodeURIComponent(symbol)}`}
-                  onClick={onClose}
-                  className="text-sky-400 hover:text-sky-300 ml-auto transition-colors"
-                >
-                  View in News →
-                </Link>
-              </div>
+        {hasBothTypes ? (
+          <>
+            <div className="px-3 pt-2 pb-0.5">
+              <span className="text-[9px] uppercase tracking-widest text-slate-500 font-semibold">News Events</span>
             </div>
-          );
-        })}
+            {newsArticles.map((art) => (
+              <NewsEntry key={art.article_id} art={art} />
+            ))}
+            <div className="px-3 pt-2 pb-0.5">
+              <span className="text-[9px] uppercase tracking-widest text-slate-500 font-semibold">SEC Filings</span>
+            </div>
+            {secFilings.map((art) => (
+              <SecFilingEntry key={art.article_id} art={art} />
+            ))}
+          </>
+        ) : (
+          articles.map((art) =>
+            art.source_type === "sec_filing"
+              ? <SecFilingEntry key={art.article_id} art={art} />
+              : <NewsEntry key={art.article_id} art={art} />
+          )
+        )}
       </div>
     </div>
   );
@@ -532,7 +653,7 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
     const lwMarkers: SeriesMarker<Time>[] = [];
     for (const [d, arts] of [...dateMap.entries()].sort(([a], [b]) => (a < b ? -1 : 1))) {
       const count = arts.length;
-      const style = categoryToMarkerStyle(arts[0].impact_category);
+      const style = categoryToMarkerStyle(arts[0].impact_category, arts[0].source_type);
       lwMarkers.push({
         time: d as Time,
         position: "aboveBar",

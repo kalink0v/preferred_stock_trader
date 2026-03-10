@@ -1208,6 +1208,9 @@ async def get_security_chart(
     Tries FMP API first; falls back to the price_history DB table.
     """
     sym = symbol.strip().upper()
+    # Preserve original casing for FMP API — _primary_fmp_symbol needs the lowercase 'p'
+    # in preferred tickers (e.g. "CHMIpA") to produce the correct "CHMI-PA" FMP format.
+    sym_original_case = symbol.strip()
     days = _RANGE_DAYS.get(range, 380)
     today = date.today()
     from_date = (today - timedelta(days=days)).isoformat()
@@ -1219,7 +1222,7 @@ async def get_security_chart(
 
     if fmp is not None:
         try:
-            bars = fmp.fetch_historical_prices(sym, from_date, to_date)
+            bars = fmp.fetch_historical_prices(sym_original_case, from_date, to_date)
             bars_sorted = sorted(bars, key=lambda b: b.date)
             candles = [
                 OHLCBar(
