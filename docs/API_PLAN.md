@@ -371,7 +371,8 @@ Lightweight symbol/name search for the global header search bar and autocomplete
     "result_type": "preferred",
     "fi_type": "PFD",
     "rate_type": "Fix",
-    "cy": 7.23
+    "cy": 7.23,
+    "is_suspended": false
   },
   {
     "symbol": "ABR",
@@ -380,7 +381,8 @@ Lightweight symbol/name search for the global header search bar and autocomplete
     "result_type": "common",
     "fi_type": null,
     "rate_type": null,
-    "cy": null
+    "cy": null,
+    "is_suspended": false
   }
 ]
 ```
@@ -392,6 +394,8 @@ Lightweight symbol/name search for the global header search bar and autocomplete
 **`fi_type`** values (preferred only): `"PFD"` · `"ETD"` · `"CONV"` · `null`
 
 **`rate_type`** values (preferred only): `"Fix"` · `"Float"` · `"Fix-Float"` · `"Fix-Reset"` · `"Special"` · `null`
+
+**`is_suspended`**: `true` when the security's dividend is suspended. The frontend renders the CY in red with strikethrough and shows a "Suspended" badge.
 
 **Sorting**: Symbol-prefix matches rank first; within the same rank, preferred securities sort before common stocks, then alphabetically by symbol. Common stock company names are cleaned of coupon/series suffixes (e.g. "Arbor Realty Trust 6.375% Series D…" → "Arbor Realty Trust").
 

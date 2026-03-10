@@ -504,6 +504,7 @@ class SecuritySummary(BaseModel):
     fi_type: str | None = None  # "PFD" | "ETD" | "CONV" | None (for common stocks)
     rate_type: str | None = None  # "Fixed" | "Float" | "Fixed-to-Float" | None
     cy: float | None = None  # Current yield from calculated_metrics
+    is_suspended: bool = False  # Dividend suspended flag
 
 
 @router.get("/securities", response_model=PaginatedSecuritiesResponse)
@@ -946,6 +947,7 @@ async def search_securities(
             Security.sector,
             Security.fi_type,
             Security.rate_type,
+            Security.is_suspended,
             CalculatedMetric.cy,
             rank_preferred.label("rank"),
         )
@@ -1007,6 +1009,7 @@ async def search_securities(
                 fi_type=row.fi_type,
                 rate_type=row.rate_type,
                 cy=float(row.cy) if row.cy is not None else None,
+                is_suspended=bool(row.is_suspended),
                 result_type="preferred",
             )
         )

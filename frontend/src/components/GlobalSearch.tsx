@@ -12,6 +12,7 @@ interface SecuritySummary {
   fi_type: string | null;
   rate_type: string | null;
   cy: number | null;
+  is_suspended: boolean;
 }
 
 type BadgeConfig = { label: string; className: string };
@@ -291,8 +292,13 @@ export default function GlobalSearch() {
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   {result.cy != null && (
-                    <span className="text-xs font-semibold text-green-600 dark:text-green-400">
+                    <span className={`text-xs font-semibold ${result.is_suspended ? "text-red-500 line-through dark:text-red-400" : "text-green-600 dark:text-green-400"}`}>
                       {result.cy.toFixed(2)}%
+                    </span>
+                  )}
+                  {result.is_suspended && (
+                    <span className="rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-600 dark:bg-red-900/40 dark:text-red-400">
+                      Suspended
                     </span>
                   )}
                   {result.sector && (

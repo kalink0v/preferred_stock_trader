@@ -740,6 +740,7 @@ LLM-powered classification pipeline that tags news articles and SEC filings with
 - [x] **S3.2** Rate type badges (preferred/ETD/CONV only): `Fixed` (slate) · `Float` (cyan) · `Fix→Float` (orange) · `Fix-Reset` (yellow) · `Special` (pink). Exact match against DB values (`Fix`, `Float`, `Fix-Float`, `Fix-Reset`, `Special`).
 - [x] **S3.3** CY displayed in green (e.g. `6.54%`) in the right column of each dropdown row. Hidden for common stocks and securities with no calculated yield.
 - [x] **S3.4** Screener `ALL_COLUMNS` duplicate `fixed_rate` entry removed (was causing React key warning).
+- [x] **S3.5** `is_suspended` added to `SecuritySummary` and search query. CY displayed with red strikethrough + "Suspended" badge when dividend is suspended; green when active.
 
 ---
 
