@@ -825,7 +825,7 @@ async def trigger_news_fetch(
         ]
         if result.errors:
             message_parts.append(f"{len(result.errors)} errors")
-        job_log.record(
+        await job_log.record(
             "news_fetch", "manual",
             "error" if result.errors else "ok",
             {
@@ -901,7 +901,7 @@ async def trigger_news_classify(
         ]
         if result.errors:
             message_parts.append(f"{result.errors} errors")
-        job_log.record(
+        await job_log.record(
             "news_classify", "manual",
             "error" if result.errors else "ok",
             {
@@ -1350,7 +1350,7 @@ async def trigger_sec_filing_classify(
             )
             for cat, cnt in sorted(result.category_counts.items(), key=lambda x: -x[1])
         ]
-        job_log.record(
+        await job_log.record(
             "sec_filings_classify", "manual",
             "error" if result.errors else "ok",
             {
@@ -1743,7 +1743,7 @@ async def trigger_prices_fetch(
     t0 = _time.monotonic()
     try:
         result = await fetch_and_store_prices_for_universe()
-        job_log.record(
+        await job_log.record(
             "price_fetch", "manual",
             "error" if result.errors else "ok",
             {
@@ -1814,7 +1814,7 @@ async def trigger_dividends_fetch(
     t0 = _time.monotonic()
     try:
         result = await fetch_and_store_dividends_daily()
-        job_log.record(
+        await job_log.record(
             "dividend_fetch", "manual",
             "error" if result.errors else "ok",
             {
@@ -1883,7 +1883,7 @@ async def trigger_dividends_backfill(
     t0 = _time.monotonic()
     try:
         result = await backfill_dividend_history()
-        job_log.record(
+        await job_log.record(
             "dividend_backfill", "manual",
             "error" if result.errors else "ok",
             {
@@ -1960,7 +1960,7 @@ async def trigger_price_history_backfill(
             from_date=body.from_date,
             to_date=body.to_date,
         )
-        job_log.record(
+        await job_log.record(
             "price_history_backfill", "manual",
             "error" if result.errors else "ok",
             {
@@ -2034,7 +2034,7 @@ async def trigger_benchmarks_fetch(
             f"{obs.benchmark_type}={obs.rate_value} ({obs.rate_date})"
             for obs in result.fetched
         ]
-        job_log.record(
+        await job_log.record(
             "benchmarks_fetch", "manual",
             "error" if result.errors else "ok",
             {
@@ -2099,7 +2099,7 @@ async def trigger_news_scout(
     t0 = _time.monotonic()
     try:
         result = await scout_news_publishers()
-        job_log.record(
+        await job_log.record(
             "news_scout", "manual",
             "error" if result.errors else "ok",
             {
@@ -2172,7 +2172,7 @@ async def trigger_calculations_run(
         await db.commit()
         invalidate_securities_cache(body.symbols)
         scope = f"{len(body.symbols)} symbol(s)" if body.symbols else "all securities"
-        job_log.record(
+        await job_log.record(
             "cy_calculations", "manual",
             "ok",
             {
@@ -2228,7 +2228,7 @@ async def trigger_earnings_fetch(
     t0 = _time.monotonic()
     try:
         result = await fetch_and_store_earnings()
-        job_log.record(
+        await job_log.record(
             "earnings_fetch", "manual",
             "error" if result.errors else "ok",
             {
@@ -2258,26 +2258,279 @@ async def trigger_earnings_fetch(
 
 
 # ---------------------------------------------------------------------------
-# Job Activity Log — in-memory log of all scheduled and manual job runs
+# Job Activity Log — persistent DB-backed log of all scheduled and manual job runs
 # ---------------------------------------------------------------------------
 
 @router.get("/job-log")
 async def get_job_log(
-    limit: int = Query(default=50, ge=1, le=200),
+    job_name: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    from_date: str | None = Query(default=None, description="ISO 8601 datetime"),
+    to_date: str | None = Query(default=None, description="ISO 8601 datetime"),
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     _: None = Depends(require_admin),
 ) -> list[dict]:
     """
-    Return the most recent job run entries from the in-memory activity log.
-    Includes both scheduled and manually-triggered runs.
-    Entries are ordered newest-first, capped at `limit` (default 50, max 200).
+    Return job run entries from the persistent activity log with optional filters.
+    Supports filtering by job_name, status, and date range. Ordered newest-first.
     """
-    return job_log.entries(limit=limit)
+    from_dt = datetime.fromisoformat(from_date) if from_date else None
+    to_dt = datetime.fromisoformat(to_date) if to_date else None
+    return await job_log.entries(
+        job_name=job_name,
+        status=status,
+        from_date=from_dt,
+        to_date=to_dt,
+        limit=limit,
+        offset=offset,
+    )
+
+
+@router.get("/job-log/stats")
+async def get_job_log_stats(
+    from_date: str | None = Query(default=None, description="ISO 8601 datetime"),
+    to_date: str | None = Query(default=None, description="ISO 8601 datetime"),
+    _: None = Depends(require_admin),
+) -> dict:
+    """
+    Return aggregated job run counts grouped by job_name and status.
+    Useful for a summary dashboard card.
+    """
+    from_dt = datetime.fromisoformat(from_date) if from_date else None
+    to_dt = datetime.fromisoformat(to_date) if to_date else None
+    return await job_log.stats(from_date=from_dt, to_date=to_dt)
 
 
 @router.delete("/job-log")
 async def clear_job_log(
+    before_date: str | None = Query(default=None, description="ISO 8601 datetime — delete only entries before this date"),
     _: None = Depends(require_admin),
 ) -> dict:
-    """Clear all entries from the in-memory job activity log."""
-    job_log.clear()
-    return {"cleared": True}
+    """
+    Clear job log entries. If before_date is provided, only delete entries before that date.
+    Otherwise clear all entries.
+    """
+    if before_date:
+        before_dt = datetime.fromisoformat(before_date)
+        deleted = await job_log.purge_old(
+            days=0
+        )  # purge_old uses relative offset; use direct delete for before_date
+        # Direct approach: reuse purge_old logic via the model
+        from sqlalchemy import delete as sa_delete
+        from database import job_session_maker
+        from models.job_log import JobLog as JobLogModel
+        async with job_session_maker() as session:
+            result = await session.execute(
+                sa_delete(JobLogModel).where(JobLogModel.timestamp < before_dt)
+            )
+            await session.commit()
+            deleted = result.rowcount
+        return {"deleted": deleted, "before_date": before_date}
+    else:
+        await job_log.clear()
+        return {"cleared": True}
+
+
+# ---------------------------------------------------------------------------
+# Scheduler Controls
+# ---------------------------------------------------------------------------
+
+class ScheduleUpdateRequest(BaseModel):
+    cron_expression: str  # standard 5-field cron: "minute hour day month day_of_week"
+
+
+def _scheduler_job_to_dict(job) -> dict:
+    """Convert an APScheduler Job object to a serialisable dict."""
+    from apscheduler.triggers.cron import CronTrigger as _CronTrigger
+
+    trigger = job.trigger
+    cron_str: str | None = None
+    if isinstance(trigger, _CronTrigger):
+        fields = {f.name: str(f) for f in trigger.fields if not f.is_default}
+        parts = [
+            fields.get("minute", "*"),
+            fields.get("hour", "*"),
+            fields.get("day", "*"),
+            fields.get("month", "*"),
+            fields.get("day_of_week", "*"),
+        ]
+        cron_str = " ".join(parts)
+
+    next_run = job.next_run_time
+    return {
+        "job_id": job.id,
+        "job_name": job.name,
+        "next_run_time": next_run.isoformat() if next_run else None,
+        "cron_expression": cron_str,
+        "status": "paused" if next_run is None else "active",
+    }
+
+
+@router.get("/scheduler/jobs")
+async def list_scheduler_jobs(
+    _: None = Depends(require_admin),
+) -> list[dict]:
+    """List all registered scheduler jobs with their current state."""
+    from jobs.scheduler import get_scheduler
+    scheduler = get_scheduler()
+    if scheduler is None:
+        raise HTTPException(status_code=503, detail="Scheduler is not running.")
+    return [_scheduler_job_to_dict(job) for job in scheduler.get_jobs()]
+
+
+@router.post("/scheduler/jobs/{job_id}/pause")
+async def pause_scheduler_job(
+    job_id: str,
+    _: None = Depends(require_admin),
+) -> dict:
+    """Pause a scheduler job and persist the override to DB."""
+    from jobs.scheduler import get_scheduler
+    from database import job_session_maker
+    from models.scheduler_override import SchedulerOverride
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    scheduler = get_scheduler()
+    if scheduler is None:
+        raise HTTPException(status_code=503, detail="Scheduler is not running.")
+    job = scheduler.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+
+    scheduler.pause_job(job_id)
+
+    async with job_session_maker() as session:
+        stmt = (
+            pg_insert(SchedulerOverride)
+            .values(job_id=job_id, is_paused=True, updated_at=datetime.now(timezone.utc))
+            .on_conflict_do_update(
+                index_elements=["job_id"],
+                set_={"is_paused": True, "updated_at": datetime.now(timezone.utc)},
+            )
+        )
+        await session.execute(stmt)
+        await session.commit()
+
+    logger.info("Admin paused scheduler job: %s", job_id)
+    return {"job_id": job_id, "status": "paused"}
+
+
+@router.post("/scheduler/jobs/{job_id}/resume")
+async def resume_scheduler_job(
+    job_id: str,
+    _: None = Depends(require_admin),
+) -> dict:
+    """Resume a paused scheduler job and update the DB override."""
+    from jobs.scheduler import get_scheduler
+    from database import job_session_maker
+    from models.scheduler_override import SchedulerOverride
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    scheduler = get_scheduler()
+    if scheduler is None:
+        raise HTTPException(status_code=503, detail="Scheduler is not running.")
+    job = scheduler.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+
+    scheduler.resume_job(job_id)
+
+    async with job_session_maker() as session:
+        stmt = (
+            pg_insert(SchedulerOverride)
+            .values(job_id=job_id, is_paused=False, updated_at=datetime.now(timezone.utc))
+            .on_conflict_do_update(
+                index_elements=["job_id"],
+                set_={"is_paused": False, "updated_at": datetime.now(timezone.utc)},
+            )
+        )
+        await session.execute(stmt)
+        await session.commit()
+
+    logger.info("Admin resumed scheduler job: %s", job_id)
+    return {"job_id": job_id, "status": "active"}
+
+
+@router.post("/scheduler/jobs/{job_id}/trigger")
+async def trigger_scheduler_job(
+    job_id: str,
+    _: None = Depends(require_admin),
+) -> dict:
+    """Trigger an immediate run of a scheduler job (fire-and-forget)."""
+    from jobs.scheduler import get_scheduler
+
+    scheduler = get_scheduler()
+    if scheduler is None:
+        raise HTTPException(status_code=503, detail="Scheduler is not running.")
+    job = scheduler.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+
+    scheduler.modify_job(job_id, next_run_time=datetime.now(timezone.utc))
+    logger.info("Admin triggered immediate run of scheduler job: %s", job_id)
+    return {"job_id": job_id, "triggered": True}
+
+
+@router.put("/scheduler/jobs/{job_id}/schedule")
+async def reschedule_job(
+    job_id: str,
+    body: ScheduleUpdateRequest,
+    _: None = Depends(require_admin),
+) -> dict:
+    """
+    Change the cron schedule for a job.
+    Body: {"cron_expression": "minute hour day month day_of_week"}
+    """
+    from jobs.scheduler import get_scheduler
+    from apscheduler.triggers.cron import CronTrigger as _CronTrigger
+    from database import job_session_maker
+    from models.scheduler_override import SchedulerOverride
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+
+    scheduler = get_scheduler()
+    if scheduler is None:
+        raise HTTPException(status_code=503, detail="Scheduler is not running.")
+    job = scheduler.get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail=f"Job '{job_id}' not found.")
+
+    parts = body.cron_expression.strip().split()
+    if len(parts) != 5:
+        raise HTTPException(
+            status_code=400,
+            detail="cron_expression must have exactly 5 fields: minute hour day month day_of_week",
+        )
+    minute, hour, day, month, day_of_week = parts
+    try:
+        new_trigger = _CronTrigger(
+            minute=minute, hour=hour, day=day,
+            month=month, day_of_week=day_of_week,
+            timezone=None,  # keep scheduler's default timezone
+        )
+        scheduler.reschedule_job(job_id, trigger=new_trigger)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid cron expression: {exc}") from exc
+
+    async with job_session_maker() as session:
+        stmt = (
+            pg_insert(SchedulerOverride)
+            .values(
+                job_id=job_id,
+                cron_expression=body.cron_expression,
+                updated_at=datetime.now(timezone.utc),
+            )
+            .on_conflict_do_update(
+                index_elements=["job_id"],
+                set_={
+                    "cron_expression": body.cron_expression,
+                    "updated_at": datetime.now(timezone.utc),
+                },
+            )
+        )
+        await session.execute(stmt)
+        await session.commit()
+
+    logger.info("Admin rescheduled job %s to: %s", job_id, body.cron_expression)
+    updated_job = scheduler.get_job(job_id)
+    return _scheduler_job_to_dict(updated_job) if updated_job else {"job_id": job_id, "rescheduled": True}
+

@@ -1,6 +1,8 @@
 """SQLAlchemy ORM models."""
 
 from models.benchmark_rate import BenchmarkRate
+from models.job_log import JobLog
+from models.scheduler_override import SchedulerOverride
 from models.calculated_metric import CalculatedMetric
 from models.comment import Comment, CommentVote
 from models.credit_rating import CreditRating
@@ -20,6 +22,8 @@ from models.security import Security
 from models.user import User
 
 __all__ = [
+    "JobLog",
+    "SchedulerOverride",
     "Security",
     "FloatingRateParam",
     "Price",

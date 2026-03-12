@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import RequireAdmin from "@/components/RequireAdmin";
 import { apiGet, apiPost, apiPostForm, apiPut, buildAuthHeaders } from "@/lib/apiClient";
+import AdminTabBar, { type AdminTab } from "./components/AdminTabBar";
 
 type EtfStatusEntry = {
   etf_symbol: string;
@@ -153,6 +154,7 @@ type EarningsFetchResponse = {
 };
 
 type JobLogEntry = {
+  id: number;
   job_name: string;
   trigger: string;
   status: string;
@@ -161,6 +163,21 @@ type JobLogEntry = {
   duration_ms: number | null;
   error_message: string | null;
 };
+
+type JobLogStats = {
+  by_job: Record<string, Record<string, number>>;
+  totals: { ok: number; error: number; skipped: number };
+};
+
+type SchedulerJob = {
+  job_id: string;
+  job_name: string;
+  next_run_time: string | null;
+  cron_expression: string | null;
+  status: "active" | "paused" | string;
+};
+
+type SchedulerJobAction = "pause" | "resume" | "trigger" | "schedule";
 
 type NewsPublisherAuditEntry = {
   id: number;
@@ -326,6 +343,18 @@ const EMPTY_NEW_SECURITY_FORM: NewSecurityForm = {
   ...EMPTY_SECURITY_FORM,
 };
 
+const SCHEDULER_JOB_TO_LOG_NAME: Record<string, string> = {
+  fetch_etf_holdings_daily: "etf_holdings_fetch",
+  fetch_prices_market_hours: "price_fetch",
+  fetch_earnings_daily: "earnings_fetch",
+  fetch_dividends_daily: "dividend_fetch",
+  fetch_news_5min: "news_fetch",
+  scout_news_publishers_daily: "news_scout",
+  classify_sec_filings_30min: "sec_filings_classify",
+  classify_news_5min: "news_classify",
+  purge_old_job_logs_daily: "job_log_purge",
+};
+
 const stringOrNull = (value: string): string | null => {
   const trimmed = value.trim();
   return trimmed ? trimmed : null;
@@ -368,6 +397,19 @@ export default function AdminPage() {
   const { data: session } = useSession();
   const accessToken = session?.accessToken;
   const canUseAdminApi = Boolean(session?.user?.isAdmin && accessToken);
+
+  // Tab state — persisted in URL hash (e.g. /admin#data-feeds)
+  const [activeTab, setActiveTab] = useState<AdminTab>("system-overview");
+  useEffect(() => {
+    const hash = window.location.hash.replace("#", "") as AdminTab;
+    const valid: AdminTab[] = ["system-overview", "data-feeds", "classification", "securities", "activity-log"];
+    if (valid.includes(hash)) setActiveTab(hash);
+  }, []);
+  const handleTabChange = (tab: AdminTab) => {
+    setActiveTab(tab);
+    window.location.hash = tab;
+  };
+
   const [symbolInput, setSymbolInput] = useState("");
   const [searchResults, setSearchResults] = useState<SecuritySearchResult[]>([]);
   const [searchLoading, setSearchLoading] = useState(false);
@@ -576,6 +618,21 @@ export default function AdminPage() {
   const [jobLogLoading, setJobLogLoading] = useState(false);
   const [jobLogError, setJobLogError] = useState<string | null>(null);
   const jobLogPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [jobLogStats, setJobLogStats] = useState<JobLogStats | null>(null);
+  const [jobLogFilterName, setJobLogFilterName] = useState("");
+  const [jobLogFilterStatus, setJobLogFilterStatus] = useState("");
+  const [jobLogFilterFrom, setJobLogFilterFrom] = useState("");
+  const [jobLogFilterTo, setJobLogFilterTo] = useState("");
+  const [jobLogPage, setJobLogPage] = useState(0);
+  const JOB_LOG_PAGE_SIZE = 50;
+  const [schedulerJobs, setSchedulerJobs] = useState<SchedulerJob[]>([]);
+  const [schedulerLoading, setSchedulerLoading] = useState(false);
+  const [schedulerError, setSchedulerError] = useState<string | null>(null);
+  const [schedulerSuccess, setSchedulerSuccess] = useState<string | null>(null);
+  const [schedulerActionByJob, setSchedulerActionByJob] = useState<Record<string, SchedulerJobAction | null>>({});
+  const [scheduleEditorJobId, setScheduleEditorJobId] = useState<string | null>(null);
+  const [scheduleEditorValue, setScheduleEditorValue] = useState("");
+  const [scheduleEditorError, setScheduleEditorError] = useState<string | null>(null);
 
   useEffect(() => {
     const query = symbolInput.trim();
@@ -992,6 +1049,7 @@ export default function AdminPage() {
       loadAudit();
       loadDataQuality();
       loadJobLog();
+      loadSchedulerJobs();
     }
     return () => {
       if (etfPollRef.current) {
@@ -1175,20 +1233,113 @@ export default function AdminPage() {
     }
   };
 
-  const loadJobLog = async () => {
+  const loadJobLog = async (page = jobLogPage) => {
     if (!authHeaders) return;
     setJobLogLoading(true);
     setJobLogError(null);
     try {
-      const data = await apiGet<JobLogEntry[]>(
-        "/api/admin/job-log?limit=100",
-        { headers: authHeaders }
-      );
+      const params = new URLSearchParams({
+        limit: String(JOB_LOG_PAGE_SIZE),
+        offset: String(page * JOB_LOG_PAGE_SIZE),
+      });
+      if (jobLogFilterName) params.set("job_name", jobLogFilterName);
+      if (jobLogFilterStatus) params.set("status", jobLogFilterStatus);
+      if (jobLogFilterFrom) params.set("from_date", new Date(jobLogFilterFrom).toISOString());
+      if (jobLogFilterTo) params.set("to_date", new Date(jobLogFilterTo + "T23:59:59").toISOString());
+      const [data, stats] = await Promise.all([
+        apiGet<JobLogEntry[]>(`/api/admin/job-log?${params}`, { headers: authHeaders }),
+        apiGet<JobLogStats>(`/api/admin/job-log/stats`, { headers: authHeaders }),
+      ]);
       setJobLog(data);
+      setJobLogStats(stats);
     } catch (err) {
       setJobLogError(err instanceof Error ? err.message : "Failed to load job log.");
     } finally {
       setJobLogLoading(false);
+    }
+  };
+
+  const loadSchedulerJobs = async () => {
+    if (!authHeaders) return;
+    setSchedulerLoading(true);
+    setSchedulerError(null);
+    try {
+      const data = await apiGet<SchedulerJob[]>("/api/admin/scheduler/jobs", { headers: authHeaders });
+      setSchedulerJobs(data);
+    } catch (err) {
+      setSchedulerError(err instanceof Error ? err.message : "Failed to load scheduler jobs.");
+    } finally {
+      setSchedulerLoading(false);
+    }
+  };
+
+  const runSchedulerAction = async (jobId: string, action: SchedulerJobAction) => {
+    if (!authHeaders) {
+      setSchedulerError("Your admin session is not ready.");
+      return;
+    }
+    setSchedulerError(null);
+    setSchedulerSuccess(null);
+    setSchedulerActionByJob((prev) => ({ ...prev, [jobId]: action }));
+    try {
+      if (action === "pause") {
+        await apiPost<{ job_id: string; status: string }, void>(
+          `/api/admin/scheduler/jobs/${encodeURIComponent(jobId)}/pause`,
+          undefined,
+          { headers: authHeaders }
+        );
+        setSchedulerSuccess(`Paused ${jobId}.`);
+      } else if (action === "resume") {
+        await apiPost<{ job_id: string; status: string }, void>(
+          `/api/admin/scheduler/jobs/${encodeURIComponent(jobId)}/resume`,
+          undefined,
+          { headers: authHeaders }
+        );
+        setSchedulerSuccess(`Resumed ${jobId}.`);
+      } else if (action === "trigger") {
+        await apiPost<{ job_id: string; triggered: boolean }, void>(
+          `/api/admin/scheduler/jobs/${encodeURIComponent(jobId)}/trigger`,
+          undefined,
+          { headers: authHeaders }
+        );
+        setSchedulerSuccess(`Triggered ${jobId} for immediate run.`);
+      }
+      await Promise.all([loadSchedulerJobs(), loadJobLog(0)]);
+    } catch (err) {
+      setSchedulerError(err instanceof Error ? err.message : `Failed to ${action} ${jobId}.`);
+    } finally {
+      setSchedulerActionByJob((prev) => ({ ...prev, [jobId]: null }));
+    }
+  };
+
+  const openScheduleEditor = (job: SchedulerJob) => {
+    setScheduleEditorJobId(job.job_id);
+    setScheduleEditorValue(job.cron_expression ?? "* * * * *");
+    setScheduleEditorError(null);
+  };
+
+  const saveScheduleUpdate = async () => {
+    if (!scheduleEditorJobId || !authHeaders) return;
+    setScheduleEditorError(null);
+    setSchedulerError(null);
+    setSchedulerSuccess(null);
+    setSchedulerActionByJob((prev) => ({ ...prev, [scheduleEditorJobId]: "schedule" }));
+    try {
+      await apiPut<SchedulerJob, { cron_expression: string }>(
+        `/api/admin/scheduler/jobs/${encodeURIComponent(scheduleEditorJobId)}/schedule`,
+        { cron_expression: scheduleEditorValue.trim() },
+        { headers: authHeaders }
+      );
+      setSchedulerSuccess(`Updated schedule for ${scheduleEditorJobId}.`);
+      setScheduleEditorJobId(null);
+      setScheduleEditorValue("");
+      await loadSchedulerJobs();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to update schedule.";
+      setScheduleEditorError(message);
+      setSchedulerError(message);
+    } finally {
+      setSchedulerActionByJob((prev) => ({ ...prev, [scheduleEditorJobId]: null }));
     }
   };
 
@@ -1197,6 +1348,8 @@ export default function AdminPage() {
     try {
       await fetch("/api/admin/job-log", { method: "DELETE", headers: authHeaders });
       setJobLog([]);
+      setJobLogStats(null);
+      setJobLogPage(0);
     } catch {
       // silent — not critical
     }
@@ -1368,15 +1521,205 @@ export default function AdminPage() {
       title="Admin Panel"
       description="Log in with an admin account to access admin tools."
     >
-      <main className="mx-auto w-full max-w-7xl space-y-6 p-6">
-        <div>
+      <main className="mx-auto w-full max-w-7xl p-6">
+        <div className="mb-4">
           <h1 className="text-2xl font-bold text-slate-100">Admin Panel</h1>
           <p className="mt-1 text-sm text-slate-400">
             Protected data correction workspace for admin accounts.
           </p>
         </div>
 
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+        <AdminTabBar activeTab={activeTab} onChange={handleTabChange} />
+
+        {/* ── System Overview Tab ──────────────────────────────────────────────── */}
+        <div className={`mt-6 space-y-6 ${activeTab === "system-overview" ? "" : "hidden"}`}>
+          <div className="rounded-lg border border-slate-700 bg-slate-900 p-6">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="mb-1 text-lg font-semibold text-slate-100">System Overview</h2>
+                <p className="text-sm text-slate-400">
+                  Monitor all scheduler jobs, run jobs manually, and adjust cron schedules.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => loadSchedulerJobs()}
+                disabled={!canUseAdminApi || schedulerLoading}
+                className="rounded bg-slate-700 px-3 py-2 text-sm font-medium text-slate-100 hover:bg-slate-600 disabled:opacity-60"
+              >
+                {schedulerLoading ? "Refreshing..." : "Refresh Jobs"}
+              </button>
+            </div>
+
+            {schedulerError ? <p className="mb-3 text-sm text-red-400">{schedulerError}</p> : null}
+            {schedulerSuccess ? <p className="mb-3 text-sm text-emerald-400">{schedulerSuccess}</p> : null}
+
+            <div className="overflow-x-auto rounded border border-slate-700">
+              <table className="min-w-full text-left text-sm text-slate-200">
+                <thead className="bg-slate-800 text-xs uppercase tracking-wide text-slate-400">
+                  <tr>
+                    <th className="px-3 py-2">Job</th>
+                    <th className="px-3 py-2">Cron</th>
+                    <th className="px-3 py-2">Next Run (Local)</th>
+                    <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2">Last Result</th>
+                    <th className="px-3 py-2">Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {schedulerJobs.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="px-3 py-5 text-center text-slate-400">
+                        {schedulerLoading ? "Loading scheduler jobs..." : "No scheduler jobs found."}
+                      </td>
+                    </tr>
+                  ) : (
+                    schedulerJobs
+                      .slice()
+                      .sort((a, b) => a.job_id.localeCompare(b.job_id))
+                      .map((job) => {
+                        const runningAction = schedulerActionByJob[job.job_id];
+                        const logName = SCHEDULER_JOB_TO_LOG_NAME[job.job_id] ?? job.job_id;
+                        const latestEntry = jobLog?.find((entry) => entry.job_name === logName);
+                        const nextRunLocal = job.next_run_time
+                          ? new Date(job.next_run_time).toLocaleString()
+                          : "—";
+
+                        return (
+                          <tr key={job.job_id} className="border-t border-slate-800 align-top">
+                            <td className="px-3 py-3">
+                              <p className="font-medium text-slate-100">{job.job_id}</p>
+                              <p className="mt-1 text-xs text-slate-400">{job.job_name}</p>
+                            </td>
+                            <td className="px-3 py-3 font-mono text-xs text-slate-300">
+                              {job.cron_expression ?? "n/a"}
+                            </td>
+                            <td className="px-3 py-3 text-slate-300">{nextRunLocal}</td>
+                            <td className="px-3 py-3">
+                              <span
+                                className={[
+                                  "inline-flex rounded px-2 py-0.5 text-xs font-medium",
+                                  job.status === "active"
+                                    ? "bg-emerald-900/40 text-emerald-300"
+                                    : "bg-amber-900/40 text-amber-300",
+                                ].join(" ")}
+                              >
+                                {job.status}
+                              </span>
+                            </td>
+                            <td className="px-3 py-3 text-xs text-slate-400">
+                              {latestEntry ? (
+                                <div className="space-y-1">
+                                  <p>
+                                    <span className="font-semibold text-slate-300">{latestEntry.status.toUpperCase()}</span>{" "}
+                                    {new Date(latestEntry.timestamp).toLocaleString()}
+                                  </p>
+                                  {latestEntry.error_message ? (
+                                    <p className="max-w-[28ch] truncate text-red-300">{latestEntry.error_message}</p>
+                                  ) : null}
+                                </div>
+                              ) : (
+                                "No runs logged yet"
+                              )}
+                            </td>
+                            <td className="px-3 py-3">
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => runSchedulerAction(job.job_id, job.status === "paused" ? "resume" : "pause")}
+                                  disabled={!canUseAdminApi || Boolean(runningAction)}
+                                  className="rounded bg-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-600 disabled:opacity-60"
+                                >
+                                  {runningAction === "pause"
+                                    ? "Pausing..."
+                                    : runningAction === "resume"
+                                      ? "Resuming..."
+                                      : job.status === "paused"
+                                        ? "Resume"
+                                        : "Pause"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => runSchedulerAction(job.job_id, "trigger")}
+                                  disabled={!canUseAdminApi || Boolean(runningAction)}
+                                  className="rounded bg-indigo-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-600 disabled:opacity-60"
+                                >
+                                  {runningAction === "trigger" ? "Triggering..." : "Run Now"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => openScheduleEditor(job)}
+                                  disabled={!canUseAdminApi || Boolean(runningAction)}
+                                  className="rounded bg-sky-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-sky-600 disabled:opacity-60"
+                                >
+                                  Edit Schedule
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                  )}
+                </tbody>
+              </table>
+            </div>
+            <p className="mt-3 text-xs text-slate-500">
+              Cron format: minute hour day month day_of_week (example: <span className="font-mono">*/5 * * * *</span>)
+            </p>
+          </div>
+        </div>
+
+        {scheduleEditorJobId ? (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
+            <div className="w-full max-w-xl rounded-lg border border-slate-700 bg-slate-900 p-5 shadow-lg">
+              <h3 className="text-lg font-semibold text-slate-100">Edit Job Schedule</h3>
+              <p className="mt-1 text-sm text-slate-400">
+                Job: <span className="font-mono text-slate-200">{scheduleEditorJobId}</span>
+              </p>
+
+              <label className="mt-4 block">
+                <span className="mb-1 block text-sm text-slate-300">Cron Expression</span>
+                <input
+                  type="text"
+                  value={scheduleEditorValue}
+                  onChange={(e) => setScheduleEditorValue(e.target.value)}
+                  className="w-full rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
+                  placeholder="*/5 * * * *"
+                />
+              </label>
+              <p className="mt-2 text-xs text-slate-500">
+                Use 5 fields: minute hour day month day_of_week
+              </p>
+              {scheduleEditorError ? (
+                <p className="mt-3 text-sm text-red-400">{scheduleEditorError}</p>
+              ) : null}
+
+              <div className="mt-4 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setScheduleEditorJobId(null);
+                    setScheduleEditorValue("");
+                    setScheduleEditorError(null);
+                  }}
+                  className="rounded bg-slate-700 px-3 py-2 text-sm font-medium text-slate-100 hover:bg-slate-600"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={saveScheduleUpdate}
+                  disabled={!scheduleEditorValue.trim() || schedulerActionByJob[scheduleEditorJobId] === "schedule"}
+                  className="rounded bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-60"
+                >
+                  {schedulerActionByJob[scheduleEditorJobId] === "schedule" ? "Saving..." : "Save Schedule"}
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+
+        <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <div className="mb-3 flex items-center justify-between">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">New Security Entry</h2>
@@ -1493,7 +1836,7 @@ export default function AdminPage() {
         </div>
       </section>
 
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <h2 className="mb-3 text-lg font-semibold text-slate-100">Load Security</h2>
         <div className="flex flex-wrap items-end gap-3">
           <label className="min-w-[240px]">
@@ -1544,7 +1887,7 @@ export default function AdminPage() {
       {error ? <p className="text-sm text-red-400">{error}</p> : null}
       {success ? <p className="text-sm text-green-400">{success}</p> : null}
 
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Data Quality Dashboard</h2>
@@ -1632,7 +1975,7 @@ export default function AdminPage() {
         )}
       </section>
 
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-slate-100">Security Field Corrections</h2>
           <button
@@ -1722,7 +2065,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── ETF Holdings ──────────────────────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">ETF Holdings Data</h2>
@@ -1832,7 +2175,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── News Fetch ─────────────────────────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">News Fetch</h2>
@@ -1898,7 +2241,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── News Reset Noise ─────────────────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Reset Misclassified News</h2>
@@ -1939,7 +2282,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── 39.48: News Classification Stats ────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">News Classification Stats</h2>
@@ -1999,7 +2342,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── 39.49: Manual Override & Reclassify ──────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4">
           <h2 className="text-lg font-semibold text-slate-100">Manual Classification Override</h2>
           <p className="mt-0.5 text-xs text-slate-400">
@@ -2081,7 +2424,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── 39.50: Classification Audit Log ──────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Classification Audit Log</h2>
@@ -2215,7 +2558,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── SEC Filing Classification ──────────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification</h2>
@@ -2299,7 +2642,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── SEC Filing Classification Stats ─────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification Stats</h2>
@@ -2367,7 +2710,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── SEC Filing Manual Override & Reclassify ──────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4">
           <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification Override</h2>
           <p className="mt-0.5 text-xs text-slate-400">
@@ -2416,7 +2759,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── SEC Filing Classification Audit Log ──────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification Audit Log</h2>
@@ -2541,7 +2884,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── News Publisher Audit ───────────────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">News Publisher Audit</h2>
@@ -2618,7 +2961,7 @@ export default function AdminPage() {
         )}
       </section>
 
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-slate-100">Credit Ratings</h2>
           <button
@@ -2660,7 +3003,7 @@ export default function AdminPage() {
         </div>
       </section>
 
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Bulk Ratings CSV Upload</h2>
@@ -2728,7 +3071,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── Prices Fetch ────────────────────────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Prices Fetch</h2>
@@ -2765,7 +3108,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── Dividends Fetch ──────────────────────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Dividends Fetch</h2>
@@ -2803,7 +3146,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── Dividends Backfill ───────────────────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Dividends Backfill</h2>
@@ -2841,7 +3184,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── Price History Backfill ───────────────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Price History Backfill</h2>
@@ -2901,7 +3244,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── Benchmarks Fetch ────────────────────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Benchmark Rates Fetch</h2>
@@ -2945,7 +3288,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── News Scout ──────────────────────────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">News Publisher Scout</h2>
@@ -2982,7 +3325,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── Earnings Fetch ───────────────────────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Earnings Fetch</h2>
@@ -3017,7 +3360,7 @@ export default function AdminPage() {
       </section>
 
       {/* ── CY Calculations ─────────────────────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">CY Calculations</h2>
@@ -3065,18 +3408,19 @@ export default function AdminPage() {
       </section>
 
       {/* ── Activity Log ─────────────────────────────────────────────────────── */}
-      <section className="rounded-lg border border-slate-700 bg-slate-900 p-4">
+      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "activity-log" ? "" : "hidden"}`}>
+        {/* Header */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Activity Log</h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Real-time log of all scheduled and manually-triggered job runs. Newest first. Resets on server restart.
+              Persistent log of all scheduled and manually-triggered job runs. Survives server restarts. 30-day rolling window.
             </p>
           </div>
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={loadJobLog}
+              onClick={() => { setJobLogPage(0); loadJobLog(0); }}
               disabled={!canUseAdminApi || jobLogLoading}
               className="rounded bg-slate-700 px-3 py-1.5 text-sm font-medium text-slate-200 hover:bg-slate-600 disabled:opacity-50"
             >
@@ -3088,65 +3432,176 @@ export default function AdminPage() {
               disabled={!canUseAdminApi}
               className="rounded bg-slate-800 border border-slate-600 px-3 py-1.5 text-sm font-medium text-slate-400 hover:text-red-400 hover:border-red-500 disabled:opacity-50"
             >
-              Clear
+              Clear All
             </button>
           </div>
         </div>
+
+        {/* Stats Summary */}
+        {jobLogStats && (
+          <div className="mb-4 grid grid-cols-3 gap-3">
+            <div className="rounded-md bg-emerald-950/40 border border-emerald-800/40 px-3 py-2 text-center">
+              <div className="text-xl font-bold text-emerald-400">{jobLogStats.totals.ok}</div>
+              <div className="text-xs text-slate-400 mt-0.5">OK</div>
+            </div>
+            <div className="rounded-md bg-red-950/40 border border-red-800/40 px-3 py-2 text-center">
+              <div className="text-xl font-bold text-red-400">{jobLogStats.totals.error}</div>
+              <div className="text-xs text-slate-400 mt-0.5">Errors</div>
+            </div>
+            <div className="rounded-md bg-slate-800/60 border border-slate-700 px-3 py-2 text-center">
+              <div className="text-xl font-bold text-slate-400">{jobLogStats.totals.skipped}</div>
+              <div className="text-xs text-slate-400 mt-0.5">Skipped</div>
+            </div>
+          </div>
+        )}
+
+        {/* Filters */}
+        <div className="mb-4 flex flex-wrap gap-2">
+          <select
+            value={jobLogFilterName}
+            onChange={e => setJobLogFilterName(e.target.value)}
+            className="rounded bg-slate-800 border border-slate-600 px-2 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
+          >
+            <option value="">All Jobs</option>
+            <option value="price_fetch">price_fetch</option>
+            <option value="dividend_fetch">dividend_fetch</option>
+            <option value="etf_holdings_fetch">etf_holdings_fetch</option>
+            <option value="earnings_fetch">earnings_fetch</option>
+            <option value="news_fetch">news_fetch</option>
+            <option value="news_classify">news_classify</option>
+            <option value="news_scout">news_scout</option>
+            <option value="sec_filings_classify">sec_filings_classify</option>
+            <option value="purge_job_logs">purge_job_logs</option>
+          </select>
+          <select
+            value={jobLogFilterStatus}
+            onChange={e => setJobLogFilterStatus(e.target.value)}
+            className="rounded bg-slate-800 border border-slate-600 px-2 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
+          >
+            <option value="">All Statuses</option>
+            <option value="ok">ok</option>
+            <option value="error">error</option>
+            <option value="skipped">skipped</option>
+          </select>
+          <input
+            type="date"
+            value={jobLogFilterFrom}
+            onChange={e => setJobLogFilterFrom(e.target.value)}
+            placeholder="From date"
+            className="rounded bg-slate-800 border border-slate-600 px-2 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
+          />
+          <input
+            type="date"
+            value={jobLogFilterTo}
+            onChange={e => setJobLogFilterTo(e.target.value)}
+            placeholder="To date"
+            className="rounded bg-slate-800 border border-slate-600 px-2 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-sky-500"
+          />
+          <button
+            type="button"
+            onClick={() => { setJobLogPage(0); loadJobLog(0); }}
+            disabled={!canUseAdminApi || jobLogLoading}
+            className="rounded bg-sky-700 px-3 py-1.5 text-xs font-medium text-white hover:bg-sky-600 disabled:opacity-50"
+          >
+            Apply
+          </button>
+          {(jobLogFilterName || jobLogFilterStatus || jobLogFilterFrom || jobLogFilterTo) && (
+            <button
+              type="button"
+              onClick={() => {
+                setJobLogFilterName("");
+                setJobLogFilterStatus("");
+                setJobLogFilterFrom("");
+                setJobLogFilterTo("");
+                setJobLogPage(0);
+                setTimeout(() => loadJobLog(0), 0);
+              }}
+              className="rounded border border-slate-600 px-3 py-1.5 text-xs text-slate-400 hover:text-slate-200"
+            >
+              Clear Filters
+            </button>
+          )}
+        </div>
+
         {jobLogError ? <p className="mb-3 text-sm text-red-400">{jobLogError}</p> : null}
         {jobLog === null ? (
-          <p className="text-sm text-slate-500">Loading log…</p>
+          <p className="text-sm text-slate-500">Click Refresh to load the activity log.</p>
         ) : jobLog.length === 0 ? (
-          <p className="text-sm text-slate-500">No job runs recorded yet.</p>
+          <p className="text-sm text-slate-500">No job runs match the current filters.</p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse font-mono text-xs">
-              <thead>
-                <tr className="border-b border-slate-700 text-left text-slate-400">
-                  <th className="py-1.5 pr-4 font-medium">Time (UTC)</th>
-                  <th className="py-1.5 pr-4 font-medium">Job</th>
-                  <th className="py-1.5 pr-4 font-medium">Trigger</th>
-                  <th className="py-1.5 pr-4 font-medium">Status</th>
-                  <th className="py-1.5 pr-4 font-medium">Duration</th>
-                  <th className="py-1.5 font-medium">Summary / Error</th>
-                </tr>
-              </thead>
-              <tbody>
-                {jobLog.map((entry, i) => {
-                  const ts = new Date(entry.timestamp);
-                  const timeStr = ts.toISOString().replace("T", " ").slice(0, 19);
-                  const statusColor =
-                    entry.status === "ok" ? "text-emerald-400" :
-                    entry.status === "error" ? "text-red-400" :
-                    "text-slate-400";
-                  const triggerColor =
-                    entry.trigger === "manual" ? "text-sky-400" : "text-slate-400";
-                  const summaryStr = entry.error_message
-                    ? entry.error_message
-                    : Object.entries(entry.summary)
-                        .filter(([, v]) => v !== null && v !== undefined)
-                        .map(([k, v]) => `${k}=${v}`)
-                        .join("  ");
-                  const durationStr = entry.duration_ms != null
-                    ? entry.duration_ms >= 1000
-                      ? `${(entry.duration_ms / 1000).toFixed(1)}s`
-                      : `${entry.duration_ms}ms`
-                    : "—";
-                  return (
-                    <tr key={i} className="border-b border-slate-800 hover:bg-slate-800/40">
-                      <td className="py-1.5 pr-4 text-slate-400 whitespace-nowrap">{timeStr}</td>
-                      <td className="py-1.5 pr-4 text-slate-200 whitespace-nowrap">{entry.job_name}</td>
-                      <td className={`py-1.5 pr-4 whitespace-nowrap ${triggerColor}`}>{entry.trigger}</td>
-                      <td className={`py-1.5 pr-4 whitespace-nowrap font-semibold ${statusColor}`}>{entry.status}</td>
-                      <td className="py-1.5 pr-4 text-slate-400 whitespace-nowrap">{durationStr}</td>
-                      <td className={`py-1.5 break-all ${entry.error_message ? "text-red-300" : "text-slate-300"}`}>
-                        {summaryStr}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse font-mono text-xs">
+                <thead>
+                  <tr className="border-b border-slate-700 text-left text-slate-400">
+                    <th className="py-1.5 pr-4 font-medium">Time (UTC)</th>
+                    <th className="py-1.5 pr-4 font-medium">Job</th>
+                    <th className="py-1.5 pr-4 font-medium">Trigger</th>
+                    <th className="py-1.5 pr-4 font-medium">Status</th>
+                    <th className="py-1.5 pr-4 font-medium">Duration</th>
+                    <th className="py-1.5 font-medium">Summary / Error</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {jobLog.map((entry) => {
+                    const ts = new Date(entry.timestamp);
+                    const timeStr = ts.toISOString().replace("T", " ").slice(0, 19);
+                    const statusColor =
+                      entry.status === "ok" ? "text-emerald-400" :
+                      entry.status === "error" ? "text-red-400" :
+                      "text-slate-400";
+                    const triggerColor =
+                      entry.trigger === "manual" ? "text-sky-400" : "text-slate-400";
+                    const summaryStr = entry.error_message
+                      ? entry.error_message
+                      : Object.entries(entry.summary)
+                          .filter(([, v]) => v !== null && v !== undefined)
+                          .map(([k, v]) => `${k}=${v}`)
+                          .join("  ");
+                    const durationStr = entry.duration_ms != null
+                      ? entry.duration_ms >= 1000
+                        ? `${(entry.duration_ms / 1000).toFixed(1)}s`
+                        : `${entry.duration_ms}ms`
+                      : "—";
+                    return (
+                      <tr key={entry.id} className="border-b border-slate-800 hover:bg-slate-800/40">
+                        <td className="py-1.5 pr-4 text-slate-400 whitespace-nowrap">{timeStr}</td>
+                        <td className="py-1.5 pr-4 text-slate-200 whitespace-nowrap">{entry.job_name}</td>
+                        <td className={`py-1.5 pr-4 whitespace-nowrap ${triggerColor}`}>{entry.trigger}</td>
+                        <td className={`py-1.5 pr-4 whitespace-nowrap font-semibold ${statusColor}`}>{entry.status}</td>
+                        <td className="py-1.5 pr-4 text-slate-400 whitespace-nowrap">{durationStr}</td>
+                        <td className={`py-1.5 break-all ${entry.error_message ? "text-red-300" : "text-slate-300"}`}>
+                          {summaryStr}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {/* Pagination */}
+            <div className="mt-3 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => { const p = Math.max(0, jobLogPage - 1); setJobLogPage(p); loadJobLog(p); }}
+                disabled={jobLogPage === 0 || jobLogLoading}
+                className="rounded bg-slate-800 border border-slate-600 px-3 py-1 text-xs text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+              >
+                ← Prev
+              </button>
+              <span className="text-xs text-slate-400">
+                Page {jobLogPage + 1} · showing {jobLog.length} entries
+              </span>
+              <button
+                type="button"
+                onClick={() => { const p = jobLogPage + 1; setJobLogPage(p); loadJobLog(p); }}
+                disabled={jobLog.length < JOB_LOG_PAGE_SIZE || jobLogLoading}
+                className="rounded bg-slate-800 border border-slate-600 px-3 py-1 text-xs text-slate-300 hover:bg-slate-700 disabled:opacity-40"
+              >
+                Next →
+              </button>
+            </div>
+          </>
         )}
       </section>
       </main>

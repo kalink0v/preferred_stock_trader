@@ -57,20 +57,20 @@ def _is_market_hours(now_et: datetime) -> bool:
 async def run_scheduled_price_fetch(*, force_run: bool = False) -> None:
     if not _has_fmp_api_key():
         logger.warning("Skipping scheduled price fetch: FMP_API_KEY is not configured.")
-        job_log.record("price_fetch", "scheduled", "skipped", {"reason": "no FMP_API_KEY"})
+        await job_log.record("price_fetch", "scheduled", "skipped", {"reason": "no FMP_API_KEY"})
         return
 
     now_et = datetime.now(EASTERN_TZ)
     if not force_run and not _is_market_hours(now_et):
         logger.info("Skipping scheduled price fetch outside market hours: %s", now_et.isoformat())
-        job_log.record("price_fetch", "scheduled", "skipped", {"reason": "outside market hours"})
+        await job_log.record("price_fetch", "scheduled", "skipped", {"reason": "outside market hours"})
         return
 
     t0 = _time.monotonic()
     try:
         result = await fetch_and_store_prices_for_universe()
     except Exception as exc:
-        job_log.record("price_fetch", "scheduled", "error", {}, error_message=str(exc))
+        await job_log.record("price_fetch", "scheduled", "error", {}, error_message=str(exc))
         raise
     duration_ms = int((_time.monotonic() - t0) * 1000)
     logger.info(
@@ -84,7 +84,7 @@ async def run_scheduled_price_fetch(*, force_run: bool = False) -> None:
     if result.errors:
         logger.warning("Scheduled price fetch had %s errors (sample=%s)", len(result.errors), result.errors[:5])
     logger.debug("Scheduled price fetch full result: %s", asdict(result))
-    job_log.record(
+    await job_log.record(
         "price_fetch", "scheduled",
         "error" if result.errors else "ok",
         {
@@ -107,7 +107,7 @@ async def run_scheduled_dividend_fetch(
 ) -> None:
     if not _has_fmp_api_key():
         logger.warning("Skipping scheduled dividend fetch: FMP_API_KEY is not configured.")
-        job_log.record("dividend_fetch", "scheduled", "skipped", {"reason": "no FMP_API_KEY"})
+        await job_log.record("dividend_fetch", "scheduled", "skipped", {"reason": "no FMP_API_KEY"})
         return
 
     t0 = _time.monotonic()
@@ -117,7 +117,7 @@ async def run_scheduled_dividend_fetch(
             per_symbol_limit=per_symbol_limit,
         )
     except Exception as exc:
-        job_log.record("dividend_fetch", "scheduled", "error", {}, error_message=str(exc))
+        await job_log.record("dividend_fetch", "scheduled", "error", {}, error_message=str(exc))
         raise
     duration_ms = int((_time.monotonic() - t0) * 1000)
     logger.info(
@@ -136,7 +136,7 @@ async def run_scheduled_dividend_fetch(
             len(result.errors),
             result.errors[:5],
         )
-    job_log.record(
+    await job_log.record(
         "dividend_fetch", "scheduled",
         "error" if result.errors else "ok",
         {
@@ -166,7 +166,7 @@ async def run_scheduled_etf_holdings_fetch() -> None:
     try:
         result = await fetch_and_store_all_tracked_etf_holdings()
     except Exception as exc:
-        job_log.record("etf_holdings_fetch", "scheduled", "error", {}, error_message=str(exc))
+        await job_log.record("etf_holdings_fetch", "scheduled", "error", {}, error_message=str(exc))
         raise
     duration_ms = int((_time.monotonic() - t0) * 1000)
     logger.info(
@@ -189,7 +189,7 @@ async def run_scheduled_etf_holdings_fetch() -> None:
             result.errors[:5],
         )
     logger.debug("Scheduled ETF holdings fetch full result: %s", asdict(result))
-    job_log.record(
+    await job_log.record(
         "etf_holdings_fetch", "scheduled",
         "error" if result.errors else "ok",
         {
@@ -210,14 +210,14 @@ async def run_scheduled_earnings_fetch() -> None:
     """Fetch upcoming earnings calendar from FMP and update next_report_date / eps fields."""
     if not _has_fmp_api_key():
         logger.warning("Skipping scheduled earnings fetch: FMP_API_KEY is not configured.")
-        job_log.record("earnings_fetch", "scheduled", "skipped", {"reason": "no FMP_API_KEY"})
+        await job_log.record("earnings_fetch", "scheduled", "skipped", {"reason": "no FMP_API_KEY"})
         return
 
     t0 = _time.monotonic()
     try:
         result = await fetch_and_store_earnings()
     except Exception as exc:
-        job_log.record("earnings_fetch", "scheduled", "error", {}, error_message=str(exc))
+        await job_log.record("earnings_fetch", "scheduled", "error", {}, error_message=str(exc))
         raise
     duration_ms = int((_time.monotonic() - t0) * 1000)
     logger.info(
@@ -235,7 +235,7 @@ async def run_scheduled_earnings_fetch() -> None:
             len(result.errors),
             result.errors[:5],
         )
-    job_log.record(
+    await job_log.record(
         "earnings_fetch", "scheduled",
         "error" if result.errors else "ok",
         {
@@ -254,14 +254,14 @@ async def run_scheduled_news_fetch() -> None:
     """Fetch latest FMP stock news for all DB symbols and upsert to news_articles."""
     if not _has_fmp_api_key():
         logger.warning("Skipping scheduled news fetch: FMP_API_KEY is not configured.")
-        job_log.record("news_fetch", "scheduled", "skipped", {"reason": "no FMP_API_KEY"})
+        await job_log.record("news_fetch", "scheduled", "skipped", {"reason": "no FMP_API_KEY"})
         return
 
     t0 = _time.monotonic()
     try:
         result = await fetch_and_store_news()
     except Exception as exc:
-        job_log.record("news_fetch", "scheduled", "error", {}, error_message=str(exc))
+        await job_log.record("news_fetch", "scheduled", "error", {}, error_message=str(exc))
         raise
     duration_ms = int((_time.monotonic() - t0) * 1000)
     logger.info(
@@ -279,7 +279,7 @@ async def run_scheduled_news_fetch() -> None:
             len(result.errors),
             result.errors[:3],
         )
-    job_log.record(
+    await job_log.record(
         "news_fetch", "scheduled",
         "error" if result.errors else "ok",
         {
@@ -299,18 +299,18 @@ async def run_scheduled_news_classify() -> None:
     """Classify unprocessed news articles (keyword_score >= 3) using LLM."""
     if not _has_llm_api_key():
         logger.info("Skipping scheduled news classify: LLM_API_KEY is not configured.")
-        job_log.record("news_classify", "scheduled", "skipped", {"reason": "no LLM_API_KEY"})
+        await job_log.record("news_classify", "scheduled", "skipped", {"reason": "no LLM_API_KEY"})
         return
 
     t0 = _time.monotonic()
     try:
         result = await classify_unprocessed_news()
     except Exception as exc:
-        job_log.record("news_classify", "scheduled", "error", {}, error_message=str(exc))
+        await job_log.record("news_classify", "scheduled", "error", {}, error_message=str(exc))
         raise
     duration_ms = int((_time.monotonic() - t0) * 1000)
     if result.skipped_no_llm_key:
-        job_log.record("news_classify", "scheduled", "skipped", {"reason": "no LLM_API_KEY"})
+        await job_log.record("news_classify", "scheduled", "skipped", {"reason": "no LLM_API_KEY"})
         return
     logger.info(
         "Scheduled news classify completed: processed=%d high=%d medium=%d low=%d errors=%d avg_latency=%.0fms tokens=%d",
@@ -328,7 +328,7 @@ async def run_scheduled_news_classify() -> None:
             result.errors,
             result.error_messages[:3],
         )
-    job_log.record(
+    await job_log.record(
         "news_classify", "scheduled",
         "error" if result.errors else "ok",
         {
@@ -349,14 +349,14 @@ async def run_scheduled_sec_filings_classify() -> None:
     """Fetch and classify recent SEC filings (8-K, 424B5) for all DB symbols."""
     if not _has_fmp_api_key():
         logger.info("Skipping scheduled SEC filing classify: FMP_API_KEY is not configured.")
-        job_log.record("sec_filings_classify", "scheduled", "skipped", {"reason": "no FMP_API_KEY"})
+        await job_log.record("sec_filings_classify", "scheduled", "skipped", {"reason": "no FMP_API_KEY"})
         return
 
     t0 = _time.monotonic()
     try:
         result = await classify_recent_sec_filings()
     except Exception as exc:
-        job_log.record("sec_filings_classify", "scheduled", "error", {}, error_message=str(exc))
+        await job_log.record("sec_filings_classify", "scheduled", "error", {}, error_message=str(exc))
         raise
     duration_ms = int((_time.monotonic() - t0) * 1000)
     logger.info(
@@ -377,7 +377,7 @@ async def run_scheduled_sec_filings_classify() -> None:
             result.errors,
             result.error_messages[:3],
         )
-    job_log.record(
+    await job_log.record(
         "sec_filings_classify", "scheduled",
         "error" if result.errors else "ok",
         {
@@ -398,14 +398,14 @@ async def run_scheduled_sec_filings_classify() -> None:
 async def run_scheduled_news_scout() -> None:
     if not _has_fmp_api_key():
         logger.warning("Skipping scheduled news scout: FMP_API_KEY is not configured.")
-        job_log.record("news_scout", "scheduled", "skipped", {"reason": "no FMP_API_KEY"})
+        await job_log.record("news_scout", "scheduled", "skipped", {"reason": "no FMP_API_KEY"})
         return
 
     t0 = _time.monotonic()
     try:
         result = await scout_news_publishers()
     except Exception as exc:
-        job_log.record("news_scout", "scheduled", "error", {}, error_message=str(exc))
+        await job_log.record("news_scout", "scheduled", "error", {}, error_message=str(exc))
         raise
     duration_ms = int((_time.monotonic() - t0) * 1000)
     logger.info(
@@ -423,7 +423,7 @@ async def run_scheduled_news_scout() -> None:
             len(result.errors),
             result.errors[:3],
         )
-    job_log.record(
+    await job_log.record(
         "news_scout", "scheduled",
         "error" if result.errors else "ok",
         {
@@ -437,6 +437,62 @@ async def run_scheduled_news_scout() -> None:
         duration_ms=duration_ms,
         error_message=result.errors[0] if result.errors else None,
     )
+
+
+async def _run_job_log_purge() -> None:
+    """Daily purge: remove job log entries older than 30 days."""
+    from services.job_log import job_log as _job_log
+    deleted = await _job_log.purge_old(days=30)
+    logger.info("Daily job log purge completed: %d rows deleted.", deleted)
+
+
+async def load_scheduler_overrides() -> None:
+    """
+    Read SchedulerOverride rows from DB and apply pause/resume + cron changes
+    to the running scheduler. Called after start_scheduler() on app startup.
+    """
+    if _scheduler is None:
+        return
+    from database import job_session_maker
+    from models.scheduler_override import SchedulerOverride
+    from sqlalchemy import select
+
+    try:
+        async with job_session_maker() as session:
+            result = await session.execute(select(SchedulerOverride))
+            overrides = result.scalars().all()
+        for ov in overrides:
+            job = _scheduler.get_job(ov.job_id)
+            if job is None:
+                continue
+            if ov.cron_expression:
+                try:
+                    parts = ov.cron_expression.split()
+                    if len(parts) == 5:
+                        minute, hour, day, month, day_of_week = parts
+                        _scheduler.reschedule_job(
+                            ov.job_id,
+                            trigger=CronTrigger(
+                                minute=minute, hour=hour, day=day,
+                                month=month, day_of_week=day_of_week,
+                                timezone=EASTERN_TZ,
+                            ),
+                        )
+                except Exception:
+                    logger.exception("Failed to apply cron override for %s", ov.job_id)
+            if ov.is_paused:
+                _scheduler.pause_job(ov.job_id)
+        if overrides:
+            logger.info(
+                "Applied %d scheduler override(s) from DB.", len(overrides)
+            )
+    except Exception:
+        logger.exception("Failed to load scheduler overrides from DB.")
+
+
+def get_scheduler() -> AsyncIOScheduler | None:
+    """Return the running scheduler instance (for admin endpoints)."""
+    return _scheduler
 
 
 def start_scheduler() -> None:
@@ -520,6 +576,17 @@ def start_scheduler() -> None:
             misfire_grace_time=600,
         )
 
+    # Daily job log purge: delete entries older than 30 days. Runs at 2:00 AM ET daily.
+    _scheduler.add_job(
+        _run_job_log_purge,
+        trigger=CronTrigger(hour=2, minute=0, timezone=EASTERN_TZ),
+        id="purge_job_logs_daily",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=3600,
+    )
+
     # News LLM classification: every 5 min offset by +3 min from price_fetch and
     # +2 min from news_fetch to avoid DB pool contention.
     if _has_llm_api_key():
@@ -548,7 +615,7 @@ def start_scheduler() -> None:
         "classify_sec_filings_30min at :15/:45 Mon-Fri 6AM-6PM ET. "
     ) if has_fmp_key else "(FMP jobs disabled — no FMP_API_KEY) "
     llm_job = "classify_news_5min every 5 min at :03 (offset +3 min). " if _has_llm_api_key() else "(LLM classify disabled — no LLM_API_KEY) "
-    logger.info("APScheduler started: %s%s(fetch_etf_holdings_daily at 06:00 AM ET weekdays.)", fmp_jobs, llm_job)
+    logger.info("APScheduler started: %s%s(fetch_etf_holdings_daily at 06:00 AM ET weekdays, purge_job_logs_daily at 02:00 AM.)", fmp_jobs, llm_job)
 
 
 def stop_scheduler() -> None:

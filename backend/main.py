@@ -12,7 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from database import engine, get_db, job_engine
-from jobs.scheduler import start_scheduler, stop_scheduler
+from jobs.scheduler import start_scheduler, stop_scheduler, load_scheduler_overrides
 from routers import (
     admin,
     auth,
@@ -73,6 +73,7 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     start_scheduler()
+    await load_scheduler_overrides()
     logger.info("Application startup: scheduler initialization requested.")
     try:
         yield
