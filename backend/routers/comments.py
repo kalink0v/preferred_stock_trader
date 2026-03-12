@@ -9,6 +9,7 @@ from __future__ import annotations
 import math
 from collections import defaultdict
 from datetime import datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
@@ -50,11 +51,11 @@ class CommentPageResponse(BaseModel):
 
 class CreateCommentRequest(BaseModel):
     body: str = Field(..., min_length=1, max_length=2000)
-    parent_comment_id: int | None = None
+    parent_comment_id: int | None = Field(default=None, ge=1)
 
 
 class VoteRequest(BaseModel):
-    value: int
+    value: Literal[-1, 1]
 
 
 class VoteResponse(BaseModel):
@@ -275,9 +276,6 @@ async def vote_on_comment(
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ) -> VoteResponse:
-    if body.value not in (-1, 1):
-        raise HTTPException(status_code=400, detail="Vote value must be 1 or -1.")
-
     user = current_user
     comment = await _get_comment_or_404(db, comment_id)
 

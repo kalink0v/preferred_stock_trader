@@ -21,7 +21,16 @@ const getUserLabel = (user: BackendLoginResponse["user"]): string =>
   user.display_name?.trim() || user.email.split("@", 1)[0] || user.email;
 
 export const authOptions: NextAuthOptions = {
-  secret: process.env.NEXTAUTH_SECRET ?? "dev-jwt-secret-change-me",
+  secret: (() => {
+    const s = process.env.NEXTAUTH_SECRET;
+    if (!s) {
+      throw new Error(
+        "NEXTAUTH_SECRET environment variable is required. " +
+          "Set it in your .env.local file or environment.",
+      );
+    }
+    return s;
+  })(),
   session: { strategy: "jwt" },
   pages: { signIn: "/login" },
   providers: [

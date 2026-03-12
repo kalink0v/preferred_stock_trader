@@ -34,4 +34,5 @@ python-dotenv>=1.0.0
 
 # Authentication
 bcrypt
-python-jose[cryptography]
+PyJWT>=2.8.0
+slowapi>=0.1.9

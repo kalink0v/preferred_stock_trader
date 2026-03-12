@@ -3,10 +3,10 @@ from __future__ import annotations
 import asyncio
 from types import SimpleNamespace
 
+import jwt
 import pytest
 from fastapi import HTTPException
 from fastapi.security import HTTPAuthorizationCredentials
-from jose import jwt
 
 import auth
 from routers.auth import _validate_password_strength

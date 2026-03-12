@@ -30,23 +30,23 @@ router = APIRouter(prefix="/api/yield-calculator", tags=["yield-calculator"])
 class YieldCalculatorRequest(BaseModel):
     last_price: float = Field(..., gt=0)
     par: float | None = Field(None, gt=0)
-    coupon: float | None = None
-    annual_amount: float | None = None
+    coupon: float | None = Field(default=None, ge=0)
+    annual_amount: float | None = Field(default=None, ge=0)
     frequency: int | None = Field(None, gt=0)
-    distribution_dates: str | None = None
+    distribution_dates: str | None = Field(default=None, max_length=50)
     call_date: date | None = None
     maturity_date: date | None = None
     next_ex_date: date | None = None
-    fi_type: str | None = None
-    rate_type: str | None = None
-    benchmark_type: str | None = None
-    benchmark_rate: float | None = None
-    fixed_rate: float | None = None
-    arrc_value: float | None = None
-    min_rate: float | None = None
-    max_rate: float | None = None
+    fi_type: str | None = Field(default=None, max_length=50)
+    rate_type: str | None = Field(default=None, max_length=50)
+    benchmark_type: str | None = Field(default=None, max_length=50)
+    benchmark_rate: float | None = Field(default=None, ge=0)
+    fixed_rate: float | None = Field(default=None, ge=0)
+    arrc_value: float | None = Field(default=None, ge=0)
+    min_rate: float | None = Field(default=None, ge=0)
+    max_rate: float | None = Field(default=None, ge=0)
     is_pro_rata: bool = False
-    day_count_convention: str | None = None
+    day_count_convention: str | None = Field(default=None, max_length=50)
 
 
 class YieldCalculatorCashFlowResponse(BaseModel):

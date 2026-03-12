@@ -8,9 +8,10 @@ import os
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
+import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError, jwt
+from jwt.exceptions import PyJWTError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -19,7 +20,12 @@ from models.user import User
 
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRES_SECONDS = 60 * 60 * 24
-JWT_SECRET = os.getenv("JWT_SECRET", "dev-jwt-secret-change-me")
+JWT_SECRET = os.getenv("JWT_SECRET", "")
+if not JWT_SECRET:
+    raise RuntimeError(
+        "JWT_SECRET environment variable is required. "
+        "Set it in your .env file or environment."
+    )
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -77,7 +83,7 @@ async def _resolve_user_from_credentials(
             algorithms=[JWT_ALGORITHM],
         )
         user_id = int(payload.get("sub", ""))
-    except (JWTError, TypeError, ValueError) as exc:
+    except (PyJWTError, TypeError, ValueError) as exc:
         raise _unauthorized("Invalid or expired token.") from exc
 
     result = await db.execute(select(User).where(User.id == user_id))

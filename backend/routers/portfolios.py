@@ -104,7 +104,7 @@ class PortfolioSummaryResponse(BaseModel):
 
 class PortfolioCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
-    description: str | None = None
+    description: str | None = Field(default=None, max_length=500)
 
 
 class PortfolioCreateResponse(BaseModel):
@@ -167,7 +167,7 @@ class HoldingCreateRequest(BaseModel):
     symbol: str = Field(min_length=1, max_length=20)
     shares: float
     cost_basis_per_share: float | None = Field(default=None, ge=0)
-    notes: str | None = None
+    notes: str | None = Field(default=None, max_length=500)
 
     @field_validator("shares")
     @classmethod
@@ -180,7 +180,7 @@ class HoldingCreateRequest(BaseModel):
 class HoldingUpdateRequest(BaseModel):
     shares: float
     cost_basis_per_share: float | None = Field(default=None, ge=0)
-    notes: str | None = None
+    notes: str | None = Field(default=None, max_length=500)
 
     @field_validator("shares")
     @classmethod

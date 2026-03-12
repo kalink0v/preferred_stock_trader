@@ -12,10 +12,10 @@ import logging
 import os
 import time as _time
 from datetime import date, datetime, timedelta, timezone
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from pydantic import BaseModel, Field
 from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,6 +47,7 @@ from models.news_publisher_discovery import NewsPublisherDiscovery
 from models.price import Price
 from models.security import Security
 from models.user import User
+from rate_limit import limiter
 from services.api_cache import invalidate_securities_cache
 from services.job_log import job_log
 from services.keyword_prefilter import is_noise
@@ -148,45 +149,45 @@ class AdminSecurityResponse(BaseModel):
 
 
 class SecurityUpdateRequest(BaseModel):
-    company_name: str | None = None
-    common_stock_symbol: str | None = None
-    cusip: str | None = None
-    sector: str | None = None
-    sic_classification: str | None = None
-    gics_industry: str | None = None
-    security_type: str | None = None
-    rate_type: str | None = None
-    fi_type: str | None = None
-    exchange: str | None = None
-    par: float | None = None
-    coupon: float | None = None
-    annual_amount: float | None = None
-    frequency: int | None = None
-    distribution_dates: str | None = None
+    company_name: str | None = Field(default=None, max_length=255)
+    common_stock_symbol: str | None = Field(default=None, max_length=20)
+    cusip: str | None = Field(default=None, max_length=9)
+    sector: str | None = Field(default=None, max_length=100)
+    sic_classification: str | None = Field(default=None, max_length=100)
+    gics_industry: str | None = Field(default=None, max_length=100)
+    security_type: str | None = Field(default=None, max_length=50)
+    rate_type: str | None = Field(default=None, max_length=50)
+    fi_type: str | None = Field(default=None, max_length=50)
+    exchange: str | None = Field(default=None, max_length=20)
+    par: float | None = Field(default=None, ge=0)
+    coupon: float | None = Field(default=None, ge=0)
+    annual_amount: float | None = Field(default=None, ge=0)
+    frequency: int | None = Field(default=None, ge=1, le=12)
+    distribution_dates: str | None = Field(default=None, max_length=100)
     call_date: date | None = None
     maturity_date: date | None = None
     is_cumulative: bool | None = None
     is_suspended: bool | None = None
-    issue_size: int | None = None
-    market_cap: float | None = None
-    seniority: str | None = None
+    issue_size: int | None = Field(default=None, ge=0)
+    market_cap: float | None = Field(default=None, ge=0)
+    seniority: str | None = Field(default=None, max_length=50)
     is_tax_deductible: bool | None = None
 
 
 class SecurityCreateRequest(SecurityUpdateRequest):
-    symbol: str
-    company_name: str
+    symbol: str = Field(..., min_length=1, max_length=20)
+    company_name: str = Field(..., min_length=1, max_length=255)
 
 
 class CreditRatingsUpdateRequest(BaseModel):
-    sp_rating: str | None = None
-    sp_outlook: str | None = None
+    sp_rating: str | None = Field(default=None, max_length=20)
+    sp_outlook: str | None = Field(default=None, max_length=20)
     sp_date: date | None = None
-    moodys_rating: str | None = None
-    moodys_outlook: str | None = None
+    moodys_rating: str | None = Field(default=None, max_length=20)
+    moodys_outlook: str | None = Field(default=None, max_length=20)
     moodys_date: date | None = None
-    fitch_rating: str | None = None
-    fitch_outlook: str | None = None
+    fitch_rating: str | None = Field(default=None, max_length=20)
+    fitch_outlook: str | None = Field(default=None, max_length=20)
     fitch_date: date | None = None
 
 
@@ -328,12 +329,15 @@ def _top_security_summaries(securities: list[Security], limit: int = 25) -> list
 
 
 @router.get("/securities/search", response_model=list[SecuritySummary])
+@limiter.limit("120/minute")
 async def search_securities(
+    request: Request,
     q: str = Query(..., min_length=1, description="Search by symbol or company name"),
     limit: int = Query(20, ge=1, le=100),
     db: AsyncSession = Depends(get_db),
     _: None = Depends(require_admin),
 ) -> list[SecuritySummary]:
+    _ = request
     query = q.strip()
     if not query:
         return []
@@ -353,11 +357,14 @@ async def search_securities(
 
 
 @router.get("/securities/{symbol}", response_model=AdminSecurityResponse)
+@limiter.limit("120/minute")
 async def get_security_for_admin(
+    request: Request,
     symbol: str,
     db: AsyncSession = Depends(get_db),
     _: None = Depends(require_admin),
 ) -> AdminSecurityResponse:
+    _ = request
     security = await _get_security_by_symbol(db, symbol)
     credit_rating = await _get_credit_rating(db, security.id)
     return _build_admin_security_response(security, credit_rating)
@@ -543,10 +550,13 @@ async def bulk_upload_credit_ratings(
 
 
 @router.get("/data-quality", response_model=DataQualityResponse)
+@limiter.limit("120/minute")
 async def get_data_quality_dashboard(
+    request: Request,
     _: None = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> DataQualityResponse:
+    _ = request
     securities = (
         await db.execute(select(Security).order_by(Security.symbol.asc()))
     ).scalars().all()
@@ -675,7 +685,10 @@ class EtfHoldingsStatusResponse(BaseModel):
 
 
 class EtfFetchRequest(BaseModel):
-    etf_symbols: list[str] | None = None  # None → all scraper ETFs
+    etf_symbols: list[Annotated[str, Field(max_length=20)]] | None = Field(
+        default=None,
+        max_length=50,
+    )  # None → all scraper ETFs
 
 
 class EtfFetchResponse(BaseModel):
@@ -695,10 +708,13 @@ def _etf_source(symbol: str) -> str:
 
 
 @router.get("/etf-holdings/status", response_model=EtfHoldingsStatusResponse)
+@limiter.limit("120/minute")
 async def get_etf_holdings_status(
+    request: Request,
     _: None = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> Any:
+    _ = request
     """
     Return holdings status for every scraper-sourced ETF.
 
@@ -1030,10 +1046,13 @@ class NewsClassificationStatsResponse(BaseModel):
 
 
 @router.get("/news/classification-stats", response_model=NewsClassificationStatsResponse)
+@limiter.limit("120/minute")
 async def get_news_classification_stats(
+    request: Request,
     _: None = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> NewsClassificationStatsResponse:
+    _ = request
     """
     Returns aggregated classification stats for the news_articles table.
     Used by the admin classification stats panel (Milestone 39.48).
@@ -1112,10 +1131,10 @@ _VALID_OVERRIDE_LEVELS = {"high", "medium", "low"}
 
 
 class NewsOverrideRequest(BaseModel):
-    article_id: int
-    impact_level: str
-    impact_category: str | None = None
-    reason: str | None = None
+    article_id: int = Field(..., ge=1)
+    impact_level: str = Field(..., max_length=20)
+    impact_category: str | None = Field(default=None, max_length=50)
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class NewsOverrideResponse(BaseModel):
@@ -1223,7 +1242,9 @@ class NewsAuditResponse(BaseModel):
 
 
 @router.get("/news/classification-audit", response_model=NewsAuditResponse)
+@limiter.limit("120/minute")
 async def get_news_classification_audit(
+    request: Request,
     _: None = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
     limit: int = Query(50, ge=1, le=200, description="Number of articles per page."),
@@ -1232,6 +1253,7 @@ async def get_news_classification_audit(
     classified_by: str | None = Query(None, description="Filter by classified_by value."),
     search: str | None = Query(None, description="Search headline text (case-insensitive substring)."),
 ) -> NewsAuditResponse:
+    _ = request
     """
     Returns classified news articles for audit and LLM accuracy review.
     Supports pagination (limit/offset) and headline text search.
@@ -1401,10 +1423,13 @@ class SecFilingClassificationStatsResponse(BaseModel):
 
 
 @router.get("/sec-filings/classification-stats", response_model=SecFilingClassificationStatsResponse)
+@limiter.limit("120/minute")
 async def get_sec_filing_classification_stats(
+    request: Request,
     _: None = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> SecFilingClassificationStatsResponse:
+    _ = request
     """
     Aggregated classification metrics for sec_filing_classifications table.
     """
@@ -1471,10 +1496,10 @@ _VALID_SEC_OVERRIDE_LEVELS = {"high", "medium", "low"}
 
 
 class SecFilingOverrideRequest(BaseModel):
-    filing_id: int
-    impact_level: str
-    impact_category: str | None = None
-    reason: str | None = None
+    filing_id: int = Field(..., ge=1)
+    impact_level: str = Field(..., max_length=20)
+    impact_category: str | None = Field(default=None, max_length=50)
+    reason: str | None = Field(default=None, max_length=500)
 
 
 class SecFilingOverrideResponse(BaseModel):
@@ -1576,7 +1601,9 @@ class SecFilingAuditResponse(BaseModel):
 
 
 @router.get("/sec-filings/classification-audit", response_model=SecFilingAuditResponse)
+@limiter.limit("120/minute")
 async def get_sec_filing_classification_audit(
+    request: Request,
     _: None = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
     limit: int = Query(50, ge=1, le=200),
@@ -1586,6 +1613,7 @@ async def get_sec_filing_classification_audit(
     form_type: str | None = Query(None, description="Filter by form type (e.g. 8-K, 424B5)."),
     search: str | None = Query(None, description="Filter by symbol (case-insensitive substring)."),
 ) -> SecFilingAuditResponse:
+    _ = request
     """
     Classified SEC filings for audit and accuracy review.
     Supports pagination (limit/offset) and symbol search.
@@ -1921,8 +1949,8 @@ async def trigger_dividends_backfill(
 # ---------------------------------------------------------------------------
 
 class PriceHistoryBackfillRequest(BaseModel):
-    from_date: str | None = None  # YYYY-MM-DD; defaults to 52 weeks ago
-    to_date: str | None = None    # YYYY-MM-DD; defaults to today
+    from_date: date | None = None  # YYYY-MM-DD; defaults to 52 weeks ago
+    to_date: date | None = None    # YYYY-MM-DD; defaults to today
 
 
 class PriceHistoryBackfillResponse(BaseModel):
@@ -1957,8 +1985,8 @@ async def trigger_price_history_backfill(
     t0 = _time.monotonic()
     try:
         result = await backfill_price_history_52w(
-            from_date=body.from_date,
-            to_date=body.to_date,
+            from_date=body.from_date.isoformat() if body.from_date else None,
+            to_date=body.to_date.isoformat() if body.to_date else None,
         )
         await job_log.record(
             "price_history_backfill", "manual",
@@ -2137,7 +2165,10 @@ async def trigger_news_scout(
 # ---------------------------------------------------------------------------
 
 class CalculationsRunRequest(BaseModel):
-    symbols: list[str] | None = None  # None = all securities
+    symbols: list[Annotated[str, Field(max_length=20)]] | None = Field(
+        default=None,
+        max_length=100,
+    )  # None = all securities
 
 
 class CalculationsRunResponse(BaseModel):
@@ -2262,7 +2293,9 @@ async def trigger_earnings_fetch(
 # ---------------------------------------------------------------------------
 
 @router.get("/job-log")
+@limiter.limit("120/minute")
 async def get_job_log(
+    request: Request,
     job_name: str | None = Query(default=None),
     status: str | None = Query(default=None),
     from_date: str | None = Query(default=None, description="ISO 8601 datetime"),
@@ -2271,6 +2304,7 @@ async def get_job_log(
     offset: int = Query(default=0, ge=0),
     _: None = Depends(require_admin),
 ) -> list[dict]:
+    _ = request
     """
     Return job run entries from the persistent activity log with optional filters.
     Supports filtering by job_name, status, and date range. Ordered newest-first.
@@ -2288,11 +2322,14 @@ async def get_job_log(
 
 
 @router.get("/job-log/stats")
+@limiter.limit("120/minute")
 async def get_job_log_stats(
+    request: Request,
     from_date: str | None = Query(default=None, description="ISO 8601 datetime"),
     to_date: str | None = Query(default=None, description="ISO 8601 datetime"),
     _: None = Depends(require_admin),
 ) -> dict:
+    _ = request
     """
     Return aggregated job run counts grouped by job_name and status.
     Useful for a summary dashboard card.
@@ -2337,7 +2374,7 @@ async def clear_job_log(
 # ---------------------------------------------------------------------------
 
 class ScheduleUpdateRequest(BaseModel):
-    cron_expression: str  # standard 5-field cron: "minute hour day month day_of_week"
+    cron_expression: str = Field(..., min_length=5, max_length=100)  # standard 5-field cron: "minute hour day month day_of_week"
 
 
 def _scheduler_job_to_dict(job) -> dict:
@@ -2368,9 +2405,12 @@ def _scheduler_job_to_dict(job) -> dict:
 
 
 @router.get("/scheduler/jobs")
+@limiter.limit("120/minute")
 async def list_scheduler_jobs(
+    request: Request,
     _: None = Depends(require_admin),
 ) -> list[dict]:
+    _ = request
     """List all registered scheduler jobs with their current state."""
     from jobs.scheduler import get_scheduler
     scheduler = get_scheduler()

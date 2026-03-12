@@ -6,9 +6,9 @@ M40: added password change, profile update, notification preferences endpoints.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from auth import create_access_token, get_current_user, hash_password, verify_password
 from database import get_db
 from models.user import User
+from rate_limit import limiter
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -248,7 +249,7 @@ _SEC_CATEGORY_META: list[dict[str, str]] = [
 
 class RegisterRequest(BaseModel):
     email: str = Field(..., min_length=5, max_length=255)
-    password: str = Field(..., min_length=8, max_length=255)
+    password: str = Field(..., min_length=12, max_length=255)
     display_name: str | None = Field(default=None, max_length=100)
 
 
@@ -259,18 +260,24 @@ class LoginRequest(BaseModel):
 
 class PasswordChangeRequest(BaseModel):
     current_password: str = Field(..., min_length=1, max_length=255)
-    new_password: str = Field(..., min_length=8, max_length=255)
+    new_password: str = Field(..., min_length=12, max_length=255)
 
 
 class NotificationPreferencesUpdate(BaseModel):
     notify_news_enabled: bool | None = None
     notify_news_impact_high: bool | None = None
     notify_news_impact_medium: bool | None = None
-    notify_news_categories: list[str] | None = None
+    notify_news_categories: list[Annotated[str, Field(max_length=50)]] | None = Field(
+        default=None,
+        max_length=20,
+    )
     notify_sec_enabled: bool | None = None
     notify_sec_impact_high: bool | None = None
     notify_sec_impact_medium: bool | None = None
-    notify_sec_categories: list[str] | None = None
+    notify_sec_categories: list[Annotated[str, Field(max_length=50)]] | None = Field(
+        default=None,
+        max_length=20,
+    )
     notify_price_enabled: bool | None = None
 
 
@@ -434,11 +441,14 @@ def _serialize_authenticated_user(user: User) -> AuthenticatedUserResponse:
 
 
 @router.post("/register", response_model=RegisteredUserResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit("5/minute")
 async def register_user(
+    request: Request,
     body: RegisterRequest,
     db: AsyncSession = Depends(get_db),
 ) -> RegisteredUserResponse:
     """Create a new user account."""
+    _ = request
     email = _normalize_email(body.email)
     _validate_email(email)
     _validate_password_strength(body.password)
@@ -463,11 +473,14 @@ async def register_user(
 
 
 @router.post("/login", response_model=LoginResponse)
+@limiter.limit("5/minute")
 async def login_user(
+    request: Request,
     body: LoginRequest,
     db: AsyncSession = Depends(get_db),
 ) -> LoginResponse:
     """Authenticate a user and return a JWT."""
+    _ = request
     email = _normalize_email(body.email)
     result = await db.execute(select(User).where(func.lower(User.email) == email))
     user = result.scalar_one_or_none()

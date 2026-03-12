@@ -5,8 +5,10 @@ Step 11.4: POST /api/calculations/run - triggers batch CY calculation.
 Protected by user authentication in Milestone 31.
 """
 
+from typing import Annotated
+
 from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from auth import get_current_user
 from calculations.batch_cy import run_cy_batch
@@ -21,7 +23,10 @@ router = APIRouter(prefix="/api", tags=["calculations"])
 class RunCalculationsRequest(BaseModel):
     """Request body for POST /api/calculations/run."""
 
-    symbols: list[str] | None = None  # None = all securities
+    symbols: list[Annotated[str, Field(max_length=20)]] | None = Field(
+        default=None,
+        max_length=100,
+    )  # None = all securities
     force: bool = False
 
 
