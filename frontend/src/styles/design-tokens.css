@@ -1,0 +1,157 @@
+:root {
+  /* backgrounds */
+  --ds-bg-page: oklch(0.985 0.002 247.858);
+  --ds-bg-card: oklch(1 0 0);
+  --ds-bg-card-elevated: oklch(0.992 0.004 247.858);
+  --ds-bg-input: oklch(1 0 0);
+
+  /* text */
+  --ds-text-primary: oklch(0.21 0.006 285.885);
+  --ds-text-secondary: oklch(0.37 0.01 258.338);
+  --ds-text-muted: oklch(0.55 0.012 257.74);
+  --ds-text-accent: oklch(0.53 0.177 256.796);
+
+  /* borders */
+  --ds-border-default: oklch(0.89 0.005 247.858);
+  --ds-border-muted: oklch(0.93 0.004 247.858);
+  --ds-border-strong: oklch(0.76 0.01 257.74);
+
+  /* status */
+  --ds-status-success: oklch(0.7 0.17 149.579);
+  --ds-status-warning: oklch(0.78 0.16 83.44);
+  --ds-status-error: oklch(0.63 0.24 25.331);
+  --ds-status-info: oklch(0.63 0.19 252.41);
+
+  /* financial */
+  --ds-financial-gain: oklch(0.7 0.17 149.579);
+  --ds-financial-loss: oklch(0.63 0.24 25.331);
+  --ds-financial-neutral: oklch(0.62 0.02 257.74);
+
+  /* typography */
+  --ds-type-h1-size: 2rem;
+  --ds-type-h1-line-height: 2.5rem;
+  --ds-type-h1-weight: 700;
+  --ds-type-h1-letter-spacing: -0.02em;
+
+  --ds-type-h2-size: 1.5rem;
+  --ds-type-h2-line-height: 2rem;
+  --ds-type-h2-weight: 700;
+  --ds-type-h2-letter-spacing: -0.015em;
+
+  --ds-type-h3-size: 1.25rem;
+  --ds-type-h3-line-height: 1.75rem;
+  --ds-type-h3-weight: 600;
+  --ds-type-h3-letter-spacing: -0.01em;
+
+  --ds-type-h4-size: 1.125rem;
+  --ds-type-h4-line-height: 1.5rem;
+  --ds-type-h4-weight: 600;
+  --ds-type-h4-letter-spacing: -0.005em;
+
+  --ds-type-body-size: 1rem;
+  --ds-type-body-line-height: 1.5rem;
+  --ds-type-body-weight: 400;
+  --ds-type-body-letter-spacing: 0;
+
+  --ds-type-body-sm-size: 0.875rem;
+  --ds-type-body-sm-line-height: 1.25rem;
+  --ds-type-body-sm-weight: 400;
+  --ds-type-body-sm-letter-spacing: 0;
+
+  --ds-type-caption-size: 0.75rem;
+  --ds-type-caption-line-height: 1rem;
+  --ds-type-caption-weight: 500;
+  --ds-type-caption-letter-spacing: 0.01em;
+
+  --ds-type-data-value-size: 0.9375rem;
+  --ds-type-data-value-line-height: 1.25rem;
+  --ds-type-data-value-weight: 600;
+  --ds-type-data-value-letter-spacing: 0;
+  --ds-type-data-value-font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+  --ds-type-data-value-font-variant-numeric: tabular-nums;
+
+  /* spacing and layout */
+  --ds-space-page-x: 1rem;
+  --ds-space-page-x-sm: 1.5rem;
+  --ds-space-page-x-lg: 2rem;
+  --ds-space-page-y: 1.5rem;
+
+  --ds-space-section-gap-sm: 1rem;
+  --ds-space-section-gap: 1.5rem;
+  --ds-space-section-gap-lg: 2rem;
+
+  --ds-space-card-padding-sm: 0.75rem;
+  --ds-space-card-padding: 1rem;
+  --ds-space-card-padding-lg: 1.5rem;
+
+  --ds-space-control-gap: 0.5rem;
+  --ds-space-control-gap-lg: 0.75rem;
+
+  --ds-max-content: 72rem;
+  --ds-max-content-wide: 88rem;
+
+  /* canonical section grid patterns */
+  --ds-grid-dashboard-columns: minmax(0, 2fr) minmax(0, 1fr);
+  --ds-grid-detail-columns: minmax(0, 3fr) minmax(0, 2fr);
+  --ds-grid-list-columns: minmax(0, 1fr);
+}
+
+.dark {
+  /* backgrounds */
+  --ds-bg-page: oklch(0.14 0.02 261.325);
+  --ds-bg-card: oklch(0.2 0.02 262.125);
+  --ds-bg-card-elevated: oklch(0.24 0.02 262.125);
+  --ds-bg-input: oklch(0.25 0.02 262.125);
+
+  /* text */
+  --ds-text-primary: oklch(0.95 0.004 286.32);
+  --ds-text-secondary: oklch(0.82 0.01 261.29);
+  --ds-text-muted: oklch(0.68 0.01 261.29);
+  --ds-text-accent: oklch(0.76 0.11 252.46);
+
+  /* borders */
+  --ds-border-default: oklch(0.37 0.02 262.125);
+  --ds-border-muted: oklch(0.3 0.02 262.125);
+  --ds-border-strong: oklch(0.55 0.02 262.125);
+
+  /* status */
+  --ds-status-success: oklch(0.78 0.16 149.579);
+  --ds-status-warning: oklch(0.84 0.14 83.44);
+  --ds-status-error: oklch(0.74 0.2 25.331);
+  --ds-status-info: oklch(0.75 0.14 252.41);
+
+  /* financial */
+  --ds-financial-gain: oklch(0.78 0.16 149.579);
+  --ds-financial-loss: oklch(0.74 0.2 25.331);
+  --ds-financial-neutral: oklch(0.72 0.02 262.125);
+}
+
+@theme {
+  /* backgrounds */
+  --color-ds-bg-page: var(--ds-bg-page);
+  --color-ds-bg-card: var(--ds-bg-card);
+  --color-ds-bg-card-elevated: var(--ds-bg-card-elevated);
+  --color-ds-bg-input: var(--ds-bg-input);
+
+  /* text */
+  --color-ds-text-primary: var(--ds-text-primary);
+  --color-ds-text-secondary: var(--ds-text-secondary);
+  --color-ds-text-muted: var(--ds-text-muted);
+  --color-ds-text-accent: var(--ds-text-accent);
+
+  /* borders */
+  --color-ds-border-default: var(--ds-border-default);
+  --color-ds-border-muted: var(--ds-border-muted);
+  --color-ds-border-strong: var(--ds-border-strong);
+
+  /* status */
+  --color-ds-status-success: var(--ds-status-success);
+  --color-ds-status-warning: var(--ds-status-warning);
+  --color-ds-status-error: var(--ds-status-error);
+  --color-ds-status-info: var(--ds-status-info);
+
+  /* financial */
+  --color-ds-financial-gain: var(--ds-financial-gain);
+  --color-ds-financial-loss: var(--ds-financial-loss);
+  --color-ds-financial-neutral: var(--ds-financial-neutral);
+}

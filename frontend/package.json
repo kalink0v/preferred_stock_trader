@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "audit:design-tokens": "node --experimental-strip-types scripts/design-system/extract-style-tokens.ts"
   },
   "dependencies": {
     "ag-grid-community": "^35.1.0",
