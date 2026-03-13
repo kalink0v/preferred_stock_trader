@@ -20,7 +20,8 @@ def test_start_scheduler_registers_price_and_dividend_jobs(monkeypatch) -> None:
             self.running = False
 
     monkeypatch.setattr(scheduler, "AsyncIOScheduler", _FakeScheduler)
-    monkeypatch.setenv("FMP_API_KEY", "test-fmp-key")
+    monkeypatch.setattr(scheduler.settings, "fmp_api_key", "test-fmp-key", raising=False)
+    monkeypatch.setattr(scheduler.settings, "llm_api_key", None, raising=False)
     scheduler._scheduler = None
 
     scheduler.start_scheduler()

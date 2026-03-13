@@ -2,10 +2,6 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import logging
 from logging.config import dictConfig
-import os
-
-from dotenv import load_dotenv
-load_dotenv()  # Load .env before any os.getenv() calls
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -17,6 +13,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.middleware.base import BaseHTTPMiddleware
 
+from config import settings
 from database import engine, get_db, job_engine
 from jobs.scheduler import start_scheduler, stop_scheduler, load_scheduler_overrides
 from rate_limit import limiter
@@ -114,13 +111,7 @@ async def global_exception_handler(request: Request, exc: Exception):
     )
 
 
-_default_origins = ["http://localhost:3000", "http://127.0.0.1:3000"]
-_env_origins = os.getenv("ALLOWED_ORIGINS", "")
-cors_origins = (
-    [origin.strip() for origin in _env_origins.split(",") if origin.strip()]
-    if _env_origins
-    else _default_origins
-)
+cors_origins = settings.allowed_origins
 
 
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):

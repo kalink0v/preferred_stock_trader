@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
+from config import settings
 from services.fred_service import FredService, FredServiceError
 
 
@@ -86,7 +87,7 @@ def test_fetch_latest_treasury_10y_success() -> None:
 
 
 def test_init_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("FRED_API_KEY", raising=False)
+    monkeypatch.setattr(settings, "fred_api_key", "", raising=False)
     with pytest.raises(FredServiceError, match="FRED API key is missing"):
         FredService()
 

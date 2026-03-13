@@ -5,6 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
+from config import settings
 from services.fmp_service import (
     FMPBatchPriceFetchResult,
     FMPCompanyProfile,
@@ -32,7 +33,7 @@ class _FakeCacheClient:
 
 
 def test_init_requires_api_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("FMP_API_KEY", raising=False)
+    monkeypatch.setattr(settings, "fmp_api_key", "", raising=False)
     with pytest.raises(FMPServiceError, match="FMP API key is missing"):
         FMPService()
 

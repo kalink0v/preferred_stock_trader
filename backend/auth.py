@@ -4,7 +4,6 @@ Authentication helpers and FastAPI auth dependencies.
 
 from __future__ import annotations
 
-import os
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -15,17 +14,13 @@ from jwt.exceptions import PyJWTError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config import settings
 from database import get_db
 from models.user import User
 
 JWT_ALGORITHM = "HS256"
 JWT_EXPIRES_SECONDS = 60 * 60 * 24
-JWT_SECRET = os.getenv("JWT_SECRET", "")
-if not JWT_SECRET:
-    raise RuntimeError(
-        "JWT_SECRET environment variable is required. "
-        "Set it in your .env file or environment."
-    )
+JWT_SECRET = settings.jwt_secret
 
 _bearer_scheme = HTTPBearer(auto_error=False)
 

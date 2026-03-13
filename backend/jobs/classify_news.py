@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -25,6 +24,7 @@ import httpx
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from config import settings
 from database import job_session_maker
 from models.news_article import NewsArticle
 from models.security import Security
@@ -111,7 +111,7 @@ async def classify_unprocessed_news(
     """
     result = ClassifyNewsResult()
 
-    if not os.getenv("LLM_API_KEY", "").strip():
+    if not (settings.llm_api_key or "").strip():
         logger.info("classify_news: LLM_API_KEY not set, skipping classification.")
         result.skipped_no_llm_key = True
         return result
@@ -142,7 +142,7 @@ async def classify_unprocessed_news(
 
     total_latency = 0
     now = datetime.now(tz=timezone.utc)
-    provider = os.getenv("LLM_PROVIDER", "groq")
+    provider = settings.llm_provider
     sem = asyncio.Semaphore(concurrency)
 
     async with httpx.AsyncClient(timeout=15.0) as http_client:

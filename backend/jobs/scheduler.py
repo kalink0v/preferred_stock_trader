@@ -10,12 +10,12 @@ Step 25.7: add earnings calendar fetch daily at 7:00 AM ET weekdays.
 from __future__ import annotations
 
 import logging
-import os
 import time as _time
 from dataclasses import asdict
 from datetime import datetime, time
 from zoneinfo import ZoneInfo
 
+from config import settings
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
@@ -39,11 +39,11 @@ _scheduler: AsyncIOScheduler | None = None
 
 
 def _has_fmp_api_key() -> bool:
-    return bool((os.getenv("FMP_API_KEY") or "").strip())
+    return bool((settings.fmp_api_key or "").strip())
 
 
 def _has_llm_api_key() -> bool:
-    return bool((os.getenv("LLM_API_KEY") or "").strip())
+    return bool((settings.llm_api_key or "").strip())
 
 
 def _is_market_hours(now_et: datetime) -> bool:

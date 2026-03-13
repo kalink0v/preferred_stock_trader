@@ -9,7 +9,6 @@ import asyncio
 import csv
 import io
 import logging
-import os
 import time as _time
 from datetime import date, datetime, timedelta, timezone
 from typing import Annotated, Any
@@ -20,6 +19,7 @@ from sqlalchemy import and_, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user
+from config import settings
 from database import get_db
 from jobs.backfill_dividends import backfill_dividend_history
 from jobs.backfill_price_history import backfill_price_history_52w
@@ -900,7 +900,7 @@ async def trigger_news_classify(
             status_code=status.HTTP_409_CONFLICT,
             detail="News classification is already running. Wait for it to finish.",
         )
-    if not os.getenv("LLM_API_KEY", "").strip():
+    if not (settings.llm_api_key or "").strip():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="LLM_API_KEY is not configured. Add it to .env to enable classification.",
@@ -1344,7 +1344,7 @@ async def trigger_sec_filing_classify(
             status_code=status.HTTP_409_CONFLICT,
             detail="SEC filing classification is already running.",
         )
-    if not os.getenv("FMP_API_KEY", "").strip():
+    if not (settings.fmp_api_key or "").strip():
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="FMP_API_KEY is not configured.",

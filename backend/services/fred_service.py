@@ -7,8 +7,9 @@ Step 16.2: Fetch SOFR benchmark rate from FRED.
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
+from config import settings
+
 from datetime import date
 from urllib.error import URLError
 from urllib.parse import urlencode
@@ -36,7 +37,7 @@ class FredService:
     BASE_URL = "https://api.stlouisfed.org/fred/series/observations"
 
     def __init__(self, api_key: str | None = None, timeout_seconds: float = 10.0) -> None:
-        resolved_api_key = (api_key or os.getenv("FRED_API_KEY", "")).strip()
+        resolved_api_key = (api_key or settings.fred_api_key or "").strip()
         if not resolved_api_key:
             raise FredServiceError(
                 "FRED API key is missing. Set FRED_API_KEY in your environment."

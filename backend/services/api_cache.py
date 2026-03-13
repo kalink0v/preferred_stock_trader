@@ -7,8 +7,9 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import os
 from typing import Any
+from config import settings
+
 
 try:
     import redis  # type: ignore
@@ -26,7 +27,7 @@ SECURITY_DETAIL_PREFIX = "api:securities:detail"
 class APICache:
     def __init__(self, client: Any | None = None, redis_url: str | None = None) -> None:
         self.client = client
-        self.redis_url = (redis_url or os.getenv("REDIS_URL") or DEFAULT_REDIS_URL).strip()
+        self.redis_url = (redis_url or settings.redis_url or DEFAULT_REDIS_URL).strip()
         self._error_logged = False
 
         if self.client is None and redis is not None:

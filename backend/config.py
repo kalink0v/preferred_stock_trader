@@ -1,0 +1,92 @@
+"""
+Centralized runtime configuration loaded from environment variables.
+
+ALLOWED_ORIGINS accepts a comma-separated string (recommended), for example:
+ALLOWED_ORIGINS=http://localhost:3000,https://app.example.com
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=True,
+        extra="ignore",
+    )
+
+    database_url: str = Field(..., alias="DATABASE_URL")
+    jwt_secret: str = Field(..., alias="JWT_SECRET")
+    fmp_api_key: str = Field(..., alias="FMP_API_KEY")
+    fred_api_key: str = Field(..., alias="FRED_API_KEY")
+    redis_url: str = Field(..., alias="REDIS_URL")
+
+    llm_api_key: str | None = Field(default=None, alias="LLM_API_KEY")
+    llm_provider: str = Field(default="openai", alias="LLM_PROVIDER")
+    llm_model: str = Field(default="gpt-4o-mini", alias="LLM_MODEL")
+    allowed_origins_raw: str = Field(
+        default="http://localhost:3000,http://127.0.0.1:3000",
+        alias="ALLOWED_ORIGINS",
+    )
+
+    @field_validator(
+        "database_url",
+        "jwt_secret",
+        "fmp_api_key",
+        "fred_api_key",
+        "redis_url",
+        "llm_provider",
+        "llm_model",
+        mode="before",
+    )
+    @classmethod
+    def _strip_required_strings(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return value.strip()
+        return value
+
+    @field_validator(
+        "database_url",
+        "jwt_secret",
+        "fmp_api_key",
+        "fred_api_key",
+        "redis_url",
+        mode="after",
+    )
+    @classmethod
+    def _ensure_required_non_empty(cls, value: str) -> str:
+        if not value:
+            raise ValueError("required environment variable must not be empty")
+        return value
+
+    @field_validator("llm_api_key", mode="before")
+    @classmethod
+    def _normalize_llm_api_key(cls, value: Any) -> str | None:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            stripped = value.strip()
+            return stripped or None
+        return str(value).strip() or None
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        raw = (self.allowed_origins_raw or "").strip()
+        if not raw:
+            return ["http://localhost:3000", "http://127.0.0.1:3000"]
+        if raw.startswith("["):
+            parsed = json.loads(raw)
+            if not isinstance(parsed, list):
+                raise ValueError("ALLOWED_ORIGINS JSON value must be a list.")
+            return [str(item).strip() for item in parsed if str(item).strip()]
+        return [origin.strip() for origin in raw.split(",") if origin.strip()]
+
+
+settings = Settings()

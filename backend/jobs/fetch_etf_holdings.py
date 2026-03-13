@@ -18,6 +18,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from config import settings
 from database import job_session_maker
 from models.etf_holding import EtfHolding
 from models.security import Security
@@ -345,7 +346,6 @@ async def fetch_and_store_all_tracked_etf_holdings(
     are always fetched regardless of FMP key.  FMP-sourced ETFs are skipped if
     FMP_API_KEY is not configured.
     """
-    import os
     resolved_snapshot_date = snapshot_date or date.today()
     symbols = etf_symbols or list(FMPService.TRACKED_ETF_SYMBOLS)
     normalized_symbols: list[str] = []
@@ -364,7 +364,7 @@ async def fetch_and_store_all_tracked_etf_holdings(
     if not normalized_symbols:
         return bulk
 
-    has_fmp_key = bool((os.getenv("FMP_API_KEY") or "").strip())
+    has_fmp_key = bool((settings.fmp_api_key or "").strip())
     service = fmp_service or (FMPService() if has_fmp_key else None)
 
     for etf_symbol in normalized_symbols:

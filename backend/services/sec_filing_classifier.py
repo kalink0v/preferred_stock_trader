@@ -49,12 +49,12 @@ Future improvement (post-MVP): Finer 424B2 signal/noise separation.
 from __future__ import annotations
 
 import logging
-import os
 import re
 from dataclasses import dataclass
 
 import httpx
 
+from config import settings
 from services.keyword_prefilter import prefilter_article, LLM_THRESHOLD
 from services.llm_classifier import classify_sec_filing
 
@@ -555,7 +555,7 @@ def _generate_rule_reason(form_type: str, items: list[str], level: str, category
 
 
 def _provider() -> str:
-    return os.getenv("LLM_PROVIDER", "groq").lower()
+    return settings.llm_provider.lower()
 
 
 # ---------------------------------------------------------------------------

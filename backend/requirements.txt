@@ -8,7 +8,7 @@ python-multipart
 pytest>=7.0.0
 
 # Numerical methods (Step 13.5)
-scipy>=1.17.0
+scipy>=1.11.0
 
 # HTTP client (iShares scraper)
 httpx>=0.27.0
@@ -31,6 +31,7 @@ redis
 
 # Environment variable loading
 python-dotenv>=1.0.0
+pydantic-settings>=2.0.0
 
 # Authentication
 bcrypt

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from dataclasses import dataclass, field
 from datetime import date, timedelta, datetime, timezone
 
@@ -22,6 +21,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from config import settings
 from database import job_session_maker
 from models.sec_filing_classification import SecFilingClassification
 from models.security import Security
@@ -122,12 +122,12 @@ async def classify_recent_sec_filings(
     """
     result = ClassifySecFilingsResult()
 
-    if not os.getenv("FMP_API_KEY", "").strip():
+    if not (settings.fmp_api_key or "").strip():
         logger.info("classify_sec_filings: FMP_API_KEY not set, skipping.")
         result.skipped_no_fmp_key = True
         return result
 
-    use_llm = bool(os.getenv("LLM_API_KEY", "").strip())
+    use_llm = bool((settings.llm_api_key or "").strip())
     if not use_llm:
         logger.info("classify_sec_filings: LLM_API_KEY not set; using rule-only classification.")
         result.skipped_no_llm_key = True

@@ -7,7 +7,6 @@ Phase 2.1: Implement an FMP-first market data service.
 from __future__ import annotations
 
 import json
-import os
 import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -20,6 +19,8 @@ try:
     import redis  # type: ignore
 except Exception:  # pragma: no cover - optional dependency in some environments
     redis = None
+
+from config import settings
 
 
 class FMPServiceError(RuntimeError):
@@ -245,7 +246,7 @@ class FMPService:
         price_cache_ttl_seconds: int = 60,
         cache_client: Any | None = None,
     ) -> None:
-        resolved_api_key = (api_key or os.getenv("FMP_API_KEY", "")).strip()
+        resolved_api_key = (api_key or settings.fmp_api_key or "").strip()
         if not resolved_api_key:
             raise FMPServiceError("FMP API key is missing. Set FMP_API_KEY in your environment.")
 
@@ -255,7 +256,7 @@ class FMPService:
         self.price_cache_ttl_seconds = max(0, int(price_cache_ttl_seconds))
         self.cache_client = cache_client
         if self.cache_client is None and self.price_cache_ttl_seconds > 0 and redis is not None:
-            redis_url = (os.getenv("REDIS_URL") or "redis://localhost:6379/0").strip()
+            redis_url = (settings.redis_url or "redis://localhost:6379/0").strip()
             try:
                 self.cache_client = redis.from_url(redis_url, decode_responses=True)
             except Exception:
