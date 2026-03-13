@@ -18,12 +18,13 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
 import time
 from dataclasses import dataclass, field
 
 import httpx
+
+from config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +49,14 @@ _PROVIDER_DEFAULTS: dict[str, dict] = {
         "base_url": "https://api.openai.com/v1/chat/completions",
         "model": "gpt-4o-mini",
     },
+}
+
+_OPENAI_FAMILY_MODELS = {
+    "gpt-3.5-turbo",
+    "gpt-4o",
+    "gpt-4o-mini",
+    "gpt-4.1",
+    "gpt-4.1-mini",
 }
 
 # ---------------------------------------------------------------------------
@@ -291,6 +300,40 @@ async def _call_llm(
     raise RuntimeError(f"LLM call failed after {len(_RETRY_DELAYS) + 1} attempts: {last_exc}") from last_exc
 
 
+def _resolve_provider_and_model() -> tuple[str, str]:
+    """
+    Resolve provider/model from settings with safe fallbacks.
+
+    Prevent common misconfiguration where provider is non-OpenAI (e.g. groq)
+    but model is left as an OpenAI-only default like gpt-4o-mini.
+    """
+    provider = (settings.llm_provider or "openai").strip().lower()
+    model = (settings.llm_model or "").strip()
+
+    if provider not in _PROVIDER_DEFAULTS:
+        logger.warning(
+            "Unknown LLM_PROVIDER=%r; falling back to openai defaults.",
+            provider,
+        )
+        provider = "openai"
+
+    provider_default_model = _PROVIDER_DEFAULTS[provider]["model"]
+    if not model:
+        return provider, provider_default_model
+
+    if provider != "openai" and model.lower() in _OPENAI_FAMILY_MODELS:
+        logger.warning(
+            "LLM_MODEL=%r looks OpenAI-specific for provider=%s; "
+            "falling back to provider default %r.",
+            model,
+            provider,
+            provider_default_model,
+        )
+        return provider, provider_default_model
+
+    return provider, model
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -312,9 +355,8 @@ async def classify_article(
     Raises LLMTransientError on API/network errors so the caller can leave
     impact_level=NULL in the DB and retry on the next scheduler run.
     """
-    provider = os.getenv("LLM_PROVIDER", "groq").lower()
-    api_key = os.getenv("LLM_API_KEY", "")
-    model = os.getenv("LLM_MODEL") or _PROVIDER_DEFAULTS.get(provider, {}).get("model", "")
+    provider, model = _resolve_provider_and_model()
+    api_key = settings.llm_api_key or ""
 
     if not api_key:
         logger.warning("classify_article: LLM_API_KEY not set, returning low fallback")
@@ -324,10 +366,6 @@ async def classify_article(
             reason="LLM_API_KEY not configured",
             parse_error=True,
         )
-
-    if provider not in _PROVIDER_DEFAULTS:
-        logger.warning("classify_article: unknown LLM_PROVIDER=%r, falling back to groq", provider)
-        provider = "groq"
 
     summary_trimmed = (summary or "")[:500]
     categories_str = ", ".join(matched_categories) if matched_categories else "none"
@@ -371,9 +409,8 @@ async def classify_sec_filing(
     Raises LLMTransientError on API/network errors so the caller can skip
     storing the result and retry on the next scheduled run.
     """
-    provider = os.getenv("LLM_PROVIDER", "groq").lower()
-    api_key = os.getenv("LLM_API_KEY", "")
-    model = os.getenv("LLM_MODEL") or _PROVIDER_DEFAULTS.get(provider, {}).get("model", "")
+    provider, model = _resolve_provider_and_model()
+    api_key = settings.llm_api_key or ""
 
     if not api_key:
         return LLMClassificationResult(
