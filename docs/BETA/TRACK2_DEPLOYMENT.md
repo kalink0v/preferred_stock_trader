@@ -408,6 +408,14 @@
 - Create: `scripts/deploy.sh`
 - Create: `scripts/deploy.env.example` (non-secret template)
 
+**Execution note (2026-03-13):**
+- Added `scripts/deploy.sh` with:
+  - strict failure mode (`set -euo pipefail`)
+  - deploy env loading from `scripts/deploy.env`
+  - git fast-forward update, image build/pull strategy, and idempotent `docker compose ... up -d --remove-orphans`
+  - post-deploy `docker compose ps`, optional HTTP health check, and recent log tail output.
+- Added `scripts/deploy.env.example` as non-secret deploy behavior template.
+
 **What to do:**
 - Create idempotent deploy script for VPS:
   1. pull latest git
@@ -429,6 +437,12 @@
 **Files to create/modify:**
 - Create: `scripts/deploy-remote.sh` (runs SSH command on VPS)
 
+**Execution note (2026-03-13):**
+- Added `scripts/deploy-remote.sh` as a simple local wrapper that:
+  - connects to VPS via SSH (`[user@]host` arg or env-based target),
+  - runs remote `scripts/deploy.sh` from the repo directory,
+  - streams remote output and exits non-zero when remote deploy fails.
+
 **What to do:**
 - Wrapper script from developer machine:
   - SSH to VPS
@@ -447,6 +461,13 @@
 ### T2.5.3 - Add lightweight pre-deploy validation script
 **Files to create/modify:**
 - Create: `scripts/validate-prod-config.sh`
+
+**Execution note (2026-03-13):**
+- Added `scripts/validate-prod-config.sh` with minimal explicit checks:
+  - required files (`docker-compose.prod.yml`, `.env.prod`, backup script),
+  - nginx config presence via glob,
+  - required production env vars loaded from env file (names only, values never printed),
+  - `docker compose ... config` validation for compose syntax.
 
 **What to do:**
 - Validate that required env vars are set (without printing values).
@@ -484,6 +505,17 @@
 ### T2.5.5 - Write operator-focused deployment runbook
 **Files to create/modify:**
 - Create: `docs/BETA/DEPLOY_RUNBOOK.md`
+
+**Execution note (2026-03-13):**
+- Expanded `docs/BETA/DEPLOY_RUNBOOK.md` into an operator-focused runbook covering:
+  - initial server setup and environment preparation,
+  - first-time deploy flow and pre-deploy validation,
+  - DNS/TLS bootstrap,
+  - deploy updates (server-side and local wrapper),
+  - rollback procedure,
+  - restore workflow,
+  - logs/health/restart commands,
+  - troubleshooting matrix (DB down, certbot fail, scraper fail, migration fail).
 
 **What to do:**
 - Write practical runbook sections:
