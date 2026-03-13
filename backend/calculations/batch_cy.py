@@ -596,6 +596,20 @@ async def run_cy_batch(
             cy=cy_val,
         )
         ytw_stored = _fit_numeric_8_4(ytw_val)
+        # Guard all DECIMAL(8,4) columns from overflow.
+        cy_fixed_stored = _fit_numeric_8_4(cy_fixed_val)
+        cy_div_stored = _fit_numeric_8_4(cy_div_val)
+        cy_float_stored = _fit_numeric_8_4(cy_float_val)
+        cy_stored = _fit_numeric_8_4(cy_val)
+        par_stripped_stored = _fit_numeric_8_4(par_stripped)
+        cy_stripped_stored = _fit_numeric_8_4(cy_stripped_val)
+        ytc_simple_stored = _fit_numeric_8_4(ytc_simple_val)
+        ytc_xirr_stored = _fit_numeric_8_4(ytc_xirr_val)
+        ytc30_stored = _fit_numeric_8_4(ytc30_val)
+        years_to_call_stored = _fit_numeric_8_4(years_to_call)
+        ytm_simple_stored = _fit_numeric_8_4(ytm_simple_val)
+        ytm_xirr_stored = _fit_numeric_8_4(ytm_xirr_val)
+        years_to_maturity_stored = _fit_numeric_8_4(years_to_maturity)
 
         # Skip only if we have nothing to store (no yield, no stripped metrics)
         has_cy = (
@@ -639,24 +653,24 @@ async def run_cy_batch(
         cm = existing.scalar_one_or_none()
 
         if cm:
-            cm.cy_fixed = cy_fixed_val
-            cm.cy_div = cy_div_val
-            cm.cy_float = cy_float_val
-            cm.cy = cy_val
+            cm.cy_fixed = cy_fixed_stored
+            cm.cy_div = cy_div_stored
+            cm.cy_float = cy_float_stored
+            cm.cy = cy_stored
             cm.current_annual_amount = current_annual_amount_val
             cm.accumulated_dividend = acc_div
             cm.last_stripped = stripped
-            cm.par_stripped_pct = par_stripped
-            cm.cy_stripped = cy_stripped_val
-            cm.ytc_simple = ytc_simple_val
-            cm.ytc_xirr = ytc_xirr_val
-            cm.ytc30 = ytc30_val
+            cm.par_stripped_pct = par_stripped_stored
+            cm.cy_stripped = cy_stripped_stored
+            cm.ytc_simple = ytc_simple_stored
+            cm.ytc_xirr = ytc_xirr_stored
+            cm.ytc30 = ytc30_stored
             cm.dividends_until_call = dividends_until_call
-            cm.years_until_call = years_to_call
-            cm.ytm_simple = ytm_simple_val
-            cm.ytm_xirr = ytm_xirr_val
+            cm.years_until_call = years_to_call_stored
+            cm.ytm_simple = ytm_simple_stored
+            cm.ytm_xirr = ytm_xirr_stored
             cm.dividends_until_maturity = dividends_until_maturity
-            cm.years_until_maturity = years_to_maturity
+            cm.years_until_maturity = years_to_maturity_stored
             cm.dividends_until_30 = dividends_until_30_val
             cm.yt30 = yt30_stored
             cm.ytw = ytw_stored
@@ -665,24 +679,24 @@ async def run_cy_batch(
             db.add(
                 CalculatedMetric(
                     security_id=sec.id,
-                    cy_fixed=cy_fixed_val,
-                    cy_div=cy_div_val,
-                    cy_float=cy_float_val,
-                    cy=cy_val,
+                    cy_fixed=cy_fixed_stored,
+                    cy_div=cy_div_stored,
+                    cy_float=cy_float_stored,
+                    cy=cy_stored,
                     current_annual_amount=current_annual_amount_val,
                     accumulated_dividend=acc_div,
                     last_stripped=stripped,
-                    par_stripped_pct=par_stripped,
-                    cy_stripped=cy_stripped_val,
-                    ytc_simple=ytc_simple_val,
-                    ytc_xirr=ytc_xirr_val,
-                    ytc30=ytc30_val,
+                    par_stripped_pct=par_stripped_stored,
+                    cy_stripped=cy_stripped_stored,
+                    ytc_simple=ytc_simple_stored,
+                    ytc_xirr=ytc_xirr_stored,
+                    ytc30=ytc30_stored,
                     dividends_until_call=dividends_until_call,
-                    years_until_call=years_to_call,
-                    ytm_simple=ytm_simple_val,
-                    ytm_xirr=ytm_xirr_val,
+                    years_until_call=years_to_call_stored,
+                    ytm_simple=ytm_simple_stored,
+                    ytm_xirr=ytm_xirr_stored,
                     dividends_until_maturity=dividends_until_maturity,
-                    years_until_maturity=years_to_maturity,
+                    years_until_maturity=years_to_maturity_stored,
                     dividends_until_30=dividends_until_30_val,
                     yt30=yt30_stored,
                     ytw=ytw_stored,

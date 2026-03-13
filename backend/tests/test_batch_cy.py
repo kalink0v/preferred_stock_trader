@@ -77,5 +77,7 @@ def test_active_reset_rule_selects_matching_date_tier():
 def test_fit_numeric_8_4_clamps_out_of_range_values():
     assert _fit_numeric_8_4(None) is None
     assert _fit_numeric_8_4(123.456789) == 123.4568
+    # Regression: observed scheduler overflow from ytc_simple=10633.0098
+    assert _fit_numeric_8_4(10633.0098) == 9999.9999
     assert _fit_numeric_8_4(21305.0992) == 9999.9999
     assert _fit_numeric_8_4(-21305.0992) == -9999.9999
