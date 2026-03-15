@@ -10,6 +10,7 @@ Step 29.2: GET /api/securities/{symbol}/chart - OHLC price chart data with range
 
 import json
 import logging
+import asyncio
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -34,6 +35,7 @@ from services.api_cache import (
 )
 from services.fmp_service import FMPService, FMPServiceError
 from services.grouping import grouping_expression_for_dimension
+from services.yahoo_service import YahooFinanceService
 
 # Step 20.6: 14 ETFs for ETF Holdings columns (shares)
 ETF_SYMBOLS = [
@@ -1276,7 +1278,7 @@ class ChartResponse(BaseModel):
     symbol: str
     range: str
     candles: list[OHLCBar]
-    source: str  # "fmp" or "db"
+    source: str  # "fmp", "yahoo", or "db"
 
 
 @router.get("/securities/{symbol}/chart", response_model=ChartResponse)
@@ -1287,7 +1289,7 @@ async def get_security_chart(
 ) -> ChartResponse:
     """
     Return OHLC candlestick data for the security detail price chart.
-    Tries FMP API first; falls back to the price_history DB table.
+    Tries FMP API first; then Yahoo; then falls back to the price_history DB table.
     """
     sym = symbol.strip().upper()
     # Preserve original casing for FMP API — _primary_fmp_symbol needs the lowercase 'p'
@@ -1319,6 +1321,32 @@ async def get_security_chart(
             ]
         except FMPServiceError as exc:
             logger.warning("FMP error fetching chart for %s: %s", sym, exc)
+
+    # Yahoo Finance fallback
+    if not candles:
+        source = "yahoo"
+        try:
+            yahoo_svc = YahooFinanceService()
+            bars = await asyncio.to_thread(
+                yahoo_svc.fetch_historical_prices,
+                sym_original_case,
+                from_date,
+                to_date,
+            )
+            bars_sorted = sorted(bars, key=lambda b: b.date)
+            candles = [
+                OHLCBar(
+                    date=b.date.isoformat(),
+                    open=b.open,
+                    high=b.high,
+                    low=b.low,
+                    close=b.close,
+                    volume=b.volume,
+                )
+                for b in bars_sorted
+            ]
+        except Exception as exc:
+            logger.warning("Yahoo error fetching chart for %s: %s", sym, exc)
 
     # Fallback to price_history table
     if not candles:

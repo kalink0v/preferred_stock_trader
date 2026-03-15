@@ -27,7 +27,9 @@ from jobs.fetch_etf_holdings import fetch_and_store_all_tracked_etf_holdings
 from jobs.fetch_news import fetch_and_store_news
 from jobs.fetch_prices import fetch_and_store_prices_for_universe
 from jobs.scout_news_publishers import scout_news_publishers
+from services.fmp_service import TransientAPIError
 from services.job_log import job_log
+from services.retry import with_retries
 
 logger = logging.getLogger(__name__)
 
@@ -68,21 +70,35 @@ async def run_scheduled_price_fetch(*, force_run: bool = False) -> None:
 
     t0 = _time.monotonic()
     try:
-        result = await fetch_and_store_prices_for_universe()
+        result = await with_retries(
+            fetch_and_store_prices_for_universe,
+            max_retries=2,
+            backoff_delays=[5.0, 15.0],
+            retryable_exceptions=(TransientAPIError,),
+            on_retry=lambda attempt, exc: logger.warning(
+                "Price fetch retry %d/2 after transient error: %s",
+                attempt,
+                exc,
+            ),
+        )
     except Exception as exc:
         await job_log.record("price_fetch", "scheduled", "error", {}, error_message=str(exc))
         raise
     duration_ms = int((_time.monotonic() - t0) * 1000)
     logger.info(
-        "Scheduled price fetch completed: requested=%s fetched=%s stored=%s missing=%s recalculated=%s",
+        "Scheduled price fetch completed: requested=%s fetched=%s stored=%s "
+        "missing=%s yahoo_fallback=%s recalculated=%s",
         result.requested_symbols,
         result.fetched_quotes,
         result.stored_quotes,
         len(result.missing_symbols),
+        result.yahoo_fetched,
         result.recalculation_symbols,
     )
     if result.errors:
         logger.warning("Scheduled price fetch had %s errors (sample=%s)", len(result.errors), result.errors[:5])
+    if result.yahoo_errors:
+        logger.warning("Scheduled price fetch Yahoo fallback errors: %s", result.yahoo_errors[:5])
     logger.debug("Scheduled price fetch full result: %s", asdict(result))
     await job_log.record(
         "price_fetch", "scheduled",
@@ -92,6 +108,7 @@ async def run_scheduled_price_fetch(*, force_run: bool = False) -> None:
             "fetched": result.fetched_quotes,
             "stored": result.stored_quotes,
             "missing": len(result.missing_symbols),
+            "yahoo_fetched": result.yahoo_fetched,
             "recalculated": result.recalculation_symbols,
             "errors": len(result.errors),
         },
@@ -112,9 +129,18 @@ async def run_scheduled_dividend_fetch(
 
     t0 = _time.monotonic()
     try:
-        result = await fetch_and_store_dividends_daily(
+        result = await with_retries(
+            fetch_and_store_dividends_daily,
             symbol_limit=symbol_limit,
             per_symbol_limit=per_symbol_limit,
+            max_retries=3,
+            backoff_delays=[10.0, 30.0, 60.0],
+            retryable_exceptions=(TransientAPIError,),
+            on_retry=lambda attempt, exc: logger.warning(
+                "Dividend fetch retry %d/3 after transient error: %s",
+                attempt,
+                exc,
+            ),
         )
     except Exception as exc:
         await job_log.record("dividend_fetch", "scheduled", "error", {}, error_message=str(exc))
@@ -215,7 +241,17 @@ async def run_scheduled_earnings_fetch() -> None:
 
     t0 = _time.monotonic()
     try:
-        result = await fetch_and_store_earnings()
+        result = await with_retries(
+            fetch_and_store_earnings,
+            max_retries=3,
+            backoff_delays=[10.0, 30.0, 60.0],
+            retryable_exceptions=(TransientAPIError,),
+            on_retry=lambda attempt, exc: logger.warning(
+                "Earnings fetch retry %d/3 after transient error: %s",
+                attempt,
+                exc,
+            ),
+        )
     except Exception as exc:
         await job_log.record("earnings_fetch", "scheduled", "error", {}, error_message=str(exc))
         raise
@@ -259,7 +295,17 @@ async def run_scheduled_news_fetch() -> None:
 
     t0 = _time.monotonic()
     try:
-        result = await fetch_and_store_news()
+        result = await with_retries(
+            fetch_and_store_news,
+            max_retries=2,
+            backoff_delays=[5.0, 15.0],
+            retryable_exceptions=(TransientAPIError,),
+            on_retry=lambda attempt, exc: logger.warning(
+                "News fetch retry %d/2 after transient error: %s",
+                attempt,
+                exc,
+            ),
+        )
     except Exception as exc:
         await job_log.record("news_fetch", "scheduled", "error", {}, error_message=str(exc))
         raise
@@ -296,7 +342,12 @@ async def run_scheduled_news_fetch() -> None:
 
 
 async def run_scheduled_news_classify() -> None:
-    """Classify unprocessed news articles (keyword_score >= 3) using LLM."""
+    """
+    Classify unprocessed news articles (keyword_score >= 3) using LLM.
+
+    Intentionally no scheduler-level retry: llm_classifier._call_llm() already
+    performs retries with backoff for transient provider failures.
+    """
     if not _has_llm_api_key():
         logger.info("Skipping scheduled news classify: LLM_API_KEY is not configured.")
         await job_log.record("news_classify", "scheduled", "skipped", {"reason": "no LLM_API_KEY"})
@@ -346,7 +397,12 @@ async def run_scheduled_news_classify() -> None:
 
 
 async def run_scheduled_sec_filings_classify() -> None:
-    """Fetch and classify recent SEC filings (8-K, 424B5) for all DB symbols."""
+    """
+    Fetch and classify recent SEC filings (8-K, 424B5) for all DB symbols.
+
+    Intentionally no scheduler-level retry: filing fetch/classification already
+    handles errors per-symbol and classifier-level retries internally.
+    """
     if not _has_fmp_api_key():
         logger.info("Skipping scheduled SEC filing classify: FMP_API_KEY is not configured.")
         await job_log.record("sec_filings_classify", "scheduled", "skipped", {"reason": "no FMP_API_KEY"})
@@ -403,7 +459,17 @@ async def run_scheduled_news_scout() -> None:
 
     t0 = _time.monotonic()
     try:
-        result = await scout_news_publishers()
+        result = await with_retries(
+            scout_news_publishers,
+            max_retries=2,
+            backoff_delays=[10.0, 30.0],
+            retryable_exceptions=(TransientAPIError,),
+            on_retry=lambda attempt, exc: logger.warning(
+                "News scout retry %d/2 after transient error: %s",
+                attempt,
+                exc,
+            ),
+        )
     except Exception as exc:
         await job_log.record("news_scout", "scheduled", "error", {}, error_message=str(exc))
         raise
@@ -440,7 +506,11 @@ async def run_scheduled_news_scout() -> None:
 
 
 async def _run_job_log_purge() -> None:
-    """Daily purge: remove job log entries older than 30 days."""
+    """
+    Daily purge: remove job log entries older than 30 days.
+
+    Intentionally no retry: this is a local DB cleanup operation.
+    """
     from services.job_log import job_log as _job_log
     deleted = await _job_log.purge_old(days=30)
     logger.info("Daily job log purge completed: %d rows deleted.", deleted)

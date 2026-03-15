@@ -37,3 +37,6 @@ pydantic-settings>=2.0.0
 bcrypt
 PyJWT>=2.8.0
 slowapi>=0.1.9
+
+# Yahoo Finance fallback for symbols FMP cannot provide
+yahooquery

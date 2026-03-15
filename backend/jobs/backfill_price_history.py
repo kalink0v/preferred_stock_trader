@@ -6,6 +6,7 @@ Milestone 18.1: fetch and store daily price history from FMP for all symbols.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
@@ -16,6 +17,7 @@ from database import job_session_maker
 from models.price_history import PriceHistory
 from models.security import Security
 from services.fmp_service import FMPService, FMPServiceError
+from services.yahoo_service import YahooFinanceService
 
 
 @dataclass
@@ -29,6 +31,9 @@ class PriceHistoryBackfillResult:
     errors: list[str] = field(default_factory=list)
     from_date: str = ""
     to_date: str = ""
+    yahoo_resolved: int = 0
+    yahoo_inserted: int = 0
+    yahoo_updated: int = 0
 
 
 async def _load_universe_symbol_ids(
@@ -59,6 +64,7 @@ async def backfill_price_history_52w(
     symbol_limit: int | None = None,
     from_date: str | None = None,
     to_date: str | None = None,
+    enable_yahoo_fallback: bool = True,
 ) -> PriceHistoryBackfillResult:
     symbol_to_id = await _load_universe_symbol_ids(session_maker=session_maker)
     symbols = sorted(symbol_to_id.keys())
@@ -137,6 +143,90 @@ async def backfill_price_history_52w(
                 result.updated_rows += 1
 
             result.processed_symbols += 1
+
+        yahoo_candidates: list[str] = []
+        seen_candidates: set[str] = set()
+        for candidate in [*result.failed_symbols, *result.empty_symbols]:
+            if candidate in seen_candidates:
+                continue
+            seen_candidates.add(candidate)
+            yahoo_candidates.append(candidate)
+
+        if enable_yahoo_fallback and yahoo_candidates:
+            yahoo_svc = YahooFinanceService()
+            yahoo_resolved_symbols: set[str] = set()
+            for symbol in yahoo_candidates:
+                security_id = symbol_to_id.get(symbol)
+                if security_id is None:
+                    continue
+                try:
+                    history_rows = await asyncio.to_thread(
+                        yahoo_svc.fetch_historical_prices,
+                        symbol,
+                        range_from,
+                        range_to,
+                    )
+                except Exception as exc:
+                    result.errors.append(f"{symbol} (yahoo): {exc}")
+                    continue
+
+                if not history_rows:
+                    continue
+
+                row_dates = [row.date for row in history_rows]
+                existing_rows_result = await session.execute(
+                    select(PriceHistory).where(
+                        PriceHistory.security_id == security_id,
+                        PriceHistory.price_date.in_(row_dates),
+                    )
+                )
+                existing_by_date = {
+                    row.price_date: row for row in existing_rows_result.scalars().all()
+                }
+
+                for row in history_rows:
+                    existing = existing_by_date.get(row.date)
+                    if existing is None:
+                        session.add(
+                            PriceHistory(
+                                security_id=security_id,
+                                price_date=row.date,
+                                open=row.open,
+                                high=row.high,
+                                low=row.low,
+                                close=row.close,
+                                volume=row.volume,
+                                vwap=row.vwap,
+                                source="yahoo",
+                                fetched_at=run_fetched_at,
+                            )
+                        )
+                        result.inserted_rows += 1
+                        result.yahoo_inserted += 1
+                        continue
+
+                    existing.open = row.open
+                    existing.high = row.high
+                    existing.low = row.low
+                    existing.close = row.close
+                    existing.volume = row.volume
+                    existing.vwap = row.vwap
+                    existing.source = "yahoo"
+                    existing.fetched_at = run_fetched_at
+                    result.updated_rows += 1
+                    result.yahoo_updated += 1
+
+                yahoo_resolved_symbols.add(symbol)
+
+            if yahoo_resolved_symbols:
+                result.yahoo_resolved = len(yahoo_resolved_symbols)
+                result.failed_symbols = [
+                    symbol for symbol in result.failed_symbols if symbol not in yahoo_resolved_symbols
+                ]
+                result.empty_symbols = [
+                    symbol for symbol in result.empty_symbols if symbol not in yahoo_resolved_symbols
+                ]
+                result.processed_symbols += len(yahoo_resolved_symbols)
 
         await session.commit()
 

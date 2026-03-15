@@ -83,3 +83,10 @@ TYp
 UMBFO
 WSBCO
 WTFCN
+
+---
+Yahoo fallback verification (Phase 1B / T3.1B.6)
+Ran: 2026-03-15
+Resolved by Yahoo: 79 / 79
+Resolution rate: 100.0%
+Still missing after Yahoo: none

@@ -1748,6 +1748,7 @@ class PricesFetchResponse(BaseModel):
     updated_prices: int
     stored_quotes: int
     missing_count: int
+    yahoo_fetched: int
     error_count: int
     recalculation_symbols: int
     message: str
@@ -1781,6 +1782,7 @@ async def trigger_prices_fetch(
                 "inserted": result.inserted_prices,
                 "updated": result.updated_prices,
                 "missing": len(result.missing_symbols),
+                "yahoo_fetched": result.yahoo_fetched,
                 "recalculated": result.recalculation_symbols,
                 "errors": len(result.errors),
             },
@@ -1794,13 +1796,15 @@ async def trigger_prices_fetch(
             updated_prices=result.updated_prices,
             stored_quotes=result.stored_quotes,
             missing_count=len(result.missing_symbols),
+            yahoo_fetched=result.yahoo_fetched,
             error_count=len(result.errors),
             recalculation_symbols=result.recalculation_symbols,
             message=(
                 f"Fetched {result.fetched_quotes} quotes, "
                 f"stored {result.stored_quotes} "
                 f"(new={result.inserted_prices}, updated={result.updated_prices}), "
-                f"missing={len(result.missing_symbols)}, errors={len(result.errors)}"
+                f"missing={len(result.missing_symbols)}, yahoo_fetched={result.yahoo_fetched}, "
+                f"errors={len(result.errors)}"
             ),
         )
     finally:

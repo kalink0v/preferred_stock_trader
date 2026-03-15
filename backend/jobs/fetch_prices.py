@@ -6,6 +6,7 @@ Step 17.4/17.5: Fetch prices in batches and store into prices table.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
@@ -18,6 +19,7 @@ from models.price import Price
 from models.security import Security
 from services.api_cache import invalidate_securities_cache
 from services.fmp_service import FMPMultiBatchPriceFetchResult, FMPPriceQuote, FMPService
+from services.yahoo_service import YahooFinanceService
 
 
 @dataclass
@@ -34,6 +36,9 @@ class PriceFetchResult:
     stored_quotes: int = 0
     recalculation_symbols: int = 0
     recalculation: dict[str, int] | None = None
+    yahoo_fetched: int = 0
+    yahoo_errors: list[str] = field(default_factory=list)
+    yahoo_symbols: list[str] = field(default_factory=list)
 
 
 async def _load_universe_symbols(*, session_maker: async_sessionmaker) -> list[str]:
@@ -69,6 +74,7 @@ async def fetch_prices_for_universe(
     fmp_service: FMPService | None = None,
     batch_size: int = 100,
     symbol_limit: int | None = None,
+    enable_yahoo_fallback: bool = True,
 ) -> PriceFetchResult:
     """
     Fetch latest quotes for all securities in the database using FMP batch requests.
@@ -90,14 +96,33 @@ async def fetch_prices_for_universe(
     fetched_symbol_set = {quote.symbol for quote in batch_result.quotes}
     missing_symbols = [symbol for symbol in symbols if symbol not in fetched_symbol_set]
 
+    yahoo_quotes: list[FMPPriceQuote] = []
+    yahoo_errors: list[str] = []
+    if enable_yahoo_fallback and missing_symbols:
+        try:
+            yahoo_service = YahooFinanceService()
+            yahoo_quotes = await asyncio.to_thread(
+                yahoo_service.fetch_prices_batch,
+                missing_symbols,
+            )
+        except Exception as exc:
+            yahoo_errors.append(f"Yahoo fallback failed: {exc}")
+
+    all_quotes = list(batch_result.quotes) + yahoo_quotes
+    yahoo_symbol_set = {quote.symbol for quote in yahoo_quotes}
+    still_missing_symbols = [symbol for symbol in missing_symbols if symbol not in yahoo_symbol_set]
+
     return PriceFetchResult(
         requested_symbols=len(symbols),
-        fetched_quotes=len(batch_result.quotes),
-        missing_symbols=missing_symbols,
+        fetched_quotes=len(all_quotes),
+        missing_symbols=still_missing_symbols,
         batch_count=batch_result.batch_count,
         batch_size=batch_result.batch_size,
-        quotes=batch_result.quotes,
-        errors=batch_result.errors,
+        quotes=all_quotes,
+        errors=batch_result.errors + yahoo_errors,
+        yahoo_fetched=len(yahoo_quotes),
+        yahoo_errors=yahoo_errors,
+        yahoo_symbols=[quote.symbol for quote in yahoo_quotes],
     )
 
 
