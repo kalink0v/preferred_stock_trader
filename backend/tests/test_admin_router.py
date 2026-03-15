@@ -6,7 +6,12 @@ import pytest
 from models.security import Security
 from routers.admin import (
     AdminSecurityResponse,
+    CircuitBreakerStatus,
+    DataSourceFreshness,
     DataQualityResponse,
+    JobHealthStatus,
+    SchedulerHealthResponse,
+    _determine_scheduler_health_status,
     _normalize_security_fields,
     _parse_csv_date,
     _ensure_admin_user,
@@ -57,6 +62,9 @@ def test_admin_response_and_data_quality_models_include_new_fields():
     assert "symbol" in AdminSecurityResponse.model_fields
     assert "missing_prices_details" in DataQualityResponse.model_fields
     assert "stale_calculations_details" in DataQualityResponse.model_fields
+    assert "jobs" in SchedulerHealthResponse.model_fields
+    assert "data_freshness" in SchedulerHealthResponse.model_fields
+    assert "circuit_breakers" in SchedulerHealthResponse.model_fields
 
 
 def test_ensure_admin_user_accepts_admin_accounts():
@@ -68,3 +76,38 @@ def test_ensure_admin_user_rejects_non_admin_accounts():
     user = SimpleNamespace(is_admin=False)
     with pytest.raises(Exception, match="Admin access required"):
         _ensure_admin_user(user)
+
+
+def test_scheduler_health_status_becomes_unhealthy_for_open_circuit():
+    status = _determine_scheduler_health_status(
+        jobs=[
+            JobHealthStatus(
+                job_id="fetch_prices_market_hours",
+                last_run_time=None,
+                last_status="ok",
+                last_duration_ms=None,
+                next_scheduled_run=None,
+                consecutive_failures=0,
+                is_paused=False,
+            )
+        ],
+        data_freshness=[
+            DataSourceFreshness(
+                source="prices",
+                is_fresh=True,
+                last_updated=None,
+                threshold="30 min",
+                staleness_seconds=None,
+                details="ok",
+            )
+        ],
+        circuit_breakers=[
+            CircuitBreakerStatus(
+                name="invesco_scraper",
+                state="open",
+                consecutive_failures=3,
+                last_failure_time=None,
+            )
+        ],
+    )
+    assert status == "unhealthy"

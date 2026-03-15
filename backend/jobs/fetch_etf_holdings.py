@@ -13,6 +13,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from datetime import date
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import select
@@ -22,6 +23,7 @@ from config import settings
 from database import job_session_maker
 from models.etf_holding import EtfHolding
 from models.security import Security
+from services.circuit_breaker import CircuitBreaker
 from services.fmp_service import FMPService
 from services.ishares_service import ISHARES_ETF_CATALOG, fetch_ishares_holdings
 from services.invesco_service import INVESCO_ETF_CATALOG, fetch_invesco_holdings
@@ -37,6 +39,20 @@ INVESCO_ETF_SYMBOLS: frozenset[str] = frozenset(INVESCO_ETF_CATALOG.keys())
 
 # ETFs sourced from the First Trust website scraper (no FMP key required)
 FIRST_TRUST_ETF_SYMBOLS: frozenset[str] = frozenset(FIRST_TRUST_ETF_CATALOG.keys())
+
+_BACKEND_DIR = Path(__file__).resolve().parent.parent
+_invesco_circuit = CircuitBreaker(
+    name="invesco_scraper",
+    failure_threshold=3,
+    cooldown_seconds=3600.0,
+    state_files=[_BACKEND_DIR / ".invesco_browser_state.json"],
+)
+_first_trust_circuit = CircuitBreaker(
+    name="first_trust_scraper",
+    failure_threshold=3,
+    cooldown_seconds=3600.0,
+    state_files=[_BACKEND_DIR / ".first_trust_browser_state.json"],
+)
 
 
 @dataclass
@@ -115,21 +131,51 @@ async def _fetch_holdings_for_etf(
         return fetch_result.holdings, "ishares", fetch_result.snapshot_date
 
     if etf_symbol in INVESCO_ETF_SYMBOLS:
-        fetch_result = await fetch_invesco_holdings(etf_symbol)
-        if fetch_result.errors and not fetch_result.holdings:
-            raise RuntimeError(f"Invesco fetch failed: {'; '.join(fetch_result.errors)}")
+        if not _invesco_circuit.should_attempt():
+            raise RuntimeError(
+                "Invesco scraper circuit is OPEN (consecutive failures >= "
+                f"{_invesco_circuit.failure_threshold}). Skipping {etf_symbol}. "
+                "Will probe again after cooldown."
+            )
+        try:
+            fetch_result = await fetch_invesco_holdings(etf_symbol)
+            if fetch_result.errors and not fetch_result.holdings:
+                raise RuntimeError(f"Invesco fetch failed: {'; '.join(fetch_result.errors)}")
+        except Exception:
+            _invesco_circuit.record_failure()
+            raise
+        _invesco_circuit.record_success()
         return fetch_result.holdings, "invesco", fetch_result.snapshot_date
 
     if etf_symbol in FIRST_TRUST_ETF_SYMBOLS:
-        fetch_result = await fetch_first_trust_holdings(etf_symbol)
-        if fetch_result.errors and not fetch_result.holdings:
-            raise RuntimeError(f"First Trust fetch failed: {'; '.join(fetch_result.errors)}")
+        if not _first_trust_circuit.should_attempt():
+            raise RuntimeError(
+                "First Trust scraper circuit is OPEN (consecutive failures >= "
+                f"{_first_trust_circuit.failure_threshold}). Skipping {etf_symbol}. "
+                "Will probe again after cooldown."
+            )
+        try:
+            fetch_result = await fetch_first_trust_holdings(etf_symbol)
+            if fetch_result.errors and not fetch_result.holdings:
+                raise RuntimeError(f"First Trust fetch failed: {'; '.join(fetch_result.errors)}")
+        except Exception:
+            _first_trust_circuit.record_failure()
+            raise
+        _first_trust_circuit.record_success()
         return fetch_result.holdings, "first_trust", fetch_result.snapshot_date
 
     if fmp_service is None:
         raise RuntimeError("FMP_API_KEY is required for non-scraper ETFs.")
     holdings = fmp_service.fetch_etf_holdings(etf_symbol)
     return holdings, "fmp", None
+
+
+def get_scraper_circuit_status() -> dict[str, dict[str, Any]]:
+    """Return circuit breaker status for Playwright-backed scrapers."""
+    return {
+        "invesco": _invesco_circuit.status(),
+        "first_trust": _first_trust_circuit.status(),
+    }
 
 
 async def fetch_and_store_etf_holdings_snapshot(

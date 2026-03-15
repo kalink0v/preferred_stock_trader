@@ -33,6 +33,7 @@ from jobs.fetch_etf_holdings import (
     INVESCO_ETF_SYMBOLS,
     FIRST_TRUST_ETF_SYMBOLS,
     fetch_and_store_etf_holdings_snapshot,
+    get_scraper_circuit_status,
 )
 from jobs.fetch_news import fetch_and_store_news
 from jobs.fetch_prices import fetch_and_store_prices_for_universe
@@ -51,6 +52,7 @@ from rate_limit import limiter
 from services.api_cache import invalidate_securities_cache
 from services.job_log import job_log
 from services.keyword_prefilter import is_noise
+from services.data_freshness import check_data_freshness
 
 logger = logging.getLogger(__name__)
 
@@ -2379,6 +2381,163 @@ async def clear_job_log(
 
 class ScheduleUpdateRequest(BaseModel):
     cron_expression: str = Field(..., min_length=5, max_length=100)  # standard 5-field cron: "minute hour day month day_of_week"
+
+
+class JobHealthStatus(BaseModel):
+    job_id: str
+    last_run_time: str | None
+    last_status: str | None
+    last_duration_ms: int | None
+    next_scheduled_run: str | None
+    consecutive_failures: int
+    is_paused: bool
+
+
+class DataSourceFreshness(BaseModel):
+    source: str
+    is_fresh: bool
+    last_updated: str | None
+    threshold: str
+    staleness_seconds: int | None
+    details: str
+
+
+class CircuitBreakerStatus(BaseModel):
+    name: str
+    state: str
+    consecutive_failures: int
+    last_failure_time: str | None
+
+
+class SchedulerHealthResponse(BaseModel):
+    status: str
+    checked_at: str
+    is_market_hours: bool
+    jobs: list[JobHealthStatus]
+    data_freshness: list[DataSourceFreshness]
+    circuit_breakers: list[CircuitBreakerStatus]
+
+
+_SCHEDULER_JOB_TO_LOG_NAME: dict[str, str] = {
+    "fetch_prices_market_hours": "price_fetch",
+    "fetch_dividends_daily": "dividend_fetch",
+    "fetch_earnings_daily": "earnings_fetch",
+    "fetch_news_5min": "news_fetch",
+    "fetch_etf_holdings_daily": "etf_holdings_fetch",
+    "scout_news_publishers_daily": "news_scout",
+    "classify_news_5min": "news_classify",
+    "classify_sec_filings_30min": "sec_filings_classify",
+    "purge_job_logs_daily": "job_log_purge",
+}
+
+_CRITICAL_JOB_NAMES = {"price_fetch", "dividend_fetch"}
+
+
+async def _get_consecutive_failures(job_name: str) -> int:
+    """Count consecutive error entries from most recent job_log rows for a job."""
+    entries = await job_log.entries(job_name=job_name, limit=10)
+    count = 0
+    for entry in entries:
+        if entry.get("status") == "error":
+            count += 1
+        else:
+            break
+    return count
+
+
+def _determine_scheduler_health_status(
+    jobs: list[JobHealthStatus],
+    data_freshness: list[DataSourceFreshness],
+    circuit_breakers: list[CircuitBreakerStatus],
+) -> str:
+    if any(circuit.state == "open" for circuit in circuit_breakers):
+        return "unhealthy"
+    if any(
+        job.consecutive_failures > 0
+        and _SCHEDULER_JOB_TO_LOG_NAME.get(job.job_id, job.job_id) in _CRITICAL_JOB_NAMES
+        for job in jobs
+    ):
+        return "unhealthy"
+
+    has_job_errors = any(job.last_status == "error" for job in jobs if job.last_status is not None)
+    has_stale_data = any(not check.is_fresh for check in data_freshness)
+    has_non_closed_circuit = any(circuit.state != "closed" for circuit in circuit_breakers)
+    if has_job_errors or has_stale_data or has_non_closed_circuit:
+        return "degraded"
+    return "healthy"
+
+
+@router.get("/scheduler/health", response_model=SchedulerHealthResponse)
+@limiter.limit("120/minute")
+async def get_scheduler_health(
+    request: Request,
+    _: None = Depends(require_admin),
+) -> SchedulerHealthResponse:
+    _ = request
+    from jobs.scheduler import get_scheduler
+
+    scheduler = get_scheduler()
+    if scheduler is None:
+        raise HTTPException(status_code=503, detail="Scheduler is not running.")
+
+    freshness_report = await check_data_freshness()
+    freshness_rows = [
+        DataSourceFreshness(
+            source=check.source,
+            is_fresh=check.is_fresh,
+            last_updated=check.last_updated.isoformat() if check.last_updated else None,
+            threshold=check.threshold_description,
+            staleness_seconds=check.staleness_seconds,
+            details=check.details,
+        )
+        for check in freshness_report.checks
+    ]
+    for check in freshness_report.checks:
+        if not check.is_fresh:
+            logger.warning(
+                "STALE DATA: %s - last updated %s (%s stale). Threshold: %s",
+                check.source,
+                check.last_updated.isoformat() if check.last_updated else "never",
+                f"{check.staleness_seconds}s" if check.staleness_seconds is not None else "unknown",
+                check.threshold_description,
+            )
+
+    circuit_raw = get_scraper_circuit_status()
+    circuit_rows = [
+        CircuitBreakerStatus(
+            name=circuit_raw[key].get("name", key),
+            state=circuit_raw[key].get("state", "closed"),
+            consecutive_failures=int(circuit_raw[key].get("consecutive_failures", 0)),
+            last_failure_time=circuit_raw[key].get("last_failure_time"),
+        )
+        for key in ("invesco", "first_trust")
+    ]
+
+    job_rows: list[JobHealthStatus] = []
+    for job in scheduler.get_jobs():
+        log_name = _SCHEDULER_JOB_TO_LOG_NAME.get(job.id, job.id)
+        last_entries = await job_log.entries(job_name=log_name, limit=1)
+        last_entry = last_entries[0] if last_entries else None
+        job_rows.append(
+            JobHealthStatus(
+                job_id=job.id,
+                last_run_time=last_entry["timestamp"] if last_entry else None,
+                last_status=last_entry["status"] if last_entry else None,
+                last_duration_ms=last_entry["duration_ms"] if last_entry else None,
+                next_scheduled_run=job.next_run_time.isoformat() if job.next_run_time else None,
+                consecutive_failures=await _get_consecutive_failures(log_name),
+                is_paused=job.next_run_time is None,
+            )
+        )
+
+    return SchedulerHealthResponse(
+        status=_determine_scheduler_health_status(job_rows, freshness_rows, circuit_rows),
+        checked_at=freshness_report.checked_at.isoformat(),
+        is_market_hours=freshness_report.is_market_hours,
+        jobs=job_rows,
+        data_freshness=freshness_rows,
+        circuit_breakers=circuit_rows,
+    )
 
 
 def _scheduler_job_to_dict(job) -> dict:
