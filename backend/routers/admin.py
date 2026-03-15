@@ -1720,7 +1720,10 @@ async def _background_fetch(symbol: str) -> None:
     """Run a single ETF holdings fetch and clear the running flag when done."""
     try:
         logger.info("Manual ETF fetch started for %s.", symbol)
-        result = await fetch_and_store_etf_holdings_snapshot(etf_symbol=symbol)
+        result = await fetch_and_store_etf_holdings_snapshot(
+            etf_symbol=symbol,
+            bypass_circuit_breaker=True,
+        )
         logger.info(
             "Manual ETF fetch completed for %s: fetched=%d matched=%d unmatched=%d "
             "inserted=%d updated=%d errors=%d",
@@ -2392,6 +2395,7 @@ class JobHealthStatus(BaseModel):
     next_scheduled_run: str | None
     consecutive_failures: int
     is_paused: bool
+    timeout_seconds: float
 
 
 class DataSourceFreshness(BaseModel):
@@ -2486,7 +2490,7 @@ async def get_scheduler_health(
     _: None = Depends(require_admin),
 ) -> SchedulerHealthResponse:
     _ = request
-    from jobs.scheduler import get_scheduler
+    from jobs.scheduler import _JOB_TIMEOUTS, get_scheduler
 
     scheduler = get_scheduler()
     if scheduler is None:
@@ -2539,6 +2543,7 @@ async def get_scheduler_health(
                 next_scheduled_run=job.next_run_time.isoformat() if job.next_run_time else None,
                 consecutive_failures=await _get_consecutive_failures(log_name),
                 is_paused=job.next_run_time is None,
+                timeout_seconds=float(_JOB_TIMEOUTS.get(log_name, 600.0)),
             )
         )
 

@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+import asyncio
 import logging
 from logging.config import dictConfig
 
@@ -15,7 +16,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 
 from config import settings
 from database import engine, get_db, job_engine
-from jobs.scheduler import start_scheduler, stop_scheduler, load_scheduler_overrides
+from jobs.scheduler import force_stop_scheduler, load_scheduler_overrides, start_scheduler, stop_scheduler
 from rate_limit import limiter
 from routers import (
     admin,
@@ -82,7 +83,14 @@ async def lifespan(_app: FastAPI):
     try:
         yield
     finally:
-        stop_scheduler()
+        try:
+            await asyncio.wait_for(
+                asyncio.to_thread(stop_scheduler),
+                timeout=30.0,
+            )
+        except asyncio.TimeoutError:
+            logger.warning("Scheduler shutdown timed out after 30s - forcing stop.")
+            force_stop_scheduler()
         await job_engine.dispose()
         await engine.dispose()
 

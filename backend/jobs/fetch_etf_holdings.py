@@ -116,6 +116,8 @@ def _normalize_cusip_key(value: str | None) -> str:
 async def _fetch_holdings_for_etf(
     etf_symbol: str,
     fmp_service: FMPService | None,
+    *,
+    bypass_circuit_breaker: bool = False,
 ) -> tuple[list[Any], str, date | None]:
     """
     Fetch holdings for one ETF from the appropriate source.
@@ -131,7 +133,7 @@ async def _fetch_holdings_for_etf(
         return fetch_result.holdings, "ishares", fetch_result.snapshot_date
 
     if etf_symbol in INVESCO_ETF_SYMBOLS:
-        if not _invesco_circuit.should_attempt():
+        if not bypass_circuit_breaker and not _invesco_circuit.should_attempt():
             raise RuntimeError(
                 "Invesco scraper circuit is OPEN (consecutive failures >= "
                 f"{_invesco_circuit.failure_threshold}). Skipping {etf_symbol}. "
@@ -148,7 +150,7 @@ async def _fetch_holdings_for_etf(
         return fetch_result.holdings, "invesco", fetch_result.snapshot_date
 
     if etf_symbol in FIRST_TRUST_ETF_SYMBOLS:
-        if not _first_trust_circuit.should_attempt():
+        if not bypass_circuit_breaker and not _first_trust_circuit.should_attempt():
             raise RuntimeError(
                 "First Trust scraper circuit is OPEN (consecutive failures >= "
                 f"{_first_trust_circuit.failure_threshold}). Skipping {etf_symbol}. "
@@ -184,6 +186,7 @@ async def fetch_and_store_etf_holdings_snapshot(
     snapshot_date: date | None = None,
     session_maker: async_sessionmaker = job_session_maker,
     fmp_service: FMPService | None = None,
+    bypass_circuit_breaker: bool = False,
 ) -> EtfHoldingsStoreResult:
     """
     Fetch and upsert one ETF's holdings snapshot.
@@ -202,7 +205,11 @@ async def fetch_and_store_etf_holdings_snapshot(
         or normalized_etf in FIRST_TRUST_ETF_SYMBOLS
     )
     service: FMPService | None = fmp_service or (None if _no_fmp_needed else FMPService())
-    holdings, source_tag, date_override = await _fetch_holdings_for_etf(normalized_etf, service)
+    holdings, source_tag, date_override = await _fetch_holdings_for_etf(
+        normalized_etf,
+        service,
+        bypass_circuit_breaker=bypass_circuit_breaker,
+    )
 
     # Use the source-reported date for iShares; fall back to caller-supplied or today
     resolved_snapshot_date = date_override or snapshot_date or date.today()

@@ -67,6 +67,7 @@ def test_admin_response_and_data_quality_models_include_new_fields():
     assert "jobs" in SchedulerHealthResponse.model_fields
     assert "data_freshness" in SchedulerHealthResponse.model_fields
     assert "circuit_breakers" in SchedulerHealthResponse.model_fields
+    assert "timeout_seconds" in JobHealthStatus.model_fields
     assert "fallback_log_entries" in SchedulerHealthResponse.model_fields
 
 
@@ -92,6 +93,7 @@ def test_scheduler_health_status_becomes_unhealthy_for_open_circuit():
                 next_scheduled_run=None,
                 consecutive_failures=0,
                 is_paused=False,
+                timeout_seconds=300.0,
             )
         ],
         data_freshness=[

@@ -42,6 +42,7 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
+    stop_grace_period: 45s
     entrypoint: ["./scripts/start.sh"]
     depends_on:
       postgres:

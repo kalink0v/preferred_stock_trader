@@ -9,6 +9,7 @@ Step 25.7: add earnings calendar fetch daily at 7:00 AM ET weekdays.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time as _time
 from dataclasses import asdict
@@ -38,6 +39,17 @@ MARKET_OPEN = time(hour=9, minute=30)
 MARKET_CLOSE = time(hour=16, minute=0)
 
 _scheduler: AsyncIOScheduler | None = None
+_JOB_TIMEOUTS: dict[str, float] = {
+    "price_fetch": 300.0,
+    "dividend_fetch": 600.0,
+    "earnings_fetch": 600.0,
+    "news_fetch": 300.0,
+    "news_scout": 300.0,
+    "news_classify": 300.0,
+    "sec_filings_classify": 1200.0,
+    "etf_holdings_fetch": 600.0,
+    "job_log_purge": 60.0,
+}
 
 
 def _has_fmp_api_key() -> bool:
@@ -56,6 +68,20 @@ def _is_market_hours(now_et: datetime) -> bool:
     return MARKET_OPEN <= local_time <= MARKET_CLOSE
 
 
+async def _with_timeout(coro, job_name: str):
+    """Wrap an awaitable with the configured timeout for this job."""
+    timeout = _JOB_TIMEOUTS.get(job_name, 600.0)
+    try:
+        return await asyncio.wait_for(coro, timeout=timeout)
+    except asyncio.TimeoutError:
+        logger.error(
+            "Job '%s' timed out after %.0f seconds - cancelled.",
+            job_name,
+            timeout,
+        )
+        raise
+
+
 async def run_scheduled_price_fetch(*, force_run: bool = False) -> None:
     if not _has_fmp_api_key():
         logger.warning("Skipping scheduled price fetch: FMP_API_KEY is not configured.")
@@ -70,17 +96,23 @@ async def run_scheduled_price_fetch(*, force_run: bool = False) -> None:
 
     t0 = _time.monotonic()
     try:
-        result = await with_retries(
-            fetch_and_store_prices_for_universe,
-            max_retries=2,
-            backoff_delays=[5.0, 15.0],
-            retryable_exceptions=(TransientAPIError,),
-            on_retry=lambda attempt, exc: logger.warning(
-                "Price fetch retry %d/2 after transient error: %s",
-                attempt,
-                exc,
+        result = await _with_timeout(
+            with_retries(
+                fetch_and_store_prices_for_universe,
+                max_retries=2,
+                backoff_delays=[5.0, 15.0],
+                retryable_exceptions=(TransientAPIError,),
+                on_retry=lambda attempt, exc: logger.warning(
+                    "Price fetch retry %d/2 after transient error: %s",
+                    attempt,
+                    exc,
+                ),
             ),
+            "price_fetch",
         )
+    except asyncio.TimeoutError:
+        await job_log.record("price_fetch", "scheduled", "error", {}, error_message="Job timed out")
+        return
     except Exception as exc:
         await job_log.record("price_fetch", "scheduled", "error", {}, error_message=str(exc))
         raise
@@ -129,19 +161,25 @@ async def run_scheduled_dividend_fetch(
 
     t0 = _time.monotonic()
     try:
-        result = await with_retries(
-            fetch_and_store_dividends_daily,
-            symbol_limit=symbol_limit,
-            per_symbol_limit=per_symbol_limit,
-            max_retries=3,
-            backoff_delays=[10.0, 30.0, 60.0],
-            retryable_exceptions=(TransientAPIError,),
-            on_retry=lambda attempt, exc: logger.warning(
-                "Dividend fetch retry %d/3 after transient error: %s",
-                attempt,
-                exc,
+        result = await _with_timeout(
+            with_retries(
+                fetch_and_store_dividends_daily,
+                symbol_limit=symbol_limit,
+                per_symbol_limit=per_symbol_limit,
+                max_retries=3,
+                backoff_delays=[10.0, 30.0, 60.0],
+                retryable_exceptions=(TransientAPIError,),
+                on_retry=lambda attempt, exc: logger.warning(
+                    "Dividend fetch retry %d/3 after transient error: %s",
+                    attempt,
+                    exc,
+                ),
             ),
+            "dividend_fetch",
         )
+    except asyncio.TimeoutError:
+        await job_log.record("dividend_fetch", "scheduled", "error", {}, error_message="Job timed out")
+        return
     except Exception as exc:
         await job_log.record("dividend_fetch", "scheduled", "error", {}, error_message=str(exc))
         raise
@@ -190,7 +228,13 @@ async def run_scheduled_etf_holdings_fetch() -> None:
     """
     t0 = _time.monotonic()
     try:
-        result = await fetch_and_store_all_tracked_etf_holdings()
+        result = await _with_timeout(
+            fetch_and_store_all_tracked_etf_holdings(),
+            "etf_holdings_fetch",
+        )
+    except asyncio.TimeoutError:
+        await job_log.record("etf_holdings_fetch", "scheduled", "error", {}, error_message="Job timed out")
+        return
     except Exception as exc:
         await job_log.record("etf_holdings_fetch", "scheduled", "error", {}, error_message=str(exc))
         raise
@@ -241,17 +285,23 @@ async def run_scheduled_earnings_fetch() -> None:
 
     t0 = _time.monotonic()
     try:
-        result = await with_retries(
-            fetch_and_store_earnings,
-            max_retries=3,
-            backoff_delays=[10.0, 30.0, 60.0],
-            retryable_exceptions=(TransientAPIError,),
-            on_retry=lambda attempt, exc: logger.warning(
-                "Earnings fetch retry %d/3 after transient error: %s",
-                attempt,
-                exc,
+        result = await _with_timeout(
+            with_retries(
+                fetch_and_store_earnings,
+                max_retries=3,
+                backoff_delays=[10.0, 30.0, 60.0],
+                retryable_exceptions=(TransientAPIError,),
+                on_retry=lambda attempt, exc: logger.warning(
+                    "Earnings fetch retry %d/3 after transient error: %s",
+                    attempt,
+                    exc,
+                ),
             ),
+            "earnings_fetch",
         )
+    except asyncio.TimeoutError:
+        await job_log.record("earnings_fetch", "scheduled", "error", {}, error_message="Job timed out")
+        return
     except Exception as exc:
         await job_log.record("earnings_fetch", "scheduled", "error", {}, error_message=str(exc))
         raise
@@ -295,17 +345,23 @@ async def run_scheduled_news_fetch() -> None:
 
     t0 = _time.monotonic()
     try:
-        result = await with_retries(
-            fetch_and_store_news,
-            max_retries=2,
-            backoff_delays=[5.0, 15.0],
-            retryable_exceptions=(TransientAPIError,),
-            on_retry=lambda attempt, exc: logger.warning(
-                "News fetch retry %d/2 after transient error: %s",
-                attempt,
-                exc,
+        result = await _with_timeout(
+            with_retries(
+                fetch_and_store_news,
+                max_retries=2,
+                backoff_delays=[5.0, 15.0],
+                retryable_exceptions=(TransientAPIError,),
+                on_retry=lambda attempt, exc: logger.warning(
+                    "News fetch retry %d/2 after transient error: %s",
+                    attempt,
+                    exc,
+                ),
             ),
+            "news_fetch",
         )
+    except asyncio.TimeoutError:
+        await job_log.record("news_fetch", "scheduled", "error", {}, error_message="Job timed out")
+        return
     except Exception as exc:
         await job_log.record("news_fetch", "scheduled", "error", {}, error_message=str(exc))
         raise
@@ -355,7 +411,10 @@ async def run_scheduled_news_classify() -> None:
 
     t0 = _time.monotonic()
     try:
-        result = await classify_unprocessed_news()
+        result = await _with_timeout(classify_unprocessed_news(), "news_classify")
+    except asyncio.TimeoutError:
+        await job_log.record("news_classify", "scheduled", "error", {}, error_message="Job timed out")
+        return
     except Exception as exc:
         await job_log.record("news_classify", "scheduled", "error", {}, error_message=str(exc))
         raise
@@ -410,7 +469,10 @@ async def run_scheduled_sec_filings_classify() -> None:
 
     t0 = _time.monotonic()
     try:
-        result = await classify_recent_sec_filings()
+        result = await _with_timeout(classify_recent_sec_filings(), "sec_filings_classify")
+    except asyncio.TimeoutError:
+        await job_log.record("sec_filings_classify", "scheduled", "error", {}, error_message="Job timed out")
+        return
     except Exception as exc:
         await job_log.record("sec_filings_classify", "scheduled", "error", {}, error_message=str(exc))
         raise
@@ -459,17 +521,23 @@ async def run_scheduled_news_scout() -> None:
 
     t0 = _time.monotonic()
     try:
-        result = await with_retries(
-            scout_news_publishers,
-            max_retries=2,
-            backoff_delays=[10.0, 30.0],
-            retryable_exceptions=(TransientAPIError,),
-            on_retry=lambda attempt, exc: logger.warning(
-                "News scout retry %d/2 after transient error: %s",
-                attempt,
-                exc,
+        result = await _with_timeout(
+            with_retries(
+                scout_news_publishers,
+                max_retries=2,
+                backoff_delays=[10.0, 30.0],
+                retryable_exceptions=(TransientAPIError,),
+                on_retry=lambda attempt, exc: logger.warning(
+                    "News scout retry %d/2 after transient error: %s",
+                    attempt,
+                    exc,
+                ),
             ),
+            "news_scout",
         )
+    except asyncio.TimeoutError:
+        await job_log.record("news_scout", "scheduled", "error", {}, error_message="Job timed out")
+        return
     except Exception as exc:
         await job_log.record("news_scout", "scheduled", "error", {}, error_message=str(exc))
         raise
@@ -512,7 +580,11 @@ async def _run_job_log_purge() -> None:
     Intentionally no retry: this is a local DB cleanup operation.
     """
     from services.job_log import job_log as _job_log
-    deleted = await _job_log.purge_old(days=30)
+    try:
+        deleted = await _with_timeout(_job_log.purge_old(days=30), "job_log_purge")
+    except asyncio.TimeoutError:
+        await job_log.record("job_log_purge", "scheduled", "error", {}, error_message="Job timed out")
+        return
     logger.info("Daily job log purge completed: %d rows deleted.", deleted)
 
 
@@ -692,6 +764,16 @@ def stop_scheduler() -> None:
     global _scheduler
     if _scheduler is None:
         return
+    _scheduler.shutdown(wait=True)
+    _scheduler = None
+    logger.info("APScheduler stopped (waited for running jobs).")
+
+
+def force_stop_scheduler() -> None:
+    """Force-stop the scheduler without waiting for running jobs."""
+    global _scheduler
+    if _scheduler is None:
+        return
     _scheduler.shutdown(wait=False)
     _scheduler = None
-    logger.info("APScheduler stopped.")
+    logger.warning("APScheduler force-stopped (did not wait for running jobs).")
