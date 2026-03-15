@@ -11,6 +11,7 @@ import io
 import logging
 import time as _time
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
@@ -2416,6 +2417,7 @@ class SchedulerHealthResponse(BaseModel):
     jobs: list[JobHealthStatus]
     data_freshness: list[DataSourceFreshness]
     circuit_breakers: list[CircuitBreakerStatus]
+    fallback_log_entries: int
 
 
 _SCHEDULER_JOB_TO_LOG_NAME: dict[str, str] = {
@@ -2465,6 +2467,16 @@ def _determine_scheduler_health_status(
     if has_job_errors or has_stale_data or has_non_closed_circuit:
         return "degraded"
     return "healthy"
+
+
+def _count_fallback_log_entries(fallback_path: Path | None = None) -> int:
+    fallback_path = fallback_path or (
+        Path(__file__).resolve().parent.parent / "logs" / "job_log_fallback.jsonl"
+    )
+    if not fallback_path.exists():
+        return 0
+    with fallback_path.open("r", encoding="utf-8") as fh:
+        return sum(1 for _ in fh)
 
 
 @router.get("/scheduler/health", response_model=SchedulerHealthResponse)
@@ -2537,6 +2549,7 @@ async def get_scheduler_health(
         jobs=job_rows,
         data_freshness=freshness_rows,
         circuit_breakers=circuit_rows,
+        fallback_log_entries=_count_fallback_log_entries(),
     )
 
 

@@ -18,8 +18,10 @@ Usage (fire-and-forget in sync context, e.g. scheduler wrappers):
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy import delete, func, select
@@ -28,6 +30,9 @@ from database import job_session_maker
 from models.job_log import JobLog
 
 logger = logging.getLogger(__name__)
+
+_FALLBACK_LOG_PATH = Path(__file__).resolve().parent.parent / "logs" / "job_log_fallback.jsonl"
+_FALLBACK_MAX_LINES = 1000
 
 
 class JobActivityLog:
@@ -57,6 +62,14 @@ class JobActivityLog:
                 await session.commit()
         except Exception:
             logger.exception("Failed to persist job log entry for %s", job_name)
+            self._write_fallback(
+                job_name=job_name,
+                trigger=trigger,
+                status=status,
+                summary=summary,
+                duration_ms=duration_ms,
+                error_message=error_message,
+            )
 
     def record_nowait(
         self,
@@ -188,6 +201,57 @@ class JobActivityLog:
         async with job_session_maker() as session:
             await session.execute(delete(JobLog))
             await session.commit()
+
+    def _write_fallback(
+        self,
+        *,
+        job_name: str,
+        trigger: str,
+        status: str,
+        summary: dict[str, Any] | None,
+        duration_ms: int | None,
+        error_message: str | None,
+    ) -> None:
+        """Write a JSONL fallback entry when DB persistence is unavailable."""
+        try:
+            _FALLBACK_LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+            entry = {
+                "job_name": job_name,
+                "trigger": trigger,
+                "status": status,
+                "summary": summary or {},
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "duration_ms": duration_ms,
+                "error_message": error_message,
+                "fallback": True,
+            }
+            with _FALLBACK_LOG_PATH.open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps(entry, separators=(",", ":")) + "\n")
+            self._maybe_truncate_fallback()
+        except Exception:
+            logger.error(
+                "Failed to write fallback job log for %s (both DB and file failed)",
+                job_name,
+                exc_info=True,
+            )
+
+    def _maybe_truncate_fallback(self) -> None:
+        """Keep fallback file bounded to the most recent _FALLBACK_MAX_LINES lines."""
+        try:
+            if not _FALLBACK_LOG_PATH.exists():
+                return
+            lines = _FALLBACK_LOG_PATH.read_text(encoding="utf-8").splitlines()
+            if len(lines) <= _FALLBACK_MAX_LINES:
+                return
+            truncated = lines[-_FALLBACK_MAX_LINES:]
+            _FALLBACK_LOG_PATH.write_text("\n".join(truncated) + "\n", encoding="utf-8")
+            logger.info(
+                "Truncated fallback job log from %d to %d lines.",
+                len(lines),
+                len(truncated),
+            )
+        except Exception:
+            return
 
 
 # Module-level singleton — import this everywhere

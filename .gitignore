@@ -69,5 +69,6 @@ logs/
 *.log
 npm-debug.log*
 lerna-debug.log*
+backend/logs/
 
 Sentian/

@@ -1,4 +1,5 @@
 from datetime import date
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -11,6 +12,7 @@ from routers.admin import (
     DataQualityResponse,
     JobHealthStatus,
     SchedulerHealthResponse,
+    _count_fallback_log_entries,
     _determine_scheduler_health_status,
     _normalize_security_fields,
     _parse_csv_date,
@@ -65,6 +67,7 @@ def test_admin_response_and_data_quality_models_include_new_fields():
     assert "jobs" in SchedulerHealthResponse.model_fields
     assert "data_freshness" in SchedulerHealthResponse.model_fields
     assert "circuit_breakers" in SchedulerHealthResponse.model_fields
+    assert "fallback_log_entries" in SchedulerHealthResponse.model_fields
 
 
 def test_ensure_admin_user_accepts_admin_accounts():
@@ -111,3 +114,11 @@ def test_scheduler_health_status_becomes_unhealthy_for_open_circuit():
         ],
     )
     assert status == "unhealthy"
+
+
+def test_count_fallback_log_entries_reads_jsonl(tmp_path: Path):
+    fallback_dir = tmp_path / "backend" / "logs"
+    fallback_dir.mkdir(parents=True, exist_ok=True)
+    fallback_path = fallback_dir / "job_log_fallback.jsonl"
+    fallback_path.write_text('{"job_name":"a"}\n{"job_name":"b"}\n', encoding="utf-8")
+    assert _count_fallback_log_entries(fallback_path) == 2
