@@ -7,17 +7,24 @@ Step 16.2: Fetch SOFR benchmark rate from FRED.
 from __future__ import annotations
 
 import json
+import socket
 from dataclasses import dataclass
 from config import settings
 
 from datetime import date
-from urllib.error import URLError
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
+
+from services.retry import TransientAPIError as RetryTransientAPIError
 
 
 class FredServiceError(RuntimeError):
     """Raised when FRED API retrieval or parsing fails."""
+
+
+class TransientAPIError(FredServiceError, RetryTransientAPIError):
+    """Raised when FRED fails with a transient network/upstream condition."""
 
 
 @dataclass(frozen=True)
@@ -95,14 +102,23 @@ class FredService:
             with urlopen(url, timeout=self.timeout_seconds) as response:
                 status = getattr(response, "status", 200)
                 if status != 200:
-                    raise FredServiceError(
-                        f"FRED request failed with HTTP status {status} for {series_id}."
-                    )
+                    message = f"FRED request failed with HTTP status {status} for {series_id}."
+                    if self._is_transient_status(status):
+                        raise TransientAPIError(message)
+                    raise FredServiceError(message)
                 payload = json.load(response)
+        except HTTPError as exc:
+            message = f"FRED request failed with HTTP {exc.code} for {series_id}."
+            if self._is_transient_status(exc.code):
+                raise TransientAPIError(message) from exc
+            raise FredServiceError(message) from exc
+        except TimeoutError as exc:
+            raise TransientAPIError(f"FRED request timed out for {series_id}.") from exc
         except URLError as exc:
-            raise FredServiceError(
-                f"Unable to reach FRED for {series_id}: {exc.reason!r}."
-            ) from exc
+            message = f"Unable to reach FRED for {series_id}: {exc.reason!r}."
+            if self._is_transient_url_error(exc.reason):
+                raise TransientAPIError(message) from exc
+            raise FredServiceError(message) from exc
         except json.JSONDecodeError as exc:
             raise FredServiceError(f"Invalid JSON returned by FRED for {series_id}.") from exc
 
@@ -139,5 +155,23 @@ class FredService:
             rate_value=rate_value,
             source="fred",
             series_id=series_id,
+        )
+
+    @staticmethod
+    def _is_transient_status(status: int) -> bool:
+        return status == 429 or 500 <= status <= 599
+
+    @staticmethod
+    def _is_transient_url_error(reason: object) -> bool:
+        return isinstance(
+            reason,
+            (
+                TimeoutError,
+                socket.timeout,
+                ConnectionError,
+                ConnectionResetError,
+                ConnectionAbortedError,
+                ConnectionRefusedError,
+            ),
         )
 

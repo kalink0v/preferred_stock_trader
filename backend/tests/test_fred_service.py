@@ -9,7 +9,7 @@ from unittest.mock import patch
 import pytest
 
 from config import settings
-from services.fred_service import FredService, FredServiceError
+from services.fred_service import FredService, FredServiceError, TransientAPIError
 
 
 class _FakeHTTPResponse(io.BytesIO):
@@ -153,5 +153,13 @@ def test_fetch_raises_on_network_error() -> None:
 
     with patch("services.fred_service.urlopen", side_effect=URLError("network down")):
         with pytest.raises(FredServiceError, match="Unable to reach FRED"):
+            service.fetch_latest_sofr()
+
+
+def test_fetch_raises_transient_error_on_timeout() -> None:
+    service = FredService(api_key="test_key")
+
+    with patch("services.fred_service.urlopen", side_effect=TimeoutError("timed out")):
+        with pytest.raises(TransientAPIError, match="timed out"):
             service.fetch_latest_sofr()
 

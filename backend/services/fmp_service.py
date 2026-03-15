@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import socket
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -21,10 +22,15 @@ except Exception:  # pragma: no cover - optional dependency in some environments
     redis = None
 
 from config import settings
+from services.retry import TransientAPIError as RetryTransientAPIError
 
 
 class FMPServiceError(RuntimeError):
     """Raised when FMP API retrieval or parsing fails."""
+
+
+class TransientAPIError(FMPServiceError, RetryTransientAPIError):
+    """Raised when FMP fails with a transient network/upstream condition."""
 
 
 @dataclass(frozen=True)
@@ -963,7 +969,10 @@ class FMPService:
             with urlopen(url, timeout=self.timeout_seconds) as response:
                 status = getattr(response, "status", 200)
                 if status != 200:
-                    raise FMPServiceError(f"FMP request failed with HTTP status {status}: {path}")
+                    error_msg = f"FMP request failed with HTTP status {status}: {path}"
+                    if self._is_transient_status(status):
+                        raise TransientAPIError(error_msg)
+                    raise FMPServiceError(error_msg)
                 return json.load(response)
         except HTTPError as exc:
             body_text = ""
@@ -972,17 +981,38 @@ class FMPService:
             except Exception:
                 body_text = ""
             detail = f" ({body_text})" if body_text else ""
-            raise FMPServiceError(
-                f"FMP request failed with HTTP {exc.code} for {path}{detail}"
-            ) from exc
+            message = f"FMP request failed with HTTP {exc.code} for {path}{detail}"
+            if self._is_transient_status(exc.code):
+                raise TransientAPIError(message) from exc
+            raise FMPServiceError(message) from exc
         except URLError as exc:
             reason = exc.reason
             msg = f"Unable to reach FMP for {path}: {reason!r}"
             if reason and ("getaddrinfo failed" in str(reason) or "gaierror" in type(reason).__name__.lower()):
                 msg += " — DNS/network issue: check internet, firewall, proxy, or VPN."
+            if self._is_transient_url_error(reason):
+                raise TransientAPIError(msg) from exc
             raise FMPServiceError(msg) from exc
         except json.JSONDecodeError as exc:
             raise FMPServiceError(f"Invalid JSON returned by FMP for {path}.") from exc
+
+    @staticmethod
+    def _is_transient_status(status: int) -> bool:
+        return status == 429 or 500 <= status <= 599
+
+    @staticmethod
+    def _is_transient_url_error(reason: object) -> bool:
+        return isinstance(
+            reason,
+            (
+                TimeoutError,
+                socket.timeout,
+                ConnectionError,
+                ConnectionResetError,
+                ConnectionAbortedError,
+                ConnectionRefusedError,
+            ),
+        )
 
     @staticmethod
     def _as_list(payload: object) -> list[dict[str, Any]]:

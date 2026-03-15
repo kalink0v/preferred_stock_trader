@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import io
 from datetime import datetime, timezone
+from urllib.error import HTTPError
 from unittest.mock import patch
 
 import pytest
@@ -18,6 +20,7 @@ from services.fmp_service import (
     FMPPriceQuote,
     FMPService,
     FMPServiceError,
+    TransientAPIError,
 )
 
 
@@ -74,7 +77,7 @@ def test_fetch_latest_price_success() -> None:
 
 
 def test_fetch_latest_price_preferred_symbol_normalization() -> None:
-    service = FMPService(api_key="test_key")
+    service = FMPService(api_key="test_key", price_cache_ttl_seconds=0)
     seen_params: list[dict[str, str]] = []
 
     def _fake_request(path: str, params: dict[str, str]) -> list[dict[str, object]]:
@@ -553,3 +556,35 @@ def test_fetch_news_latest() -> None:
     assert articles[0].symbols == ["ABR", "ABR-PD"]
     assert articles[0].published_at is not None
     assert articles[0].published_at == datetime(2026, 3, 2, 14, 30, tzinfo=timezone.utc)
+
+
+def test_request_json_raises_transient_error_on_http_429() -> None:
+    service = FMPService(api_key="test_key")
+    http_error = HTTPError(
+        url="https://financialmodelingprep.com/stable/quote",
+        code=429,
+        msg="Too Many Requests",
+        hdrs=None,
+        fp=io.BytesIO(b'{"error":"rate limit"}'),
+    )
+
+    with patch("services.fmp_service.urlopen", side_effect=http_error):
+        with pytest.raises(TransientAPIError, match="HTTP 429"):
+            service.fetch_latest_price("ABR")
+
+
+def test_request_json_keeps_401_as_non_transient_service_error() -> None:
+    service = FMPService(api_key="test_key")
+    http_error = HTTPError(
+        url="https://financialmodelingprep.com/stable/quote",
+        code=401,
+        msg="Unauthorized",
+        hdrs=None,
+        fp=io.BytesIO(b'{"error":"invalid key"}'),
+    )
+
+    with patch("services.fmp_service.urlopen", side_effect=http_error):
+        with pytest.raises(FMPServiceError, match="HTTP 401") as exc_info:
+            service.fetch_latest_price("ABR")
+
+    assert not isinstance(exc_info.value, TransientAPIError)

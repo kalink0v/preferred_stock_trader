@@ -17,7 +17,8 @@ from models.benchmark_rate import BenchmarkRate
 from models.floating_rate_param import FloatingRateParam
 from models.security import Security
 from services.api_cache import invalidate_securities_cache
-from services.fred_service import FredRateObservation, FredService, FredServiceError
+from services.fred_service import FredRateObservation, FredService, FredServiceError, TransientAPIError
+from services.retry import retry_sync
 
 
 @dataclass
@@ -86,7 +87,12 @@ async def fetch_and_store_benchmark_rates(
     observations: list[FredRateObservation] = []
     for label, fetch_fn in planned_fetches:
         try:
-            observation = fetch_fn()
+            observation = retry_sync(
+                fetch_fn,
+                max_retries=2,
+                backoff_delays=[5.0, 15.0],
+                retryable_exceptions=(TransientAPIError,),
+            )
             observations.append(observation)
             result.fetched.append(observation)
         except FredServiceError as exc:
