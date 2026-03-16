@@ -138,6 +138,14 @@ function fmtPct(v: number | null | undefined): string {
   return `${v.toFixed(2)}%`;
 }
 
+/** Price change % for display: compute from last and net_change when available (avoids API decimal vs % confusion). */
+function priceChangePct(last: number | null, netChange: number | null, changePct: number | null): number | null {
+  if (last != null && netChange != null && last !== 0) {
+    return (netChange / last) * 100;
+  }
+  return changePct ?? null;
+}
+
 function fmtDate(s: string | null | undefined): string {
   if (!s) return "—";
   const d = new Date(s + "T12:00:00");
@@ -166,18 +174,45 @@ function frequencyLabel(freq: number | null): string {
   }
 }
 
+function ratingColor(rating: string | null): string {
+  if (!rating) return "text-[var(--ds-text-muted)]";
+  const r = rating.toUpperCase();
+  if (r.startsWith("AAA") || r.startsWith("AA")) return "text-[var(--ds-status-success)]";
+  if (r.startsWith("A")) return "text-[var(--ds-status-success)]";
+  if (r.startsWith("BBB") || r.startsWith("BAA")) return "text-[var(--ds-status-warning)]";
+  if (r.startsWith("BB") || r.startsWith("BA")) return "text-[var(--ds-status-warning)]";
+  if (r.startsWith("B")) return "text-[var(--ds-status-warning)]";
+  return "text-[var(--ds-status-error)]"; // CCC and below
+}
+
 // ---------------------------------------------------------------------------
-// Hero Section (Step 29.1)
+// Hero Section (Step 29.1) — dense fundamentals + inline credit ratings
 // ---------------------------------------------------------------------------
 
+function fmtCompact(v: number | null | undefined): string {
+  if (v == null) return "—";
+  if (v >= 1e9) return `$${(v / 1e9).toFixed(2)}B`;
+  if (v >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
+  return `$${v.toLocaleString()}`;
+}
+
+/** Format share count (e.g. issue size) — no currency symbol. */
+function fmtShares(v: number | null | undefined): string {
+  if (v == null) return "—";
+  if (v >= 1e9) return `${(v / 1e9).toFixed(2)}B`;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(2)}M`;
+  return v.toLocaleString();
+}
+
 function HeroSection({ sec }: { sec: SecurityDetail }) {
-  const isPositive = (sec.change_pct ?? 0) > 0;
-  const isNegative = (sec.change_pct ?? 0) < 0;
+  const displayPct = priceChangePct(sec.last, sec.net_change, sec.change_pct);
+  const isPositive = (displayPct ?? 0) > 0;
+  const isNegative = (displayPct ?? 0) < 0;
   const changeColor = isPositive
     ? "text-[var(--ds-financial-gain)]"
     : isNegative
-    ? "text-[var(--ds-financial-loss)]"
-    : "text-[var(--ds-financial-neutral)]";
+      ? "text-[var(--ds-financial-loss)]"
+      : "text-[var(--ds-financial-neutral)]";
   const arrow = isPositive ? "▲" : isNegative ? "▼" : "–";
 
   const netStr =
@@ -185,152 +220,144 @@ function HeroSection({ sec }: { sec: SecurityDetail }) {
       ? `${sec.net_change > 0 ? "+" : ""}${sec.net_change.toFixed(2)}`
       : null;
   const pctStr =
-    sec.change_pct != null
-      ? `${sec.change_pct > 0 ? "+" : ""}${sec.change_pct.toFixed(2)}%`
+    displayPct != null
+      ? `${displayPct > 0 ? "+" : ""}${displayPct.toFixed(2)}%`
       : null;
 
+  const callDatePast = sec.call_date ? new Date(sec.call_date) < new Date() : false;
+
+  const creditAgencies: { label: string; rating: string | null; outlook: string | null; date: string | null }[] = [
+    { label: "S&P", rating: sec.sp_rating, outlook: sec.sp_outlook, date: sec.sp_date },
+    { label: "Moody's", rating: sec.moodys_rating, outlook: sec.moodys_outlook, date: sec.moodys_date },
+    { label: "Fitch", rating: sec.fitch_rating, outlook: sec.fitch_outlook, date: sec.fitch_date },
+  ];
+  const hasAnyRating = creditAgencies.some((a) => a.rating != null);
+
   return (
-    <Card variant="elevated" className="px-6 py-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-        {/* Left: symbol + name + price */}
-        <div className="flex flex-col gap-1 min-w-0">
-          <div className="flex items-center gap-3 flex-wrap">
-            <span className="text-3xl font-bold font-mono tracking-tight text-white">
-              {sec.symbol}
-            </span>
-            {sec.is_suspended && (
-              <Badge variant="loss" className="px-2 py-0.5 text-xs">
-                SUSPENDED
-              </Badge>
-            )}
-            {sec.is_cumulative ? (
-              <Badge variant="gain" className="px-2 py-0.5 text-xs">
-                Cumulative
-              </Badge>
-            ) : (
-              <Badge variant="neutral" className="px-2 py-0.5 text-xs">
-                Non-Cum
-              </Badge>
-            )}
-          </div>
-          <p className="text-sm text-[var(--ds-text-secondary)] leading-snug max-w-xl">{sec.company_name}</p>
-          <div className={`flex items-center gap-2 mt-1 text-2xl font-semibold ${changeColor}`}>
-            <span className="text-white">${fmt2(sec.last)}</span>
-            {(netStr || pctStr) && (
-              <span className={changeColor}>
-                {netStr && netStr} {pctStr && `(${pctStr})`} {arrow}
-              </span>
-            )}
-          </div>
-          {sec.price_stale && (
-            <p className="text-xs text-amber-400 mt-0.5">Price may be delayed</p>
-          )}
-        </div>
-
-        {/* Right: badges */}
-        <div className="flex flex-row flex-wrap gap-2 sm:flex-col sm:items-end sm:gap-2 shrink-0">
-          {sec.sector && (
-            <Badge variant="category" className="rounded-md px-3 py-1 text-xs">
-              {sec.sector}
-            </Badge>
-          )}
-          {sec.security_type && (
-            <Badge variant="status" className="rounded-md px-3 py-1 text-xs">
-              {sec.security_type}
-            </Badge>
-          )}
-          {sec.exchange && (
-            <Badge variant="category" className="rounded-md px-3 py-1 text-xs">
-              {sec.exchange}
-            </Badge>
-          )}
-          {sec.fi_type && sec.fi_type !== sec.rate_type && (
-            <Badge variant="category" className="rounded-md px-3 py-1 text-xs">
-              {sec.fi_type}
-            </Badge>
-          )}
-          {sec.rate_type && (
-            <Badge variant="category" className="rounded-md px-3 py-1 text-xs">
-              {sec.rate_type}
-            </Badge>
-          )}
-        </div>
+    <Card variant="default" className="px-6 py-5">
+      {/* Top row: symbol, suspended, cumulative badges */}
+      <div className="flex items-center gap-3 flex-wrap">
+        <span className="text-3xl font-bold font-mono tracking-tight text-[var(--ds-text-primary)]">
+          {sec.symbol}
+        </span>
+        {sec.is_suspended && (
+          <Badge variant="loss" className="px-2 py-0.5 text-xs">
+            SUSPENDED
+          </Badge>
+        )}
+        {sec.is_cumulative ? (
+          <Badge variant="gain" className="px-2 py-0.5 text-xs">
+            Cumulative
+          </Badge>
+        ) : (
+          <Badge variant="neutral" className="px-2 py-0.5 text-xs">
+            Non-Cum
+          </Badge>
+        )}
       </div>
 
-      {/* Quick stats bar */}
-      <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-1 border-t border-[var(--ds-border-muted)] pt-4 sm:grid-cols-4 md:grid-cols-6">
-        <StatDisplay label="Par" value={sec.par != null ? `$${fmt2(sec.par)}` : "—"} className="[&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-semibold" />
-        <StatDisplay label="Coupon" value={fmtPct(sec.coupon)} className="[&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-semibold" />
-        <StatDisplay label="CY" value={fmtPct(sec.cy)} trend="gain" className="[&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-semibold [&_.ds-data]:text-[var(--ds-financial-gain)]" />
-        <StatDisplay label="YTW" value={fmtPct(sec.ytw)} trend="gain" className="[&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-semibold [&_.ds-data]:text-[var(--ds-financial-gain)]" />
-        <StatDisplay label="Call Date" value={fmtDate(sec.call_date)} className="[&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-semibold" />
-        <StatDisplay label="Frequency" value={frequencyLabel(sec.frequency)} className="[&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-semibold" />
-      </div>
-
-      {/* Common stock link */}
-      {sec.common_stock_symbol && (
-        <div className="mt-3">
+      {/* Company name + common stock link inline */}
+      <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5">
+        <p className="text-sm text-[var(--ds-text-secondary)] leading-snug">{sec.company_name}</p>
+        {sec.common_stock_symbol && (
           <Link
             href={`/stock/${sec.common_stock_symbol}`}
-            className="text-xs text-blue-400 hover:text-blue-300 hover:underline"
+            className="text-xs text-blue-400 hover:text-blue-300 hover:underline shrink-0"
           >
-            View {sec.common_stock_symbol} common stock →
+            {sec.common_stock_symbol} common →
           </Link>
-        </div>
+        )}
+      </div>
+
+      {/* Price block */}
+      <div className={`flex items-center gap-2 mt-2 text-2xl font-semibold ${changeColor}`}>
+        <span className="text-[var(--ds-text-primary)]">${fmt2(sec.last)}</span>
+        {(netStr || pctStr) && (
+          <span className={changeColor}>
+            {netStr && netStr} {pctStr && `(${pctStr})`} {arrow}
+          </span>
+        )}
+      </div>
+      {sec.price_stale && (
+        <p className="text-xs text-amber-400 mt-0.5">Price may be delayed</p>
       )}
-    </Card>
-  );
-}
 
-// ---------------------------------------------------------------------------
-// Key Stats + Yield Breakdown (Step 29.3)
-// ---------------------------------------------------------------------------
+      {/* Classification badges row */}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {sec.security_type && (
+          <Badge variant="status" className="rounded-md px-2.5 py-0.5 text-xs">
+            {sec.security_type}
+          </Badge>
+        )}
+        {sec.rate_type && (
+          <Badge variant="category" className="rounded-md px-2.5 py-0.5 text-xs">
+            {sec.rate_type}
+          </Badge>
+        )}
+        {sec.exchange && (
+          <Badge variant="category" className="rounded-md px-2.5 py-0.5 text-xs">
+            {sec.exchange}
+          </Badge>
+        )}
+        {sec.sector && (
+          <Badge variant="category" className="rounded-md px-2.5 py-0.5 text-xs">
+            {sec.sector}
+          </Badge>
+        )}
+        {sec.fi_type && sec.fi_type !== sec.rate_type && (
+          <Badge variant="category" className="rounded-md px-2.5 py-0.5 text-xs">
+            {sec.fi_type}
+          </Badge>
+        )}
+      </div>
 
-function KeyStatsCard({ sec }: { sec: SecurityDetail }) {
-  const stats = [
-    { label: "CY", value: <span className="text-[var(--ds-financial-gain)]">{fmtPct(sec.cy)}</span> },
-    { label: "YTW", value: <span className="text-[var(--ds-financial-gain)]">{fmtPct(sec.ytw)}</span> },
-    { label: "YTC XIRR", value: fmtPct(sec.ytc_xirr) },
-    { label: "YTM XIRR", value: fmtPct(sec.ytm_xirr) },
-    { label: "Par", value: sec.par != null ? `$${fmt2(sec.par)}` : "—" },
-    { label: "Coupon", value: fmtPct(sec.coupon) },
-    {
-      label: "Call Date",
-      value: sec.call_date ? (
-        <span className={new Date(sec.call_date) < new Date() ? "text-[var(--ds-status-error)]" : ""}>
-          {fmtDate(sec.call_date)}
-        </span>
-      ) : "—",
-    },
-    { label: "Maturity", value: fmtDate(sec.maturity_date) },
-    { label: "Frequency", value: frequencyLabel(sec.frequency) },
-    { label: "Seniority", value: sec.seniority ?? "—" },
-    {
-      label: "Cumulative",
-      value: sec.is_cumulative ? <span className="text-[var(--ds-status-success)]">Yes ✓</span> : <span className="text-[var(--ds-status-warning)]">No ✗</span>,
-    },
-    {
-      label: "Suspended",
-      value: sec.is_suspended ? <span className="text-[var(--ds-status-error)]">Yes</span> : <span className="text-[var(--ds-status-success)]">No</span>,
-    },
-  ];
+      {/* Fundamentals grid: 3-col sm, 4-col md */}
+      <div className="mt-4 grid grid-cols-3 gap-x-4 gap-y-1.5 border-t border-[var(--ds-border-muted)] pt-4 sm:grid-cols-3 md:grid-cols-4 [&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-medium">
+        <StatDisplay label="Par" value={sec.par != null ? `$${fmt2(sec.par)}` : "—"} />
+        <StatDisplay label="Coupon" value={fmtPct(sec.coupon)} />
+        <StatDisplay label="Annual Amount" value={sec.annual_amount != null ? `$${fmt2(sec.annual_amount)}` : "—"} />
+        <StatDisplay label="Accumulated Dividend" value={sec.accumulated_dividend != null ? `$${fmt4(sec.accumulated_dividend)}` : "—"} className="[&_.ds-data]:text-amber-400" />
+        <StatDisplay label="CY" value={fmtPct(sec.cy)} className="[&_.ds-data]:text-[var(--ds-financial-gain)]" />
+        <StatDisplay label="YTW" value={fmtPct(sec.ytw)} className="[&_.ds-data]:text-[var(--ds-financial-gain)]" />
+        <StatDisplay
+          label="Call Date"
+          value={fmtDate(sec.call_date)}
+          className={callDatePast ? "[&_.ds-data]:text-[var(--ds-status-error)]" : ""}
+        />
+        <StatDisplay label="Maturity" value={fmtDate(sec.maturity_date)} />
+        <StatDisplay label="Frequency" value={frequencyLabel(sec.frequency)} />
+        <StatDisplay label="Seniority" value={sec.seniority ?? "—"} />
+        <StatDisplay label="IPO Date" value={fmtDate(sec.ipo_date)} />
+        <StatDisplay label="Issue Size" value={fmtShares(sec.issue_size)} />
+        <StatDisplay label="Market Cap" value={fmtCompact(sec.market_cap)} />
+      </div>
 
-  return (
-    <Card className="h-full px-5 py-4" variant="elevated">
-      <SectionHeading heading="Key Stats" className="mb-3" />
-      <div className="grid grid-cols-1 gap-2">
-        {stats.map((stat) => (
-          <StatDisplay
-            key={stat.label}
-            label={stat.label}
-            value={stat.value}
-            className="rounded-sm border-b border-slate-800 py-1.5 last:border-0 [&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-medium"
-          />
-        ))}
+      {/* Credit ratings row: compact pills, date as tooltip */}
+      <div className="mt-4 pt-3 border-t border-[var(--ds-border-muted)]">
+        {!hasAnyRating ? (
+          <p className="text-xs text-[var(--ds-text-muted)]">No ratings</p>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            {creditAgencies.map((a) => (
+              <span
+                key={a.label}
+                title={a.date ? `As of ${fmtDate(a.date)}` : undefined}
+                className={`inline-flex items-center rounded-md px-2.5 py-1 text-xs font-medium ${ratingColor(a.rating)} bg-[var(--ds-bg-card-elevated)]/80 border border-[var(--ds-border-muted)]`}
+              >
+                {a.label}: {a.rating ?? "NR"}
+                {a.outlook ? ` (${a.outlook})` : ""}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </Card>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Yield Breakdown (Step 29.3)
+// ---------------------------------------------------------------------------
 
 type YieldRow = {
   label: string;
@@ -368,20 +395,20 @@ function YieldBreakdownCard({ sec }: { sec: SecurityDetail }) {
   ];
 
   return (
-    <Card className="h-full px-5 py-4" variant="elevated">
+    <Card className="h-full px-6 py-5" variant="default">
       <SectionHeading
         heading="Yield Breakdown"
-        className="mb-3"
+        className="mb-2"
         action={
-          <div className="flex items-center gap-3 text-[10px] text-[var(--ds-text-muted)]">
-          <span className="flex items-center gap-1">
-            <span className="inline-block w-2 h-2 rounded-sm bg-blue-500/60" />
-            active = CY formula used
-          </span>
-          <span className="flex items-center gap-1">
-            <span className="inline-block w-2 h-2 rounded-sm bg-emerald-500/60" />
-            ytw = lowest yield
-          </span>
+          <div className="flex flex-wrap items-center gap-2 text-[10px] text-[var(--ds-text-muted)]">
+            <span className="flex items-center gap-1">
+              <span className="inline-block w-1.5 h-1.5 rounded-sm bg-blue-500/60" />
+              active
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="inline-block w-1.5 h-1.5 rounded-sm bg-emerald-500/60" />
+              ytw
+            </span>
           </div>
         }
       />
@@ -390,7 +417,7 @@ function YieldBreakdownCard({ sec }: { sec: SecurityDetail }) {
           const isNull = row.value == null;
           const isYtwRow = row.label === "YTW";
 
-          let rowClass = "flex items-center justify-between gap-2 py-1.5 border-b border-slate-800 last:border-0 pl-2 rounded-sm";
+          let rowClass = "flex items-center justify-between gap-2 py-1 border-b border-[var(--ds-border-muted)] last:border-0 pl-2 rounded-sm";
           if (row.isActive) rowClass += " border-l-2 border-l-blue-500 bg-blue-950/30 pl-2";
           if (isYtwRow) rowClass += " border-l-2 border-l-emerald-500 bg-emerald-950/20 pl-2";
 
@@ -403,11 +430,11 @@ function YieldBreakdownCard({ sec }: { sec: SecurityDetail }) {
                     <span className="text-[10px] text-blue-400 font-semibold uppercase tracking-wide cursor-help underline decoration-dotted">
                       active
                     </span>
-                    <div className="pointer-events-none absolute bottom-full left-0 mb-2 z-50 hidden group-hover:block w-72 rounded-lg border border-blue-800 bg-slate-950 px-3 py-2.5 shadow-xl text-left">
-                      <p className="text-xs text-slate-200 font-normal leading-relaxed mb-2">
+                    <div className="pointer-events-none absolute bottom-full left-0 mb-2 z-50 hidden group-hover:block w-72 rounded-lg border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] px-3 py-2.5 shadow-xl text-left">
+                      <p className="text-xs text-[var(--ds-text-primary)] font-normal leading-relaxed mb-2">
                         This CY formula is currently active — it is the variant selected based on this security&apos;s rate type and available data.
                       </p>
-                      <div className="space-y-1.5 text-[11px] text-slate-400 leading-snug">
+                      <div className="space-y-1.5 text-[11px] text-[var(--ds-text-secondary)] leading-snug">
                         <p><span className="text-blue-300 font-medium">CY Fixed</span> — Annual Amount / Last Price <span className="text-[var(--ds-text-muted)]">(fixed-rate securities)</span></p>
                         <p><span className="text-blue-300 font-medium">CY DIV</span> — (Last Dividend × Frequency) / Last Price <span className="text-[var(--ds-text-muted)]">(floaters with a declared dividend)</span></p>
                         <p><span className="text-blue-300 font-medium">CY Float</span> — (Benchmark Rate + Spread) × Par / Last Price <span className="text-[var(--ds-text-muted)]">(floaters using current benchmark)</span></p>
@@ -458,53 +485,52 @@ function DividendSection({ sec }: { sec: SecurityDetail }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    apiGet<DividendHistoryResponse>(`/api/dividends/${encodeURIComponent(sec.symbol)}?limit=12`)
+    apiGet<DividendHistoryResponse>(`/api/dividends/${encodeURIComponent(sec.symbol)}?limit=6`)
       .then((d) => setEvents(d.events))
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
   }, [sec.symbol]);
 
-  // Days until next ex-dividend
   const daysAway = sec.days_to_ex_dividend;
   const nextExDisplay = sec.ex_dividend ? fmtDate(sec.ex_dividend) : null;
 
   return (
-    <Card className="px-6 py-5" variant="elevated">
-      <SectionHeading heading="Dividends" className="mb-4" />
+    <Card className="px-6 py-5 flex flex-col min-h-0" variant="default">
+      <SectionHeading heading="Dividends" className="mb-3" />
 
-      {/* Top stats row */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-5">
+      {/* Top stats: single-column stack for 1/3 width */}
+      <div className="space-y-2 mb-4">
         <div>
           <p className="text-xs text-[var(--ds-text-muted)] mb-0.5">Accumulated Dividend</p>
-          <p className="text-lg font-semibold text-amber-400">
+          <p className="text-base font-semibold text-amber-400">
             {sec.accumulated_dividend != null ? `$${fmt4(sec.accumulated_dividend)}` : "—"}
           </p>
         </div>
         <div>
-          <p className="text-xs text-[var(--ds-text-muted)] mb-0.5">Next Expected Ex-Date</p>
+          <p className="text-xs text-[var(--ds-text-muted)] mb-0.5">Next Ex-Date</p>
           {nextExDisplay ? (
-            <p className="text-lg font-semibold text-slate-100">
+            <p className="text-base font-semibold text-[var(--ds-text-primary)]">
               {nextExDisplay}
               {daysAway != null && (
-                <span className={`ml-2 text-sm font-normal ${daysAway <= 5 ? "text-[var(--ds-status-warning)]" : "text-[var(--ds-text-secondary)]"}`}>
+                <span className={`ml-1.5 text-xs font-normal ${daysAway <= 5 ? "text-[var(--ds-status-warning)]" : "text-[var(--ds-text-secondary)]"}`}>
                   {daysAway === 0 ? "today" : daysAway === 1 ? "tomorrow" : `in ${daysAway}d`}
                 </span>
               )}
             </p>
           ) : (
-            <p className="text-lg font-semibold text-[var(--ds-text-muted)]">—</p>
+            <p className="text-base font-semibold text-[var(--ds-text-muted)]">—</p>
           )}
         </div>
         <div>
           <p className="text-xs text-[var(--ds-text-muted)] mb-0.5">Last Dividend</p>
-          <p className="text-lg font-semibold text-slate-100">
+          <p className="text-base font-semibold text-[var(--ds-text-primary)]">
             {sec.dividend != null ? `$${fmt4(sec.dividend)}` : "—"}
           </p>
         </div>
       </div>
 
-      {/* History table */}
-      {loading && <div className="h-40 animate-pulse rounded bg-slate-800" />}
+      {/* History table — tighter */}
+      {loading && <div className="h-32 animate-pulse rounded bg-[var(--ds-bg-card-elevated)]" />}
       {error && !loading && (
         <p className="text-sm text-[var(--ds-status-error)]">Failed to load dividend history: {error}</p>
       )}
@@ -512,162 +538,31 @@ function DividendSection({ sec }: { sec: SecurityDetail }) {
         <p className="text-sm text-[var(--ds-text-muted)]">No dividend history available.</p>
       )}
       {!loading && !error && events.length > 0 && (
-        <Table density="compact" hoverable className="rounded-none border-0">
-          <Table.Table>
-            <Table.Head>
-              <Table.Row>
-                <Table.HeaderCell>Ex-Date</Table.HeaderCell>
-                <Table.HeaderCell>Payment Date</Table.HeaderCell>
-                <Table.HeaderCell className="text-right">Amount</Table.HeaderCell>
-                <Table.HeaderCell>Declared</Table.HeaderCell>
-              </Table.Row>
-            </Table.Head>
-            <Table.Body>
-              {events.map((ev) => (
-                <Table.Row
-                  key={ev.ex_date}
-                >
-                  <Table.Cell className="font-mono text-slate-100">{fmtDate(ev.ex_date)}</Table.Cell>
-                  <Table.Cell className="text-slate-300">{fmtDate(ev.payment_date)}</Table.Cell>
-                  <Table.Cell className="text-right font-mono text-[var(--ds-financial-gain)]">
-                    {ev.amount != null ? `$${ev.amount.toFixed(4)}` : "—"}
-                  </Table.Cell>
-                  <Table.Cell className="text-[var(--ds-text-secondary)]">{fmtDate(ev.declared_date)}</Table.Cell>
+        <div className="min-h-0 overflow-auto">
+          <Table density="compact" hoverable className="rounded-none border-0 text-xs">
+            <Table.Table>
+              <Table.Head>
+                <Table.Row>
+                  <Table.HeaderCell className="py-1">Ex-Date</Table.HeaderCell>
+                  <Table.HeaderCell className="py-1">Payment</Table.HeaderCell>
+                  <Table.HeaderCell className="text-right py-1">Amount</Table.HeaderCell>
+                  <Table.HeaderCell className="py-1">Declared</Table.HeaderCell>
                 </Table.Row>
-              ))}
-            </Table.Body>
-          </Table.Table>
-        </Table>
-      )}
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Floating Rate Section (Step 29.5) — only for Fix-Float / Floating securities
-// ---------------------------------------------------------------------------
-
-function FloatingRateSection({ sec }: { sec: SecurityDetail }) {
-  // Effective rate = benchmark + spread + ARRC, clamped to [min, max]
-  const rawEffective =
-    (sec.benchmark_rate ?? 0) + (sec.fixed_rate ?? 0) + (sec.arrc_value ?? 0);
-  const effective = (() => {
-    let v = rawEffective;
-    if (sec.min_rate != null && v < sec.min_rate) v = sec.min_rate;
-    if (sec.max_rate != null && v > sec.max_rate) v = sec.max_rate;
-    return v;
-  })();
-
-  const hasBenchmark = sec.benchmark_type != null || sec.benchmark_rate != null;
-  if (!hasBenchmark) return null;
-
-  type FloatRow = { label: string; value: React.ReactNode };
-  const rows: FloatRow[] = [
-    { label: "Benchmark Type",   value: sec.benchmark_type ?? "—" },
-    { label: "Benchmark Rate",   value: sec.benchmark_rate != null ? fmtPct(sec.benchmark_rate) : "—" },
-    { label: "Fixed Rate",     value: sec.fixed_rate != null ? `+${fmtPct(sec.fixed_rate)}` : "—" },
-    { label: "ARRC Adjustment",  value: sec.arrc_value != null ? `+${fmtPct(sec.arrc_value)}` : "—" },
-    {
-      label: "Effective Rate",
-      value: (
-        <span className="text-blue-300 font-semibold">
-          {fmtPct(effective)}
-        </span>
-      ),
-    },
-    { label: "Floor (Min Rate)", value: sec.min_rate != null ? fmtPct(sec.min_rate) : "—" },
-    { label: "Cap (Max Rate)",   value: sec.max_rate != null ? fmtPct(sec.max_rate) : "—" },
-    {
-      label: "Pro Rata Accrual",
-      value: sec.pro_rata != null
-        ? sec.pro_rata
-          ? <span className="text-[var(--ds-status-success)]">Yes</span>
-          : <span className="text-[var(--ds-text-secondary)]">No</span>
-        : "—",
-    },
-  ];
-
-  return (
-    <Card className="border-blue-900/50 bg-blue-950/20 px-6 py-5">
-      <SectionHeading
-        heading="Floating Rate"
-        className="mb-4"
-        action={<Badge variant="category" className="text-[10px]">{sec.rate_type ?? "Float"}</Badge>}
-      />
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-3">
-        {rows.map((row) => (
-          <div key={row.label}>
-            <p className="text-xs text-[var(--ds-text-muted)] mb-0.5">{row.label}</p>
-            <p className="text-sm font-medium text-[var(--ds-text-primary)]">{row.value}</p>
-          </div>
-        ))}
-      </div>
-      <p className="mt-3 text-[11px] text-slate-600">
-        Effective Rate = Benchmark Rate + Fixed Spread + ARRC, clamped to floor/cap
-      </p>
-    </Card>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Credit Ratings Card (Step 29.6)
-// ---------------------------------------------------------------------------
-
-type RatingAgency = {
-  label: string;
-  rating: string | null;
-  outlook: string | null;
-  date: string | null;
-};
-
-function ratingColor(rating: string | null): string {
-  if (!rating) return "text-[var(--ds-text-muted)]";
-  const r = rating.toUpperCase();
-  if (r.startsWith("AAA") || r.startsWith("AA")) return "text-[var(--ds-status-success)]";
-  if (r.startsWith("A"))  return "text-[var(--ds-status-success)]";
-  if (r.startsWith("BBB") || r.startsWith("BAA")) return "text-[var(--ds-status-warning)]";
-  if (r.startsWith("BB")  || r.startsWith("BA"))  return "text-[var(--ds-status-warning)]";
-  if (r.startsWith("B"))  return "text-[var(--ds-status-warning)]";
-  return "text-[var(--ds-status-error)]"; // CCC and below
-}
-
-function CreditRatingsCard({ sec }: { sec: SecurityDetail }) {
-  const agencies: RatingAgency[] = [
-    { label: "S&P",     rating: sec.sp_rating,     outlook: sec.sp_outlook,     date: sec.sp_date },
-    { label: "Moody's", rating: sec.moodys_rating,  outlook: sec.moodys_outlook, date: sec.moodys_date },
-    { label: "Fitch",   rating: sec.fitch_rating,   outlook: sec.fitch_outlook,  date: sec.fitch_date },
-  ];
-
-  const hasAnyRating = agencies.some((a) => a.rating != null);
-
-  return (
-    <Card className="px-6 py-5" variant="elevated">
-      <SectionHeading heading="Credit Ratings" className="mb-4" />
-
-      {!hasAnyRating ? (
-        <p className="text-sm text-[var(--ds-text-muted)]">No credit ratings on record.</p>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-          {agencies.map((a) => (
-            <div
-              key={a.label}
-              className="rounded-lg border border-[var(--ds-border-muted)] bg-[var(--ds-bg-card-elevated)]/50 px-4 py-3 flex flex-col gap-1"
-            >
-              <p className="text-xs text-[var(--ds-text-muted)] font-medium">{a.label}</p>
-              <p className={`text-2xl font-bold font-mono ${ratingColor(a.rating)}`}>
-                {a.rating ?? "NR"}
-              </p>
-              {a.outlook && (
-                <p className="text-xs text-[var(--ds-text-secondary)]">{a.outlook}</p>
-              )}
-              {a.date && (
-                <p className="text-xs text-slate-600">{fmtDate(a.date)}</p>
-              )}
-              {!a.rating && (
-                <p className="text-xs text-slate-600 italic">Not rated</p>
-              )}
-            </div>
-          ))}
+              </Table.Head>
+              <Table.Body>
+                {events.map((ev) => (
+                  <Table.Row key={ev.ex_date}>
+                    <Table.Cell className="font-mono text-[var(--ds-text-primary)] py-1">{fmtDate(ev.ex_date)}</Table.Cell>
+                    <Table.Cell className="text-[var(--ds-text-secondary)] py-1">{fmtDate(ev.payment_date)}</Table.Cell>
+                    <Table.Cell className="text-right font-mono text-[var(--ds-financial-gain)] py-1">
+                      {ev.amount != null ? `$${ev.amount.toFixed(4)}` : "—"}
+                    </Table.Cell>
+                    <Table.Cell className="text-[var(--ds-text-secondary)] py-1">{fmtDate(ev.declared_date)}</Table.Cell>
+                  </Table.Row>
+                ))}
+              </Table.Body>
+            </Table.Table>
+          </Table>
         </div>
       )}
     </Card>
@@ -695,12 +590,6 @@ function fmtMv(v: number | null): string {
   if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(2)}M`;
   if (v >= 1_000) return `$${(v / 1_000).toFixed(1)}K`;
   return `$${v.toFixed(0)}`;
-}
-
-function fmtShares(v: number): string {
-  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
-  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
-  return v.toString();
 }
 
 function DeltaBar({ delta }: { delta: number | null }) {
@@ -735,7 +624,7 @@ function EtfExposureTable({ sec }: { sec: SecurityDetail }) {
 
   if (rows.length === 0) {
     return (
-      <Card className="px-6 py-5" variant="elevated">
+      <Card className="px-6 py-5" variant="default">
         <SectionHeading heading="ETF Exposure" className="mb-2" />
         <p className="text-sm text-[var(--ds-text-muted)]">Not held by any tracked ETF.</p>
       </Card>
@@ -743,7 +632,7 @@ function EtfExposureTable({ sec }: { sec: SecurityDetail }) {
   }
 
   return (
-    <Card className="px-6 py-5" variant="elevated">
+    <Card className="px-6 py-5" variant="default">
       <SectionHeading
         heading="ETF Exposure"
         className="mb-4"
@@ -764,11 +653,11 @@ function EtfExposureTable({ sec }: { sec: SecurityDetail }) {
             {rows.map((row) => (
               <Table.Row key={row.etf}>
                 <Table.Cell className="font-mono font-semibold text-blue-300">{row.etf}</Table.Cell>
-                <Table.Cell className="text-right text-slate-100">{fmtShares(row.shares)}</Table.Cell>
-                <Table.Cell className="text-right text-slate-400">
+                <Table.Cell className="text-right text-[var(--ds-text-primary)]">{fmtShares(row.shares)}</Table.Cell>
+                <Table.Cell className="text-right text-[var(--ds-text-secondary)]">
                   {row.pct != null ? `${row.pct.toFixed(2)}%` : "—"}
                 </Table.Cell>
-                <Table.Cell className="text-right text-slate-100">{fmtMv(row.mv)}</Table.Cell>
+                <Table.Cell className="text-right text-[var(--ds-text-primary)]">{fmtMv(row.mv)}</Table.Cell>
                 <Table.Cell><DeltaBar delta={row.delta} /></Table.Cell>
               </Table.Row>
             ))}
@@ -787,10 +676,12 @@ type RelatedSecurity = {
   symbol: string;
   company_name: string;
   last: number | null;
+  net_change: number | null;
+  change_pct: number | null;
   cy: number | null;
-  ytw: number | null;
   call_date: string | null;
   maturity_date: string | null;
+  seniority: string | null;
   security_type: string | null;
   rate_type: string | null;
 };
@@ -821,14 +712,14 @@ function RelatedSecuritiesSection({ sec }: { sec: SecurityDetail }) {
   if (!sec.common_stock_symbol) return null;
 
   return (
-    <Card className="px-6 py-5" variant="elevated">
+    <Card className="px-6 py-5 flex flex-col min-h-0" variant="default">
       <SectionHeading
         heading={
           <>
             Related Securities <span className="ml-2 text-xs font-normal text-[var(--ds-text-muted)]">({sec.common_stock_symbol})</span>
           </>
         }
-        className="mb-4"
+        className="mb-4 shrink-0"
         action={
           <Link
             href={`/stock/${sec.common_stock_symbol}`}
@@ -839,58 +730,72 @@ function RelatedSecuritiesSection({ sec }: { sec: SecurityDetail }) {
         }
       />
 
-      {loading && <div className="h-24 animate-pulse rounded bg-slate-800" />}
-      {error && <p className="text-sm text-[var(--ds-status-error)]">Failed to load: {error}</p>}
-      {!loading && !error && related.length === 0 && (
-        <p className="text-sm text-[var(--ds-text-muted)]">No other issues found.</p>
-      )}
-      {!loading && !error && related.length > 0 && (
-        <Table density="compact" hoverable className="rounded-none border-0">
+      <div className="min-h-0 max-h-[400px] overflow-y-auto">
+        {loading && <div className="h-24 animate-pulse rounded bg-[var(--ds-bg-card-elevated)]" />}
+        {error && <p className="text-sm text-[var(--ds-status-error)]">Failed to load: {error}</p>}
+        {!loading && !error && related.length === 0 && (
+          <p className="text-sm text-[var(--ds-text-muted)]">No other issues found.</p>
+        )}
+        {!loading && !error && related.length > 0 && (
+          <Table density="compact" hoverable className="rounded-none border-0">
           <Table.Table>
             <Table.Head>
               <Table.Row>
                 <Table.HeaderCell>Symbol</Table.HeaderCell>
                 <Table.HeaderCell className="text-right">Last</Table.HeaderCell>
+                <Table.HeaderCell className="text-right">Net Chg</Table.HeaderCell>
                 <Table.HeaderCell className="text-right">CY</Table.HeaderCell>
-                <Table.HeaderCell className="text-right">YTW</Table.HeaderCell>
                 <Table.HeaderCell>Call Date</Table.HeaderCell>
+                <Table.HeaderCell>Seniority</Table.HeaderCell>
                 <Table.HeaderCell>Type</Table.HeaderCell>
               </Table.Row>
             </Table.Head>
             <Table.Body>
               {related.map((r) => {
                 const isCurrent = r.symbol === sec.symbol;
+                const displayPct = priceChangePct(r.last, r.net_change, r.change_pct);
+                const netPos = (r.net_change ?? 0) > 0;
+                const netNeg = (r.net_change ?? 0) < 0;
+                const pctPos = (displayPct ?? 0) > 0;
+                const pctNeg = (displayPct ?? 0) < 0;
+                const netCls = netPos ? "text-[var(--ds-financial-gain)]" : netNeg ? "text-[var(--ds-financial-loss)]" : "text-[var(--ds-financial-neutral)]";
+                const pctCls = pctPos ? "text-[var(--ds-financial-gain)]" : pctNeg ? "text-[var(--ds-financial-loss)]" : "text-[var(--ds-financial-neutral)]";
+                const callDatePast = r.call_date ? new Date(r.call_date) < new Date() : false;
+                const netStr = r.net_change != null ? `${r.net_change > 0 ? "+" : ""}${r.net_change.toFixed(2)}` : "—";
+                const pctStr = displayPct != null ? `${displayPct > 0 ? "+" : ""}${displayPct.toFixed(2)}%` : "—";
                 return (
                   <Table.Row
                     key={r.symbol}
                     className={`${
                       isCurrent
                         ? "bg-blue-950/40 border-l-2 border-l-blue-500"
-                        : "hover:bg-slate-800/40 cursor-pointer"
+                        : "hover:bg-[var(--ds-bg-card-elevated)]/40 cursor-pointer"
                     }`}
                     onClick={() => {
                       if (!isCurrent) window.location.href = `/security/${r.symbol}`;
                     }}
                   >
                     <Table.Cell>
-                      <span className={`font-mono font-semibold ${isCurrent ? "text-blue-300" : "text-slate-100"}`}>
+                      <span className={`font-mono font-semibold ${isCurrent ? "text-blue-300" : "text-[var(--ds-text-primary)]"}`}>
                         {r.symbol}
                       </span>
                       {isCurrent && (
                         <Badge variant="status" className="ml-2 px-1.5 py-0.5 text-[10px] uppercase tracking-wide">current</Badge>
                       )}
                     </Table.Cell>
-                    <Table.Cell className="text-right text-slate-300">
+                    <Table.Cell className="text-right text-[var(--ds-text-secondary)]">
                       {r.last != null ? `$${fmt2(r.last)}` : "—"}
                     </Table.Cell>
+                    <Table.Cell className="text-right">
+                      <span className={netCls}>{netStr}</span>
+                      {pctStr !== "—" && <span className={`ml-1 ${pctCls}`}>({pctStr})</span>}
+                    </Table.Cell>
                     <Table.Cell className="text-right text-[var(--ds-financial-gain)]">{fmtPct(r.cy)}</Table.Cell>
-                    <Table.Cell className="text-right text-[var(--ds-financial-gain)]">{fmtPct(r.ytw)}</Table.Cell>
-                    <Table.Cell className="text-[var(--ds-text-secondary)]">
-                      {r.call_date ? (
-                        <span className={new Date(r.call_date) < new Date() ? "text-[var(--ds-status-error)]" : ""}>
-                          {fmtDate(r.call_date)}
-                        </span>
-                      ) : "—"}
+                    <Table.Cell className={callDatePast ? "text-[var(--ds-status-error)]" : "text-[var(--ds-text-secondary)]"}>
+                      {r.call_date ? fmtDate(r.call_date) : "—"}
+                    </Table.Cell>
+                    <Table.Cell className="text-xs text-[var(--ds-text-secondary)]">
+                      {r.seniority ?? "—"}
                     </Table.Cell>
                     <Table.Cell className="text-xs text-[var(--ds-text-muted)]">
                       {r.rate_type ?? r.security_type ?? "—"}
@@ -901,7 +806,8 @@ function RelatedSecuritiesSection({ sec }: { sec: SecurityDetail }) {
             </Table.Body>
           </Table.Table>
         </Table>
-      )}
+        )}
+      </div>
     </Card>
   );
 }
@@ -998,10 +904,10 @@ function PreviewSkeleton({ rows = 4, impact = false }: { rows?: number; impact?:
   return (
     <div className="space-y-3 animate-pulse">
       {Array.from({ length: rows }).map((_, idx) => (
-        <div key={idx} className="rounded-lg border border-slate-800 bg-slate-800/50 px-4 py-3">
+        <div key={idx} className="rounded-lg border border-[var(--ds-border-muted)] bg-[var(--ds-bg-card-elevated)]/60 px-4 py-3">
           {impact && <div className="h-5 w-28 rounded bg-red-950/50 border border-red-900/30 mb-2" />}
-          <div className="h-3.5 w-3/4 rounded bg-slate-700 mb-2" />
-          <div className="h-2.5 w-1/3 rounded bg-slate-700/70" />
+          <div className="h-3.5 w-3/4 rounded bg-[var(--ds-bg-card-elevated)] mb-2" />
+          <div className="h-2.5 w-1/3 rounded bg-[var(--ds-bg-card-elevated)]/70" />
         </div>
       ))}
     </div>
@@ -1046,12 +952,12 @@ function ImpactBadge({ article, cfg }: { article: NewsItem; cfg: ImpactBadgeCfg 
             </span>
           </div>
           {article.impact_reason && (
-            <p className="text-slate-300 leading-relaxed">{article.impact_reason}</p>
+            <p className="text-[var(--ds-text-secondary)] leading-relaxed">{article.impact_reason}</p>
           )}
           {article.expected_price_move && (
             <div className="flex items-center gap-1.5 text-[var(--ds-text-secondary)]">
               <span className="text-[var(--ds-text-muted)]">Expected move:</span>
-              <span className="font-mono text-slate-200">{article.expected_price_move}</span>
+              <span className="font-mono text-[var(--ds-text-primary)]">{article.expected_price_move}</span>
             </div>
           )}
           {article.affected_preferred_tickers.length > 0 && (
@@ -1085,7 +991,7 @@ function ImpactBadge({ article, cfg }: { article: NewsItem; cfg: ImpactBadgeCfg 
 // A single news article card for the security detail page
 function NewsArticleCard({ article }: { article: NewsItem }) {
   const cfg = impactCfg(article.impact_level);
-  const borderCls = cfg ? cfg.rowBgCls : "border-slate-800 bg-slate-800/40 hover:bg-slate-800/60";
+  const borderCls = cfg ? cfg.rowBgCls : "border-[var(--ds-border-muted)] bg-[var(--ds-bg-card-elevated)]/60 hover:bg-[var(--ds-bg-card-elevated)]/80";
 
   return (
     <article className={`rounded-lg border px-4 py-3 transition-colors ${borderCls}`}>
@@ -1099,14 +1005,14 @@ function NewsArticleCard({ article }: { article: NewsItem }) {
         href={article.source_url}
         target="_blank"
         rel="noopener noreferrer"
-        className="block text-sm font-medium text-slate-100 hover:text-sky-300 leading-snug"
+        className="block text-sm font-medium text-[var(--ds-text-primary)] hover:text-sky-300 leading-snug"
       >
         {article.headline}
       </a>
       {/* Affected tickers */}
       {article.affected_preferred_tickers.length > 0 && (
         <div className="flex flex-wrap items-center gap-1 mt-1">
-          <span className="text-[9px] text-slate-600 uppercase tracking-wide">Affected:</span>
+          <span className="text-[9px] text-[var(--ds-text-muted)] uppercase tracking-wide">Affected:</span>
           {article.affected_preferred_tickers.map((t) => (
             <Link
               key={t}
@@ -1120,9 +1026,9 @@ function NewsArticleCard({ article }: { article: NewsItem }) {
           ))}
         </div>
       )}
-      <div className="mt-1.5 flex items-center gap-2 text-xs text-slate-500">
+      <div className="mt-1.5 flex items-center gap-2 text-xs text-[var(--ds-text-muted)]">
         <span>{article.source_name ?? "Unknown source"}</span>
-        <span className="text-slate-600">·</span>
+        <span className="text-[var(--ds-text-muted)]">·</span>
         <span title={article.published_at ?? undefined}>{timeAgo(article.published_at)}</span>
         <a
           href={article.source_url}
@@ -1178,7 +1084,7 @@ function NewsSection({ sec }: { sec: SecurityDetail }) {
         className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-all ${
           marketMoving
             ? "border-red-700/60 bg-red-900/50 text-red-300 shadow-sm shadow-red-900/30"
-            : "border-slate-600 bg-slate-800 text-slate-400 hover:border-slate-400 hover:text-slate-200"
+            : "border-[var(--ds-border-default)] bg-[var(--ds-bg-card-elevated)] text-[var(--ds-text-muted)] hover:border-[var(--ds-border-strong)] hover:text-[var(--ds-text-primary)]"
         }`}
       >
         <span className={`leading-none ${marketMoving ? "animate-pulse" : ""}`}>🔥</span>
@@ -1200,7 +1106,7 @@ function NewsSection({ sec }: { sec: SecurityDetail }) {
   );
 
   return (
-    <Card className="flex h-full flex-col px-6 py-5" variant="elevated">
+    <Card className="flex h-full flex-col px-6 py-5" variant="default">
       <SectionHeading
         heading="News"
         subtitle="Latest issuer and parent-company coverage"
@@ -1260,7 +1166,7 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
   }, [sec.symbol]);
 
   return (
-    <Card className="h-full px-6 py-5" variant="elevated">
+    <Card className="h-full px-6 py-5" variant="default">
       <SectionHeading
         heading="SEC Filings"
         subtitle="Recent issuer filings from the SEC feed"
@@ -1290,11 +1196,11 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
               ? "border-red-800/60"
               : isMedium
               ? "border-amber-800/50"
-              : "border-slate-800";
+              : "border-[var(--ds-border-muted)]";
             return (
               <div
                 key={filingKey(filing, idx)}
-                className={`rounded-lg border bg-slate-800/40 px-4 py-3 ${rowBorder}`}
+                className={`rounded-lg border bg-[var(--ds-bg-card-elevated)]/60 px-4 py-3 ${rowBorder}`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
@@ -1302,7 +1208,7 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
                       <Badge variant="status" className="px-2 py-0.5 text-[10px] uppercase tracking-wide">
                         {filing.filing_type ?? "Filing"}
                       </Badge>
-                      <span className="text-xs text-slate-500">{fmtDate(filing.filed_at)}</span>
+                      <span className="text-xs text-[var(--ds-text-muted)]">{fmtDate(filing.filed_at)}</span>
                       {hasBadge && (
                         <Badge
                           variant={isHigh ? "loss" : "neutral"}
@@ -1316,11 +1222,11 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
                         </Badge>
                       )}
                     </div>
-                    <p className="mt-1 text-sm text-slate-100">
+                    <p className="mt-1 text-sm text-[var(--ds-text-primary)]">
                       {filing.description ?? "SEC filing"}
                     </p>
                     {hasBadge && filing.impact_reason && (
-                      <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                      <p className="mt-1 text-xs text-[var(--ds-text-secondary)] leading-relaxed">
                         {filing.impact_reason}
                       </p>
                     )}
@@ -1463,23 +1369,23 @@ function CommentCard({
   return (
     <div
       className={`rounded-xl border ${
-        isReply ? "border-slate-800 bg-slate-800/40" : "border-slate-700 bg-slate-900"
+        isReply ? "border-[var(--ds-border-muted)] bg-[var(--ds-bg-card-elevated)]/60" : "border-[var(--ds-border-default)] bg-[var(--ds-bg-card)]"
       } px-4 py-4`}
     >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
-          <div className="flex items-center gap-2 flex-wrap text-xs text-slate-500">
-            <span className="font-semibold text-slate-200">{comment.user_display_name}</span>
+          <div className="flex items-center gap-2 flex-wrap text-xs text-[var(--ds-text-muted)]">
+            <span className="font-semibold text-[var(--ds-text-primary)]">{comment.user_display_name}</span>
             <span>•</span>
             <span title={new Date(comment.created_at).toLocaleString()}>{timeAgo(comment.created_at)}</span>
             {comment.updated_at !== comment.created_at && (
               <>
                 <span>•</span>
-                <span className="text-slate-600">edited</span>
+                <span className="text-[var(--ds-text-muted)]">edited</span>
               </>
             )}
           </div>
-          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-slate-100">
+          <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-[var(--ds-text-primary)]">
             {comment.body}
           </p>
         </div>
@@ -1489,7 +1395,7 @@ function CommentCard({
             type="button"
             onClick={() => void onVote(comment.id, 1)}
             disabled={!canInteract || votingCommentId === comment.id}
-            className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:border-emerald-500 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded border border-[var(--ds-border-default)] px-2 py-1 text-[var(--ds-text-secondary)] hover:border-emerald-500 hover:text-emerald-300 disabled:cursor-not-allowed disabled:opacity-50"
             title={canInteract ? "Upvote" : "Log in to vote"}
           >
             ▲ {comment.upvotes}
@@ -1498,7 +1404,7 @@ function CommentCard({
             type="button"
             onClick={() => void onVote(comment.id, -1)}
             disabled={!canInteract || votingCommentId === comment.id}
-            className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:border-red-500 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded border border-[var(--ds-border-default)] px-2 py-1 text-[var(--ds-text-secondary)] hover:border-red-500 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50"
             title={canInteract ? "Downvote" : "Log in to vote"}
           >
             ▼ {comment.downvotes}
@@ -1508,7 +1414,7 @@ function CommentCard({
               type="button"
               onClick={() => onOpenReply(isReplyOpen ? null : comment.id)}
               disabled={!canInteract}
-              className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:border-blue-500 hover:text-blue-300 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded border border-[var(--ds-border-default)] px-2 py-1 text-[var(--ds-text-secondary)] hover:border-blue-500 hover:text-blue-300 disabled:cursor-not-allowed disabled:opacity-50"
               title={canInteract ? "Reply" : "Log in to reply"}
             >
               Reply
@@ -1519,7 +1425,7 @@ function CommentCard({
               type="button"
               onClick={() => void onDelete(comment.id)}
               disabled={deletingCommentId === comment.id}
-              className="rounded border border-slate-700 px-2 py-1 text-slate-300 hover:border-red-500 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50"
+              className="rounded border border-[var(--ds-border-default)] px-2 py-1 text-[var(--ds-text-secondary)] hover:border-red-500 hover:text-red-300 disabled:cursor-not-allowed disabled:opacity-50"
               title="Delete comment"
             >
               {deletingCommentId === comment.id ? "Deleting..." : "Delete"}
@@ -1529,22 +1435,22 @@ function CommentCard({
       </div>
 
       {isReplyOpen && (
-        <div className="mt-3 rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+        <div className="mt-3 rounded-lg border border-[var(--ds-border-muted)] bg-[var(--ds-bg-page)]/70 p-3">
           <textarea
             value={replyDraft}
             onChange={(e) => onReplyDraftChange(comment.id, e.target.value)}
             maxLength={2000}
             rows={3}
             placeholder="Write a reply..."
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-blue-500"
+            className="w-full rounded-lg border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] px-3 py-2 text-sm text-[var(--ds-text-primary)] outline-none placeholder:text-[var(--ds-text-muted)] focus:border-blue-500"
           />
           <div className="mt-2 flex items-center justify-between gap-3">
-            <span className="text-xs text-slate-500">{replyDraft.trim().length}/2000</span>
+            <span className="text-xs text-[var(--ds-text-muted)]">{replyDraft.trim().length}/2000</span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={() => onOpenReply(null)}
-                className="rounded border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-500 hover:text-slate-100"
+                className="rounded border border-[var(--ds-border-default)] px-3 py-1.5 text-xs text-[var(--ds-text-secondary)] hover:border-[var(--ds-border-strong)] hover:text-[var(--ds-text-primary)]"
               >
                 Cancel
               </button>
@@ -1562,7 +1468,7 @@ function CommentCard({
       )}
 
       {comment.replies.length > 0 && (
-        <div className="mt-4 space-y-3 border-l border-slate-700 pl-4">
+        <div className="mt-4 space-y-3 border-l border-[var(--ds-border-default)] pl-4">
           {comment.replies.map((reply) => (
             <CommentCard
               key={reply.id}
@@ -1753,21 +1659,21 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
   };
 
   return (
-    <Card className="px-6 py-5" variant="elevated">
+    <Card className="px-6 py-5" variant="default">
       <SectionHeading
         heading="Comments"
         subtitle={`Threaded discussion for ${sec.symbol}. Top-level comments can have one reply layer.`}
-        className="border-b border-slate-800 pb-4"
+        className="border-b border-[var(--ds-border-muted)] pb-4"
         action={
           <div className="flex items-center gap-2">
-            <span className="text-xs text-slate-500">Sort:</span>
+            <span className="text-xs text-[var(--ds-text-muted)]">Sort:</span>
           <button
             type="button"
             onClick={() => setSort("newest")}
             className={`rounded px-3 py-1.5 text-xs font-medium ${
               sort === "newest"
                 ? "bg-blue-600 text-white"
-                : "border border-slate-700 text-slate-300 hover:border-slate-500"
+                : "border border-[var(--ds-border-default)] bg-[var(--ds-bg-card-elevated)] text-[var(--ds-text-muted)] hover:border-[var(--ds-border-strong)] hover:text-[var(--ds-text-primary)]"
             }`}
           >
             Newest
@@ -1778,7 +1684,7 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
             className={`rounded px-3 py-1.5 text-xs font-medium ${
               sort === "top"
                 ? "bg-blue-600 text-white"
-                : "border border-slate-700 text-slate-300 hover:border-slate-500"
+                : "border border-[var(--ds-border-default)] bg-[var(--ds-bg-card-elevated)] text-[var(--ds-text-muted)] hover:border-[var(--ds-border-strong)] hover:text-[var(--ds-text-primary)]"
             }`}
           >
             Top Voted
@@ -1787,16 +1693,16 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
         }
       />
 
-      <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950/60 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-sm">
+      <div className="mt-4 rounded-lg border border-[var(--ds-border-muted)] bg-[var(--ds-bg-page)]/60 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--ds-border-muted)] bg-[var(--ds-bg-card)] px-4 py-3 text-sm">
           {status === "loading" ? (
-            <span className="text-slate-400">Checking your session...</span>
+            <span className="text-[var(--ds-text-secondary)]">Checking your session...</span>
           ) : canInteract ? (
-            <span className="text-slate-300">
-              Posting as <span className="font-semibold text-slate-100">{userLabel}</span>
+            <span className="text-[var(--ds-text-secondary)]">
+              Posting as <span className="font-semibold text-[var(--ds-text-primary)]">{userLabel}</span>
             </span>
           ) : (
-            <span className="text-slate-400">
+            <span className="text-[var(--ds-text-secondary)]">
               Read-only mode.{" "}
               <Link
                 href={`/login?callbackUrl=${authLinksTarget}`}
@@ -1824,10 +1730,10 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
             rows={4}
             disabled={!canInteract || submitting}
             placeholder={canInteract ? "Write a comment..." : "Log in to write a comment..."}
-            className="w-full rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-slate-100 outline-none placeholder:text-slate-500 focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
+            className="w-full rounded-lg border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] px-3 py-2 text-sm text-[var(--ds-text-primary)] outline-none placeholder:text-[var(--ds-text-muted)] focus:border-blue-500 disabled:cursor-not-allowed disabled:opacity-60"
           />
           <div className="mt-2 flex items-center justify-between gap-3">
-            <span className="text-xs text-slate-500">{draft.trim().length}/2000</span>
+            <span className="text-xs text-[var(--ds-text-muted)]">{draft.trim().length}/2000</span>
             <button
               type="button"
               onClick={() => void handleRootSubmit()}
@@ -1846,7 +1752,7 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
         </div>
       )}
 
-      <div className="mt-5 flex items-center justify-between gap-3 text-xs text-slate-500">
+      <div className="mt-5 flex items-center justify-between gap-3 text-xs text-[var(--ds-text-muted)]">
         <span>{total} top-level comment{total === 1 ? "" : "s"}</span>
         {pages > 0 && (
           <span>
@@ -1858,13 +1764,13 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
       <div className="mt-4 space-y-4">
         {loading && (
           <div className="space-y-3 animate-pulse">
-            <div className="h-28 rounded-xl bg-slate-800" />
-            <div className="h-24 rounded-xl bg-slate-800" />
+            <div className="h-28 rounded-xl bg-[var(--ds-bg-card-elevated)]" />
+            <div className="h-24 rounded-xl bg-[var(--ds-bg-card-elevated)]" />
           </div>
         )}
 
         {!loading && comments.length === 0 && !error && (
-          <p className="rounded-lg border border-slate-800 bg-slate-950/50 px-4 py-5 text-sm text-slate-500">
+          <p className="rounded-lg border border-[var(--ds-border-muted)] bg-[var(--ds-bg-page)]/50 px-4 py-5 text-sm text-[var(--ds-text-muted)]">
             No comments yet. Be the first to start the discussion.
           </p>
         )}
@@ -1898,7 +1804,7 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
             type="button"
             onClick={() => void fetchComments(page + 1, true)}
             disabled={loadingMore}
-            className="rounded border border-slate-700 px-4 py-2 text-sm text-slate-300 hover:border-slate-500 hover:text-slate-100 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded border border-[var(--ds-border-default)] px-4 py-2 text-sm text-[var(--ds-text-secondary)] hover:border-[var(--ds-border-strong)] hover:text-[var(--ds-text-primary)] disabled:cursor-not-allowed disabled:opacity-50"
           >
             {loadingMore ? "Loading..." : "Load more comments..."}
           </button>
@@ -1934,8 +1840,8 @@ export default function SecurityDetailPage() {
       {/* Loading */}
       {loading && (
         <div className="animate-pulse space-y-4">
-          <div className="h-32 rounded-xl bg-slate-800" />
-          <div className="h-20 rounded-xl bg-slate-800" />
+          <div className="h-32 rounded-xl bg-[var(--ds-bg-card-elevated)]" />
+          <div className="h-20 rounded-xl bg-[var(--ds-bg-card-elevated)]" />
         </div>
       )}
 
@@ -1963,38 +1869,30 @@ export default function SecurityDetailPage() {
       {/* Content */}
       {!loading && !error && data && (
         <div className="space-y-6">
-          {/* Step 29.1: Hero */}
-          <HeroSection sec={data} />
-
-          {/* Step 29.2: Price Chart */}
-          <PriceChart symbol={data.symbol} />
-
-          {/* Step 29.3: Key Stats + Yield Breakdown */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <KeyStatsCard sec={data} />
-            <YieldBreakdownCard sec={data} />
+          {/* Row 1: Hero + Related */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_minmax(360px,0.65fr)]">
+            <HeroSection sec={data} />
+            <RelatedSecuritiesSection sec={data} />
           </div>
 
-          {/* Step 29.4: Dividends */}
-          <DividendSection sec={data} />
+          {/* Row 2: Chart */}
+          <PriceChart symbol={data.symbol} />
 
-          {/* Placeholders for future steps */}
-          {/* Step 29.5: Floating Rate (only for floaters) */}
-          {(data.rate_type === "Fix-Float" || data.rate_type === "Float" || data.rate_type === "Floating" || data.benchmark_type != null) && (
-            <FloatingRateSection sec={data} />
-          )}
-          {/* Step 29.6: Credit Ratings */}
-          <CreditRatingsCard sec={data} />
-          {/* Step 29.8: ETF Exposure */}
-          <EtfExposureTable sec={data} />
-          {/* Step 29.9: Related Securities */}
-          <RelatedSecuritiesSection sec={data} />
-          {/* Step 29.10: News + SEC Filings */}
+          {/* Row 3: News + SEC Filings */}
           <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <NewsSection sec={data} />
             <SecFilingsSection sec={data} />
           </div>
-          {/* Step 29.13: Comments */}
+
+          {/* Row 4: Yield Breakdown | Dividends */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <YieldBreakdownCard sec={data} />
+            <DividendSection sec={data} />
+          </div>
+
+          {/* Row 5: ETF Exposure */}
+          <EtfExposureTable sec={data} />
+          {/* Row 6: Comments */}
           <CommentsSection sec={data} />
         </div>
       )}
