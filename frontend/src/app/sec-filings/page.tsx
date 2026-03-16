@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, Suspense, useEffect, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { apiGet } from "@/lib/apiClient";
 import {
@@ -124,11 +125,11 @@ function ImpactBadge({ filing }: ImpactBadgeProps) {
           {filing.affected_preferred_tickers && filing.affected_preferred_tickers.length > 0 && (
             <div className="mt-1 flex flex-wrap gap-1">
               {filing.affected_preferred_tickers.map((ticker) => (
-                <a key={ticker} href={`/security/${ticker}`} className="hover:opacity-90">
+                <Link key={ticker} href={`/security/${ticker}`} className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300">
                   <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
                     {ticker}
                   </Badge>
-                </a>
+                </Link>
               ))}
             </div>
           )}
@@ -348,7 +349,7 @@ function SecFilingsPageContent() {
                             href={filing.edgar_url}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="text-[var(--ds-text-accent)] hover:opacity-90"
+                            className="ds-link-external text-[var(--ds-text-accent)] hover:opacity-90"
                           >
                             Open SEC →
                           </a>

@@ -454,7 +454,7 @@ function EtfHoldingsPageContent() {
                             <Table.Cell>
                               <Link
                                 href={`/security/${row.symbol}`}
-                                className="font-mono font-semibold text-[var(--ds-text-accent)] hover:underline"
+                                className="font-mono font-semibold text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
                               >
                                 {row.symbol}
                               </Link>
@@ -621,7 +621,7 @@ function EtfHoldingsPageContent() {
                             <Table.Cell>
                               <Link
                                 href={`/security/${row.symbol}`}
-                                className="font-mono font-semibold text-[var(--ds-text-accent)] hover:underline"
+                                className="font-mono font-semibold text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
                               >
                                 {row.symbol}
                               </Link>

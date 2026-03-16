@@ -482,6 +482,22 @@ type PaginatedResponse = {
   data: Security[];
 };
 
+// Symbol cell: link to security detail. Grid is always white, so always use dark text.
+function SymbolCellRenderer(props: { value?: string; data?: Security }) {
+  const value = props.value ?? props.data?.symbol ?? "";
+  if (!value) return null;
+  const isStale = props.data?.price_stale;
+  return (
+    <Link
+      href={`/security/${value}`}
+      onClick={(e) => e.stopPropagation()}
+      className={`font-semibold cursor-pointer text-slate-900 hover:underline hover:text-slate-700 ${isStale ? "!text-red-600" : ""}`}
+    >
+      {value}
+    </Link>
+  );
+}
+
 // Step 10.4: Column grouping headers (ID, Price, Fundamentals)
 const COLUMN_DEFS = [
   {
@@ -494,7 +510,8 @@ const COLUMN_DEFS = [
         flex: 1,
         minWidth: 90,
         cellClass: (p: CellClassParams<Security>) =>
-          p.data?.price_stale ? "text-red-400 font-semibold" : "",
+          p.data?.price_stale ? "text-red-400 font-semibold" : "font-semibold",
+        cellRenderer: SymbolCellRenderer,
       },
       {
         colId: "company_name",

@@ -242,7 +242,7 @@ function WhyFlaggedTooltip({
                     key={ticker}
                     href={`/security/${ticker}`}
                     onClick={() => setOpen(false)}
-                    className="hover:opacity-90"
+                    className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
                   >
                     <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
                       {ticker}
@@ -276,7 +276,7 @@ function AffectedTickerChips({ tickers }: { tickers: string[] }) {
     <div className="mt-1 flex flex-wrap items-center gap-1">
       <span className="text-[9px] uppercase tracking-wide text-[var(--ds-text-muted)]">Affected:</span>
       {tickers.map((ticker) => (
-        <Link key={ticker} href={`/security/${ticker}`} className="hover:opacity-90">
+        <Link key={ticker} href={`/security/${ticker}`} className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300">
           <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
             {ticker}
           </Badge>
@@ -327,7 +327,7 @@ function TickerChips({ securities, max = 6 }: { securities: RelatedSecurity[]; m
           key={sec.symbol}
           href={`/security/${sec.symbol}`}
           title={sec.company_name}
-          className="hover:opacity-90"
+          className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
         >
           <Badge variant="ticker" className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px]">
             <span className="opacity-60 text-[9px]">{securityChipStyle(sec).label}</span>
@@ -381,7 +381,7 @@ function ArticleRow({
         href={article.source_url}
         target="_blank"
         rel="noopener noreferrer"
-        className="block text-sm font-medium leading-snug text-[var(--ds-text-primary)] hover:text-[var(--ds-text-accent)]"
+        className="block text-sm font-medium leading-snug text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
       >
         {article.headline}
       </a>
@@ -411,7 +411,7 @@ function ArticleRow({
           href={article.source_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="ml-auto text-[10px] text-[var(--ds-text-accent)] hover:opacity-90"
+          className="ml-auto text-[10px] text-slate-500 dark:text-slate-400 hover:text-sky-300"
         >
           Read →
         </a>

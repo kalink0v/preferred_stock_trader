@@ -704,9 +704,9 @@ function YieldCalculatorPageContent() {
               </span>
               <Link
                 href={`/security/${encodeURIComponent(loadedSecurity.symbol)}`}
-                className="text-sm font-medium text-[var(--ds-text-accent)] hover:underline"
+                className="text-sm font-medium text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
               >
-                Open security page
+                View {loadedSecurity.symbol} detail →
               </Link>
             </div>
           )}

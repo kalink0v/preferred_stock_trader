@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import DetailBreadcrumb from "@/components/DetailBreadcrumb";
 import { Badge, Card, PageShell, SectionHeading, StatDisplay, Table } from "@/components/ui";
 import { apiGet } from "@/lib/apiClient";
 
@@ -169,7 +170,7 @@ function FundamentalsGrid({ data, loading }: FundamentalsGridProps) {
             href={data.website}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-xs text-blue-400 hover:text-blue-300 hover:underline"
+            className="text-xs text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
           >
             {data.website.replace(/^https?:\/\//, "")} ↗
           </a>
@@ -228,7 +229,18 @@ function PreferredIssuesTable({ symbol }: PreferredIssuesTableProps) {
 
   return (
     <Card className="p-6" variant="default">
-      <SectionHeading heading="Preferred Issues & Baby Bonds" className="mb-4" />
+      <SectionHeading
+        heading="Preferred Issues & Baby Bonds"
+        className="mb-4"
+        action={
+          <Link
+            href={`/screener?common_stock=${symbol}`}
+            className="text-sm text-[var(--ds-text-accent)] hover:underline"
+          >
+            View all in Screener →
+          </Link>
+        }
+      />
 
       {loading && (
         <div className="space-y-2">
@@ -278,7 +290,7 @@ function PreferredIssuesTable({ symbol }: PreferredIssuesTableProps) {
                     <Table.Cell>
                       <Link
                         href={`/security/${issue.symbol}`}
-                        className="font-mono font-medium text-blue-400 hover:text-blue-300 hover:underline"
+                        className="font-mono font-medium text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
                       >
                         {issue.symbol}
                       </Link>
@@ -371,12 +383,7 @@ export default function CommonStockPage() {
   return (
     <PageShell variant="detail">
       <div className="space-y-6">
-        {/* Breadcrumb */}
-        <nav className="flex items-center gap-1.5 text-xs text-[var(--ds-text-muted)]">
-          <Link href="/" className="hover:text-[var(--ds-text-secondary)] transition-colors">Home</Link>
-          <span>/</span>
-          <span className="text-[var(--ds-text-secondary)]">{symbol}</span>
-        </nav>
+        <DetailBreadcrumb screenerHref="/screener" />
 
         {/* Hero Section */}
         <Card className="p-6" variant="default">

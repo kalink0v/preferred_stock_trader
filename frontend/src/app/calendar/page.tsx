@@ -191,7 +191,7 @@ function DividendDaySection({
                   <Table.Cell>
                     <Link
                       href={`/security/${ev.symbol}`}
-                      className="font-medium text-[var(--ds-text-accent)] transition-colors hover:underline"
+                      className="font-medium text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 transition-colors"
                     >
                       {ev.symbol}
                     </Link>
@@ -269,9 +269,12 @@ function EarningsDaySection({
               >
                 {/* Row 1: ticker + company name + sector badge */}
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="min-w-[3.5rem] text-sm font-bold text-[var(--ds-text-primary)]">
+                  <Link
+                    href={`/stock/${ev.common_stock_symbol}`}
+                    className="min-w-[3.5rem] text-sm font-bold text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+                  >
                     {ev.common_stock_symbol}
-                  </span>
+                  </Link>
                   {ev.company_name && (
                     <span className="text-xs font-medium text-[var(--ds-text-secondary)]">
                       {ev.company_name}
@@ -325,7 +328,7 @@ function EarningsDaySection({
                       <Link
                         key={sym}
                         href={`/security/${sym}`}
-                        className="transition-colors"
+                        className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 transition-colors"
                       >
                         <Badge variant="ticker" className="text-[10px] hover:opacity-80">
                           {sym}

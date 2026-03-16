@@ -723,7 +723,7 @@ function PortfolioWorkspace({ accessToken }: { accessToken: string }) {
                               <Table.Cell>
                                 <Link
                                   href={`/security/${holding.symbol}`}
-                                  className="font-semibold text-[var(--ds-text-accent)] hover:underline"
+                                  className="font-semibold text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
                                 >
                                   {holding.symbol}
                                 </Link>
@@ -753,7 +753,13 @@ function PortfolioWorkspace({ accessToken }: { accessToken: string }) {
                               <Table.Cell>{holding.cy != null ? `${holding.cy.toFixed(2)}%` : "—"}</Table.Cell>
                               <Table.Cell>{holding.yield_on_cost != null ? `${holding.yield_on_cost.toFixed(2)}%` : "—"}</Table.Cell>
                               <Table.Cell className="text-right">
-                                <div className="flex justify-end gap-2">
+                                <div className="flex flex-wrap items-center justify-end gap-2">
+                                  <Link
+                                    href={`/yield-calculator?symbol=${holding.symbol}`}
+                                    className="text-xs text-[var(--ds-text-muted)] hover:text-[var(--ds-text-accent)] hover:underline"
+                                  >
+                                    Calc →
+                                  </Link>
                                   <Button variant="secondary" size="sm" onClick={() => openEditPositionModal(holding)}>
                                     Edit
                                   </Button>
@@ -846,7 +852,7 @@ function PortfolioWorkspace({ accessToken }: { accessToken: string }) {
                                 <Table.Cell>
                                   <Link
                                     href={`/security/${item.symbol}`}
-                                    className="font-semibold text-[var(--ds-text-accent)] hover:underline"
+                                    className="font-semibold text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
                                   >
                                     {item.symbol}
                                   </Link>

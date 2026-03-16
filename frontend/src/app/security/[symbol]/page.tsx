@@ -1,11 +1,12 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { apiDelete, apiGet, apiPost, buildAuthHeaders } from "@/lib/apiClient";
+import DetailBreadcrumb from "@/components/DetailBreadcrumb";
 import {
   Badge,
   Card,
@@ -262,7 +263,7 @@ function HeroSection({ sec }: { sec: SecurityDetail }) {
         {sec.common_stock_symbol && (
           <Link
             href={`/stock/${sec.common_stock_symbol}`}
-            className="text-xs text-blue-400 hover:text-blue-300 hover:underline shrink-0"
+            className="text-xs text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 shrink-0"
           >
             {sec.common_stock_symbol} common →
           </Link>
@@ -692,6 +693,7 @@ type RelatedSecuritiesResponse = {
 };
 
 function RelatedSecuritiesSection({ sec }: { sec: SecurityDetail }) {
+  const router = useRouter();
   const [related, setRelated] = useState<RelatedSecurity[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -772,7 +774,7 @@ function RelatedSecuritiesSection({ sec }: { sec: SecurityDetail }) {
                         : "hover:bg-[var(--ds-bg-card-elevated)]/40 cursor-pointer"
                     }`}
                     onClick={() => {
-                      if (!isCurrent) window.location.href = `/security/${r.symbol}`;
+                      if (!isCurrent) router.push(`/security/${r.symbol}`);
                     }}
                   >
                     <Table.Cell>
@@ -969,7 +971,7 @@ function ImpactBadge({ article, cfg }: { article: NewsItem; cfg: ImpactBadgeCfg 
                     key={t}
                     href={`/security/${t}`}
                     onClick={() => setOpen(false)}
-                    className="inline-flex"
+                    className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 inline-flex"
                   >
                     <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
                       {t}
@@ -1005,7 +1007,7 @@ function NewsArticleCard({ article }: { article: NewsItem }) {
         href={article.source_url}
         target="_blank"
         rel="noopener noreferrer"
-        className="block text-sm font-medium text-[var(--ds-text-primary)] hover:text-sky-300 leading-snug"
+        className="block text-sm font-medium leading-snug text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
       >
         {article.headline}
       </a>
@@ -1017,7 +1019,7 @@ function NewsArticleCard({ article }: { article: NewsItem }) {
             <Link
               key={t}
               href={`/security/${t}`}
-              className="inline-flex"
+              className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 inline-flex"
             >
               <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
                 {t}
@@ -1034,7 +1036,7 @@ function NewsArticleCard({ article }: { article: NewsItem }) {
           href={article.source_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="ml-auto text-sky-400 hover:text-sky-300"
+          className="ml-auto text-xs text-slate-500 dark:text-slate-400 hover:text-sky-300"
         >
           Read →
         </a>
@@ -1098,7 +1100,7 @@ function NewsSection({ sec }: { sec: SecurityDetail }) {
       </button>
       <Link
         href={`/news?symbol=${encodeURIComponent(sec.symbol)}${marketMoving ? "&market_moving=true" : ""}`}
-        className="whitespace-nowrap text-xs text-blue-400 hover:text-blue-300 hover:underline"
+        className="whitespace-nowrap text-xs text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
       >
         View All →
       </Link>
@@ -1174,7 +1176,7 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
         action={
           <Link
             href={`/sec-filings?symbol=${encodeURIComponent(sec.symbol)}`}
-            className="whitespace-nowrap text-xs text-blue-400 hover:text-blue-300 hover:underline"
+            className="whitespace-nowrap text-xs text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
           >
             View All SEC Filings →
           </Link>
@@ -1236,7 +1238,7 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
                           <Link
                             key={ticker}
                             href={`/security/${ticker}`}
-                            className="inline-flex"
+                            className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 inline-flex"
                           >
                             <Badge variant="ticker" className="px-1.5 py-0.5 font-mono text-[10px]">
                               {ticker}
@@ -1251,7 +1253,7 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
                       href={filing.edgar_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="shrink-0 text-xs text-sky-400 hover:text-sky-300"
+                      className="ds-link-external shrink-0 text-xs text-sky-400 hover:text-sky-300"
                     >
                       SEC →
                     </a>
@@ -1706,14 +1708,14 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
               Read-only mode.{" "}
               <Link
                 href={`/login?callbackUrl=${authLinksTarget}`}
-                className="text-blue-400 hover:text-blue-300 hover:underline"
+                className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
               >
                 Log in
               </Link>{" "}
               or{" "}
               <Link
                 href={`/register?callbackUrl=${authLinksTarget}`}
-                className="text-blue-400 hover:text-blue-300 hover:underline"
+                className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
               >
                 register
               </Link>{" "}
@@ -1869,6 +1871,11 @@ export default function SecurityDetailPage() {
       {/* Content */}
       {!loading && !error && data && (
         <div className="space-y-6">
+          <DetailBreadcrumb
+            parentLabel={data.common_stock_symbol ?? undefined}
+            parentHref={data.common_stock_symbol ? `/stock/${data.common_stock_symbol}` : undefined}
+            screenerHref="/screener"
+          />
           {/* Row 1: Hero + Related */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_minmax(360px,0.65fr)]">
             <HeroSection sec={data} />

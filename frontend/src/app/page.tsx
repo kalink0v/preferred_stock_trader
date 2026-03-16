@@ -210,7 +210,7 @@ function ImpactBadge({ article }: { article: NewsItem }) {
                     key={t}
                     href={`/security/${t}`}
                     onClick={() => setOpen(false)}
-                    className="inline-flex"
+                    className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 inline-flex"
                   >
                     <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
                       {t}
@@ -634,7 +634,7 @@ export default function HomePage() {
                       <Table.Cell>
                         <Link
                           href={`/security/${m.symbol}`}
-                          className="text-sky-400 hover:text-sky-300 font-medium"
+                          className="font-medium text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
                         >
                           {m.symbol}
                         </Link>
@@ -692,7 +692,7 @@ export default function HomePage() {
                       <Table.Cell>
                         <Link
                           href={`/security/${m.symbol}`}
-                          className="text-sky-400 hover:text-sky-300 font-medium"
+                          className="font-medium text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
                         >
                           {m.symbol}
                         </Link>
@@ -750,7 +750,7 @@ export default function HomePage() {
                       <Table.Cell>
                         <Link
                           href={`/security/${m.symbol}`}
-                          className="text-sky-400 hover:text-sky-300 font-medium"
+                          className="font-medium text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
                         >
                           {m.symbol}
                         </Link>
@@ -813,7 +813,7 @@ export default function HomePage() {
                       <Table.Cell>
                         <Link
                           href={`/security/${d.symbol}`}
-                          className="text-sky-400 hover:text-sky-300 font-medium"
+                          className="font-medium text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
                         >
                           {d.symbol}
                         </Link>
@@ -869,7 +869,7 @@ export default function HomePage() {
                       <Table.Cell>
                         <Link
                           href={`/stock/${e.common_stock}`}
-                          className="text-sky-400 hover:text-sky-300 font-medium"
+                          className="font-medium text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
                         >
                           {e.common_stock}
                         </Link>
@@ -1083,7 +1083,7 @@ export default function HomePage() {
                           <Link
                             key={t}
                             href={`/security/${t}`}
-                            className="inline-flex"
+                            className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 inline-flex"
                           >
                             <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
                               {t}
@@ -1094,7 +1094,7 @@ export default function HomePage() {
                           <Link
                             key={sym}
                             href={`/security/${sym}`}
-                            className="inline-flex"
+                            className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 inline-flex"
                           >
                             <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
                               {sym}
@@ -1142,10 +1142,10 @@ export default function HomePage() {
                     >
                       <div className="flex-1 min-w-0">
                         <a
-                          href={article.source_url ?? "#"}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-sm text-slate-100 hover:text-sky-300 line-clamp-1 font-medium"
+                    href={article.source_url ?? "#"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="block text-sm text-slate-100 hover:text-sky-300 leading-snug font-medium line-clamp-1"
                           title={article.headline}
                         >
                           {cfg && (
@@ -1163,7 +1163,7 @@ export default function HomePage() {
                             <Link
                               key={sym}
                               href={`/security/${sym}`}
-                              className="inline-flex"
+                              className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 inline-flex"
                             >
                               <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
                                 {sym}
