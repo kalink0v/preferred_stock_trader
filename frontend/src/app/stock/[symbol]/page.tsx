@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { Badge, Card, PageShell, SectionHeading, StatDisplay, Table } from "@/components/ui";
 import { apiGet } from "@/lib/apiClient";
 
 const PriceChart = dynamic(() => import("@/components/PriceChart"), { ssr: false });
@@ -157,11 +158,9 @@ function FundamentalsGrid({ data, loading }: FundamentalsGridProps) {
   ];
 
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-        <h2 className="text-sm font-semibold text-slate-400 uppercase tracking-wider">
-          Fundamentals
-        </h2>
+    <Card className="p-6" variant="elevated">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+        <SectionHeading heading="Fundamentals" className="grow border-b-0 pb-0" />
         {!loading && data.ceo && (
           <span className="text-xs text-slate-500">CEO: <span className="text-slate-300">{data.ceo}</span></span>
         )}
@@ -178,14 +177,19 @@ function FundamentalsGrid({ data, loading }: FundamentalsGridProps) {
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-4 gap-y-4">
         {items.map(({ label, value }) => (
-          <div key={label} className="flex flex-col gap-1">
-            <span className="text-xs text-slate-500">{label}</span>
-            {loading ? (
+          loading ? (
+            <div key={label} className="flex flex-col gap-1">
+              <span className="text-xs text-slate-500">{label}</span>
               <SkeletonBlock h="h-5" w="w-20" />
-            ) : (
-              <span className="text-sm font-medium text-slate-100">{value}</span>
-            )}
-          </div>
+            </div>
+          ) : (
+            <StatDisplay
+              key={label}
+              label={label}
+              value={value ?? "—"}
+              className="gap-1 [&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-medium"
+            />
+          )
         ))}
       </div>
       {!loading && data.description && (
@@ -193,7 +197,7 @@ function FundamentalsGrid({ data, loading }: FundamentalsGridProps) {
           {data.description}
         </p>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -223,10 +227,8 @@ function PreferredIssuesTable({ symbol }: PreferredIssuesTableProps) {
   }, [symbol]);
 
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
-      <h2 className="text-sm font-semibold text-slate-400 uppercase tracking-wider mb-4">
-        Preferred Issues & Baby Bonds
-      </h2>
+    <Card className="p-6" variant="elevated">
+      <SectionHeading heading="Preferred Issues & Baby Bonds" className="mb-4" />
 
       {loading && (
         <div className="space-y-2">
@@ -249,77 +251,68 @@ function PreferredIssuesTable({ symbol }: PreferredIssuesTableProps) {
       )}
 
       {!loading && !error && issues.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-slate-700 text-left">
-                <th className="pb-2 pr-4 text-xs font-medium text-slate-400">Symbol</th>
-                <th className="pb-2 pr-4 text-xs font-medium text-slate-400 text-right">Last</th>
-                <th className="pb-2 pr-4 text-xs font-medium text-slate-400 text-right">CY</th>
-                <th className="pb-2 pr-4 text-xs font-medium text-slate-400 text-right">YTW</th>
-                <th className="pb-2 pr-4 text-xs font-medium text-slate-400">Call Date</th>
-                <th className="pb-2 pr-4 text-xs font-medium text-slate-400">Maturity</th>
-                <th className="pb-2 text-xs font-medium text-slate-400">Type</th>
-              </tr>
-            </thead>
-            <tbody>
+        <div>
+          <Table density="compact" striped hoverable className="rounded-none border-0">
+            <Table.Table>
+              <Table.Head>
+                <Table.Row>
+                  <Table.HeaderCell>Symbol</Table.HeaderCell>
+                  <Table.HeaderCell className="text-right">Last</Table.HeaderCell>
+                  <Table.HeaderCell className="text-right">CY</Table.HeaderCell>
+                  <Table.HeaderCell className="text-right">YTW</Table.HeaderCell>
+                  <Table.HeaderCell>Call Date</Table.HeaderCell>
+                  <Table.HeaderCell>Maturity</Table.HeaderCell>
+                  <Table.HeaderCell>Type</Table.HeaderCell>
+                </Table.Row>
+              </Table.Head>
+              <Table.Body>
               {issues.map((issue, idx) => {
                 const badge = securityTypeBadge(issue.security_type, issue.fi_type);
-                const badgeColor =
-                  badge === "PFD"
-                    ? "bg-blue-900/60 text-blue-300 border-blue-700"
-                    : badge === "ETD"
-                    ? "bg-violet-900/60 text-violet-300 border-violet-700"
-                    : badge === "CONV"
-                    ? "bg-amber-900/60 text-amber-300 border-amber-700"
-                    : "bg-slate-700 text-slate-300 border-slate-600";
+                const badgeVariant = badge === "PFD" ? "status" : badge === "ETD" ? "category" : badge === "CONV" ? "neutral" : "ticker";
 
                 return (
-                  <tr
+                  <Table.Row
                     key={issue.symbol}
-                    className={`border-b border-slate-800 hover:bg-slate-800/40 transition-colors ${
-                      idx % 2 === 0 ? "bg-transparent" : "bg-slate-800/20"
-                    }`}
+                    className={idx % 2 === 0 ? undefined : "bg-slate-800/20"}
                   >
-                    <td className="py-2.5 pr-4">
+                    <Table.Cell>
                       <Link
                         href={`/security/${issue.symbol}`}
                         className="font-mono font-medium text-blue-400 hover:text-blue-300 hover:underline"
                       >
                         {issue.symbol}
                       </Link>
-                    </td>
-                    <td className="py-2.5 pr-4 text-right font-mono text-slate-200">
+                    </Table.Cell>
+                    <Table.Cell className="text-right font-mono text-slate-200">
                       {fmtPrice(issue.last)}
-                    </td>
-                    <td className="py-2.5 pr-4 text-right font-mono text-emerald-400">
+                    </Table.Cell>
+                    <Table.Cell className="text-right font-mono text-emerald-400">
                       {issue.cy != null ? fmtPct(issue.cy) : "—"}
-                    </td>
-                    <td className="py-2.5 pr-4 text-right font-mono text-sky-400">
+                    </Table.Cell>
+                    <Table.Cell className="text-right font-mono text-sky-400">
                       {issue.ytw != null ? fmtPct(issue.ytw) : "—"}
-                    </td>
-                    <td className="py-2.5 pr-4 text-slate-300 text-xs">
+                    </Table.Cell>
+                    <Table.Cell className="text-xs text-slate-300">
                       {fmtDate(issue.call_date)}
-                    </td>
-                    <td className="py-2.5 pr-4 text-slate-300 text-xs">
+                    </Table.Cell>
+                    <Table.Cell className="text-xs text-slate-300">
                       {fmtDate(issue.maturity_date)}
-                    </td>
-                    <td className="py-2.5">
-                      <span
-                        className={`inline-block px-1.5 py-0.5 text-xs rounded border font-medium ${badgeColor}`}
-                      >
+                    </Table.Cell>
+                    <Table.Cell>
+                      <Badge variant={badgeVariant}>
                         {badge}
-                      </span>
-                    </td>
-                  </tr>
+                      </Badge>
+                    </Table.Cell>
+                  </Table.Row>
                 );
               })}
-            </tbody>
-          </table>
+              </Table.Body>
+            </Table.Table>
+          </Table>
           <p className="mt-3 text-xs text-slate-500">{issues.length} issue{issues.length !== 1 ? "s" : ""}</p>
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -376,18 +369,17 @@ export default function CommonStockPage() {
   const changeArrow = isPositive ? "▲" : "▼";
 
   return (
-    <div className="min-h-screen bg-[#0d1117] text-slate-100">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-
+    <PageShell variant="detail">
+      <div className="space-y-6">
         {/* Breadcrumb */}
-        <nav className="text-xs text-slate-500 mb-4 flex items-center gap-1.5">
+        <nav className="flex items-center gap-1.5 text-xs text-slate-500">
           <Link href="/" className="hover:text-slate-300 transition-colors">Home</Link>
           <span>/</span>
           <span className="text-slate-300">{symbol}</span>
         </nav>
 
         {/* Hero Section */}
-        <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
+        <Card className="p-6" variant="elevated">
           {loading ? (
             <div className="space-y-3">
               <SkeletonBlock h="h-8" w="w-32" />
@@ -421,19 +413,18 @@ export default function CommonStockPage() {
             </div>
           ) : stockData ? (
             <div>
+              <SectionHeading heading={symbol} className="mb-2 border-b-0 pb-0" />
               <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
-                <h1 className="text-3xl font-bold font-mono text-white">{symbol}</h1>
                 {stockData.sector && (
-                  <span className="mt-1.5 px-2 py-0.5 text-xs rounded bg-slate-700 border border-slate-600 text-slate-300">
+                  <Badge variant="category" className="mt-1.5">
                     {stockData.sector}
-                  </span>
+                  </Badge>
                 )}
+                {stockData.exchange && <Badge variant="status">{stockData.exchange}</Badge>}
+                {stockData.industry && <Badge variant="ticker">{stockData.industry}</Badge>}
               </div>
               {stockData.company_name && (
                 <p className="mt-1 text-slate-400 text-base">{stockData.company_name}</p>
-              )}
-              {stockData.industry && (
-                <p className="text-xs text-slate-500 mt-0.5">{stockData.industry}</p>
               )}
               <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 {price != null ? (
@@ -452,17 +443,19 @@ export default function CommonStockPage() {
                 {marketEventCount > 0 && (
                   <a
                     href="#price-chart"
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-red-950/70 border border-red-800/60 text-red-300 text-xs font-medium hover:bg-red-900/60 transition-colors"
+                    className="inline-flex"
                     title="High-impact market events in the last 30 days — click to view on chart"
                   >
-                    <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse flex-shrink-0" />
-                    {marketEventCount} market-moving event{marketEventCount !== 1 ? "s" : ""}
+                    <Badge variant="loss" className="gap-1.5">
+                      <span className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-red-500" />
+                      {marketEventCount} market-moving event{marketEventCount !== 1 ? "s" : ""}
+                    </Badge>
                   </a>
                 )}
               </div>
             </div>
           ) : null}
-        </div>
+        </Card>
 
         {/* Price Chart — hide when there's a terminal error (unknown symbol) */}
         {!error && (
@@ -515,8 +508,7 @@ export default function CommonStockPage() {
 
         {/* Preferred Issues Table — hide when there's a terminal error */}
         {!error && <PreferredIssuesTable symbol={symbol} />}
-
       </div>
-    </div>
+    </PageShell>
   );
 }

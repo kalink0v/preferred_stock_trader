@@ -6,6 +6,14 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { apiDelete, apiGet, apiPost, buildAuthHeaders } from "@/lib/apiClient";
+import {
+  Badge,
+  Card,
+  PageShell,
+  SectionHeading,
+  StatDisplay,
+  Table,
+} from "@/components/ui";
 
 const PriceChart = dynamic(() => import("@/components/PriceChart"), { ssr: false });
 
@@ -182,7 +190,7 @@ function HeroSection({ sec }: { sec: SecurityDetail }) {
       : null;
 
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
+    <Card variant="elevated" className="px-6 py-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         {/* Left: symbol + name + price */}
         <div className="flex flex-col gap-1 min-w-0">
@@ -191,18 +199,18 @@ function HeroSection({ sec }: { sec: SecurityDetail }) {
               {sec.symbol}
             </span>
             {sec.is_suspended && (
-              <span className="rounded px-2 py-0.5 text-xs font-semibold bg-red-900/60 text-red-300 border border-red-700">
+              <Badge variant="loss" className="px-2 py-0.5 text-xs">
                 SUSPENDED
-              </span>
+              </Badge>
             )}
             {sec.is_cumulative ? (
-              <span className="rounded px-2 py-0.5 text-xs font-semibold bg-emerald-900/60 text-emerald-300 border border-emerald-700">
+              <Badge variant="gain" className="px-2 py-0.5 text-xs">
                 Cumulative
-              </span>
+              </Badge>
             ) : (
-              <span className="rounded px-2 py-0.5 text-xs font-semibold bg-amber-900/60 text-amber-300 border border-amber-700">
+              <Badge variant="neutral" className="px-2 py-0.5 text-xs">
                 Non-Cum
-              </span>
+              </Badge>
             )}
           </div>
           <p className="text-sm text-slate-400 leading-snug max-w-xl">{sec.company_name}</p>
@@ -222,59 +230,41 @@ function HeroSection({ sec }: { sec: SecurityDetail }) {
         {/* Right: badges */}
         <div className="flex flex-row flex-wrap gap-2 sm:flex-col sm:items-end sm:gap-2 shrink-0">
           {sec.sector && (
-            <span className="rounded-md px-3 py-1 text-xs font-semibold bg-slate-700 text-slate-200 border border-slate-600">
+            <Badge variant="category" className="rounded-md px-3 py-1 text-xs">
               {sec.sector}
-            </span>
+            </Badge>
           )}
           {sec.security_type && (
-            <span className="rounded-md px-3 py-1 text-xs font-semibold bg-blue-900/60 text-blue-300 border border-blue-700">
+            <Badge variant="status" className="rounded-md px-3 py-1 text-xs">
               {sec.security_type}
-            </span>
+            </Badge>
           )}
           {sec.exchange && (
-            <span className="rounded-md px-3 py-1 text-xs font-semibold bg-slate-700 text-slate-200 border border-slate-600">
+            <Badge variant="category" className="rounded-md px-3 py-1 text-xs">
               {sec.exchange}
-            </span>
+            </Badge>
           )}
           {sec.fi_type && sec.fi_type !== sec.rate_type && (
-            <span className="rounded-md px-3 py-1 text-xs font-semibold bg-violet-900/60 text-violet-300 border border-violet-700">
+            <Badge variant="category" className="rounded-md px-3 py-1 text-xs">
               {sec.fi_type}
-            </span>
+            </Badge>
           )}
           {sec.rate_type && (
-            <span className="rounded-md px-3 py-1 text-xs font-semibold bg-indigo-900/60 text-indigo-300 border border-indigo-700">
+            <Badge variant="category" className="rounded-md px-3 py-1 text-xs">
               {sec.rate_type}
-            </span>
+            </Badge>
           )}
         </div>
       </div>
 
       {/* Quick stats bar */}
-      <div className="mt-4 pt-4 border-t border-slate-700 grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-4 md:grid-cols-6 text-sm">
-        <div>
-          <span className="text-slate-500 text-xs">Par</span>
-          <p className="font-semibold text-slate-100">{sec.par != null ? `$${fmt2(sec.par)}` : "—"}</p>
-        </div>
-        <div>
-          <span className="text-slate-500 text-xs">Coupon</span>
-          <p className="font-semibold text-slate-100">{fmtPct(sec.coupon)}</p>
-        </div>
-        <div>
-          <span className="text-slate-500 text-xs">CY</span>
-          <p className="font-semibold text-emerald-400">{fmtPct(sec.cy)}</p>
-        </div>
-        <div>
-          <span className="text-slate-500 text-xs">YTW</span>
-          <p className="font-semibold text-emerald-400">{fmtPct(sec.ytw)}</p>
-        </div>
-        <div>
-          <span className="text-slate-500 text-xs">Call Date</span>
-          <p className="font-semibold text-slate-100">{fmtDate(sec.call_date)}</p>
-        </div>
-        <div>
-          <span className="text-slate-500 text-xs">Frequency</span>
-          <p className="font-semibold text-slate-100">{frequencyLabel(sec.frequency)}</p>
-        </div>
+      <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-1 border-t border-slate-700 pt-4 sm:grid-cols-4 md:grid-cols-6">
+        <StatDisplay label="Par" value={sec.par != null ? `$${fmt2(sec.par)}` : "—"} className="[&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-semibold" />
+        <StatDisplay label="Coupon" value={fmtPct(sec.coupon)} className="[&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-semibold" />
+        <StatDisplay label="CY" value={fmtPct(sec.cy)} trend="gain" className="[&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-semibold [&_.ds-data]:text-emerald-400" />
+        <StatDisplay label="YTW" value={fmtPct(sec.ytw)} trend="gain" className="[&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-semibold [&_.ds-data]:text-emerald-400" />
+        <StatDisplay label="Call Date" value={fmtDate(sec.call_date)} className="[&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-semibold" />
+        <StatDisplay label="Frequency" value={frequencyLabel(sec.frequency)} className="[&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-semibold" />
       </div>
 
       {/* Common stock link */}
@@ -288,7 +278,7 @@ function HeroSection({ sec }: { sec: SecurityDetail }) {
           </Link>
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -296,60 +286,49 @@ function HeroSection({ sec }: { sec: SecurityDetail }) {
 // Key Stats + Yield Breakdown (Step 29.3)
 // ---------------------------------------------------------------------------
 
-type StatRowProps = { label: string; value: React.ReactNode };
-function StatRow({ label, value }: StatRowProps) {
-  return (
-    <div className="flex items-baseline justify-between gap-2 py-1.5 border-b border-slate-800 last:border-0">
-      <span className="text-xs text-slate-500 shrink-0">{label}</span>
-      <span className="text-sm font-medium text-slate-100 text-right">{value}</span>
-    </div>
-  );
-}
-
 function KeyStatsCard({ sec }: { sec: SecurityDetail }) {
+  const stats = [
+    { label: "CY", value: <span className="text-emerald-400">{fmtPct(sec.cy)}</span> },
+    { label: "YTW", value: <span className="text-emerald-400">{fmtPct(sec.ytw)}</span> },
+    { label: "YTC XIRR", value: fmtPct(sec.ytc_xirr) },
+    { label: "YTM XIRR", value: fmtPct(sec.ytm_xirr) },
+    { label: "Par", value: sec.par != null ? `$${fmt2(sec.par)}` : "—" },
+    { label: "Coupon", value: fmtPct(sec.coupon) },
+    {
+      label: "Call Date",
+      value: sec.call_date ? (
+        <span className={new Date(sec.call_date) < new Date() ? "text-red-400" : ""}>
+          {fmtDate(sec.call_date)}
+        </span>
+      ) : "—",
+    },
+    { label: "Maturity", value: fmtDate(sec.maturity_date) },
+    { label: "Frequency", value: frequencyLabel(sec.frequency) },
+    { label: "Seniority", value: sec.seniority ?? "—" },
+    {
+      label: "Cumulative",
+      value: sec.is_cumulative ? <span className="text-emerald-400">Yes ✓</span> : <span className="text-amber-400">No ✗</span>,
+    },
+    {
+      label: "Suspended",
+      value: sec.is_suspended ? <span className="text-red-400">Yes</span> : <span className="text-emerald-400">No</span>,
+    },
+  ];
+
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-900 px-5 py-4 h-full">
-      <h2 className="text-sm font-semibold text-slate-300 mb-3">Key Stats</h2>
-      <StatRow label="CY" value={<span className="text-emerald-400">{fmtPct(sec.cy)}</span>} />
-      <StatRow label="YTW" value={<span className="text-emerald-400">{fmtPct(sec.ytw)}</span>} />
-      <StatRow label="YTC XIRR" value={fmtPct(sec.ytc_xirr)} />
-      <StatRow label="YTM XIRR" value={fmtPct(sec.ytm_xirr)} />
-      <StatRow label="Par" value={sec.par != null ? `$${fmt2(sec.par)}` : "—"} />
-      <StatRow label="Coupon" value={fmtPct(sec.coupon)} />
-      <StatRow
-        label="Call Date"
-        value={
-          sec.call_date ? (
-            <span className={new Date(sec.call_date) < new Date() ? "text-red-400" : ""}>
-              {fmtDate(sec.call_date)}
-            </span>
-          ) : "—"
-        }
-      />
-      <StatRow label="Maturity" value={fmtDate(sec.maturity_date)} />
-      <StatRow label="Frequency" value={frequencyLabel(sec.frequency)} />
-      <StatRow label="Seniority" value={sec.seniority ?? "—"} />
-      <StatRow
-        label="Cumulative"
-        value={
-          sec.is_cumulative ? (
-            <span className="text-emerald-400">Yes ✓</span>
-          ) : (
-            <span className="text-amber-400">No ✗</span>
-          )
-        }
-      />
-      <StatRow
-        label="Suspended"
-        value={
-          sec.is_suspended ? (
-            <span className="text-red-400">Yes</span>
-          ) : (
-            <span className="text-emerald-400">No</span>
-          )
-        }
-      />
-    </div>
+    <Card className="h-full px-5 py-4" variant="elevated">
+      <SectionHeading heading="Key Stats" className="mb-3" />
+      <div className="grid grid-cols-1 gap-2">
+        {stats.map((stat) => (
+          <StatDisplay
+            key={stat.label}
+            label={stat.label}
+            value={stat.value}
+            className="rounded-sm border-b border-slate-800 py-1.5 last:border-0 [&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-medium"
+          />
+        ))}
+      </div>
+    </Card>
   );
 }
 
@@ -389,10 +368,12 @@ function YieldBreakdownCard({ sec }: { sec: SecurityDetail }) {
   ];
 
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-900 px-5 py-4 h-full">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="text-sm font-semibold text-slate-300">Yield Breakdown</h2>
-        <div className="flex items-center gap-3 text-[10px] text-slate-500">
+    <Card className="h-full px-5 py-4" variant="elevated">
+      <SectionHeading
+        heading="Yield Breakdown"
+        className="mb-3"
+        action={
+          <div className="flex items-center gap-3 text-[10px] text-slate-500">
           <span className="flex items-center gap-1">
             <span className="inline-block w-2 h-2 rounded-sm bg-blue-500/60" />
             active = CY formula used
@@ -401,8 +382,9 @@ function YieldBreakdownCard({ sec }: { sec: SecurityDetail }) {
             <span className="inline-block w-2 h-2 rounded-sm bg-emerald-500/60" />
             ytw = lowest yield
           </span>
-        </div>
-      </div>
+          </div>
+        }
+      />
       <div className="space-y-0">
         {rows.map((row) => {
           const isNull = row.value == null;
@@ -449,7 +431,7 @@ function YieldBreakdownCard({ sec }: { sec: SecurityDetail }) {
           );
         })}
       </div>
-    </div>
+    </Card>
   );
 }
 
@@ -487,8 +469,8 @@ function DividendSection({ sec }: { sec: SecurityDetail }) {
   const nextExDisplay = sec.ex_dividend ? fmtDate(sec.ex_dividend) : null;
 
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
-      <h2 className="text-sm font-semibold text-slate-300 mb-4">Dividends</h2>
+    <Card className="px-6 py-5" variant="elevated">
+      <SectionHeading heading="Dividends" className="mb-4" />
 
       {/* Top stats row */}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 mb-5">
@@ -530,35 +512,34 @@ function DividendSection({ sec }: { sec: SecurityDetail }) {
         <p className="text-sm text-slate-500">No dividend history available.</p>
       )}
       {!loading && !error && events.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-xs text-slate-500 border-b border-slate-700">
-                <th className="text-left pb-2 pr-4 font-medium">Ex-Date</th>
-                <th className="text-left pb-2 pr-4 font-medium">Payment Date</th>
-                <th className="text-right pb-2 pr-4 font-medium">Amount</th>
-                <th className="text-left pb-2 font-medium">Declared</th>
-              </tr>
-            </thead>
-            <tbody>
+        <Table density="compact" hoverable className="rounded-none border-0">
+          <Table.Table>
+            <Table.Head>
+              <Table.Row>
+                <Table.HeaderCell>Ex-Date</Table.HeaderCell>
+                <Table.HeaderCell>Payment Date</Table.HeaderCell>
+                <Table.HeaderCell className="text-right">Amount</Table.HeaderCell>
+                <Table.HeaderCell>Declared</Table.HeaderCell>
+              </Table.Row>
+            </Table.Head>
+            <Table.Body>
               {events.map((ev) => (
-                <tr
+                <Table.Row
                   key={ev.ex_date}
-                  className="border-b border-slate-800 last:border-0 hover:bg-slate-800/40"
                 >
-                  <td className="py-1.5 pr-4 font-mono text-slate-100">{fmtDate(ev.ex_date)}</td>
-                  <td className="py-1.5 pr-4 text-slate-300">{fmtDate(ev.payment_date)}</td>
-                  <td className="py-1.5 pr-4 text-right font-mono text-emerald-400">
+                  <Table.Cell className="font-mono text-slate-100">{fmtDate(ev.ex_date)}</Table.Cell>
+                  <Table.Cell className="text-slate-300">{fmtDate(ev.payment_date)}</Table.Cell>
+                  <Table.Cell className="text-right font-mono text-emerald-400">
                     {ev.amount != null ? `$${ev.amount.toFixed(4)}` : "—"}
-                  </td>
-                  <td className="py-1.5 text-slate-400">{fmtDate(ev.declared_date)}</td>
-                </tr>
+                  </Table.Cell>
+                  <Table.Cell className="text-slate-400">{fmtDate(ev.declared_date)}</Table.Cell>
+                </Table.Row>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </Table.Body>
+          </Table.Table>
+        </Table>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -607,13 +588,12 @@ function FloatingRateSection({ sec }: { sec: SecurityDetail }) {
   ];
 
   return (
-    <div className="rounded-xl border border-blue-900/50 bg-blue-950/20 px-6 py-5 mb-6">
-      <div className="flex items-center gap-2 mb-4">
-        <h2 className="text-sm font-semibold text-slate-300">Floating Rate</h2>
-        <span className="text-[10px] text-blue-400 font-semibold uppercase tracking-wide border border-blue-700 rounded px-1.5 py-0.5">
-          {sec.rate_type ?? "Float"}
-        </span>
-      </div>
+    <Card className="border-blue-900/50 bg-blue-950/20 px-6 py-5">
+      <SectionHeading
+        heading="Floating Rate"
+        className="mb-4"
+        action={<Badge variant="category" className="text-[10px]">{sec.rate_type ?? "Float"}</Badge>}
+      />
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-3">
         {rows.map((row) => (
           <div key={row.label}>
@@ -625,7 +605,7 @@ function FloatingRateSection({ sec }: { sec: SecurityDetail }) {
       <p className="mt-3 text-[11px] text-slate-600">
         Effective Rate = Benchmark Rate + Fixed Spread + ARRC, clamped to floor/cap
       </p>
-    </div>
+    </Card>
   );
 }
 
@@ -661,8 +641,8 @@ function CreditRatingsCard({ sec }: { sec: SecurityDetail }) {
   const hasAnyRating = agencies.some((a) => a.rating != null);
 
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
-      <h2 className="text-sm font-semibold text-slate-300 mb-4">Credit Ratings</h2>
+    <Card className="px-6 py-5" variant="elevated">
+      <SectionHeading heading="Credit Ratings" className="mb-4" />
 
       {!hasAnyRating ? (
         <p className="text-sm text-slate-500">No credit ratings on record.</p>
@@ -690,7 +670,7 @@ function CreditRatingsCard({ sec }: { sec: SecurityDetail }) {
           ))}
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -755,46 +735,47 @@ function EtfExposureTable({ sec }: { sec: SecurityDetail }) {
 
   if (rows.length === 0) {
     return (
-      <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
-        <h2 className="text-sm font-semibold text-slate-300 mb-2">ETF Exposure</h2>
+      <Card className="px-6 py-5" variant="elevated">
+        <SectionHeading heading="ETF Exposure" className="mb-2" />
         <p className="text-sm text-slate-500">Not held by any tracked ETF.</p>
-      </div>
+      </Card>
     );
   }
 
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
-      <h2 className="text-sm font-semibold text-slate-300 mb-4">
-        ETF Exposure
-        <span className="ml-2 text-xs font-normal text-slate-500">({rows.length} ETF{rows.length !== 1 ? "s" : ""})</span>
-      </h2>
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-xs text-slate-500 border-b border-slate-700">
-              <th className="text-left pb-2 pr-6 font-medium">ETF</th>
-              <th className="text-right pb-2 pr-6 font-medium">Shares</th>
-              <th className="text-right pb-2 pr-6 font-medium">% of Issue</th>
-              <th className="text-right pb-2 pr-6 font-medium">Market Value</th>
-              <th className="text-left pb-2 font-medium">10-Day Delta</th>
-            </tr>
-          </thead>
-          <tbody>
+    <Card className="px-6 py-5" variant="elevated">
+      <SectionHeading
+        heading="ETF Exposure"
+        className="mb-4"
+        action={<span className="text-xs font-normal text-slate-500">({rows.length} ETF{rows.length !== 1 ? "s" : ""})</span>}
+      />
+      <Table density="compact" hoverable className="rounded-none border-0">
+        <Table.Table>
+          <Table.Head>
+            <Table.Row>
+              <Table.HeaderCell>ETF</Table.HeaderCell>
+              <Table.HeaderCell className="text-right">Shares</Table.HeaderCell>
+              <Table.HeaderCell className="text-right">% of Issue</Table.HeaderCell>
+              <Table.HeaderCell className="text-right">Market Value</Table.HeaderCell>
+              <Table.HeaderCell>10-Day Delta</Table.HeaderCell>
+            </Table.Row>
+          </Table.Head>
+          <Table.Body>
             {rows.map((row) => (
-              <tr key={row.etf} className="border-b border-slate-800 last:border-0 hover:bg-slate-800/40">
-                <td className="py-2 pr-6 font-mono font-semibold text-blue-300">{row.etf}</td>
-                <td className="py-2 pr-6 text-right text-slate-100">{fmtShares(row.shares)}</td>
-                <td className="py-2 pr-6 text-right text-slate-400">
+              <Table.Row key={row.etf}>
+                <Table.Cell className="font-mono font-semibold text-blue-300">{row.etf}</Table.Cell>
+                <Table.Cell className="text-right text-slate-100">{fmtShares(row.shares)}</Table.Cell>
+                <Table.Cell className="text-right text-slate-400">
                   {row.pct != null ? `${row.pct.toFixed(2)}%` : "—"}
-                </td>
-                <td className="py-2 pr-6 text-right text-slate-100">{fmtMv(row.mv)}</td>
-                <td className="py-2"><DeltaBar delta={row.delta} /></td>
-              </tr>
+                </Table.Cell>
+                <Table.Cell className="text-right text-slate-100">{fmtMv(row.mv)}</Table.Cell>
+                <Table.Cell><DeltaBar delta={row.delta} /></Table.Cell>
+              </Table.Row>
             ))}
-          </tbody>
-        </table>
-      </div>
-    </div>
+          </Table.Body>
+        </Table.Table>
+      </Table>
+    </Card>
   );
 }
 
@@ -840,21 +821,23 @@ function RelatedSecuritiesSection({ sec }: { sec: SecurityDetail }) {
   if (!sec.common_stock_symbol) return null;
 
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-sm font-semibold text-slate-300">
-          Related Securities
-          <span className="ml-2 text-xs font-normal text-slate-500">
-            ({sec.common_stock_symbol})
-          </span>
-        </h2>
-        <Link
-          href={`/stock/${sec.common_stock_symbol}`}
-          className="text-xs text-blue-400 hover:text-blue-300 hover:underline"
-        >
-          View {sec.common_stock_symbol} common stock →
-        </Link>
-      </div>
+    <Card className="px-6 py-5" variant="elevated">
+      <SectionHeading
+        heading={
+          <>
+            Related Securities <span className="ml-2 text-xs font-normal text-slate-500">({sec.common_stock_symbol})</span>
+          </>
+        }
+        className="mb-4"
+        action={
+          <Link
+            href={`/stock/${sec.common_stock_symbol}`}
+            className="text-xs text-blue-400 hover:text-blue-300 hover:underline"
+          >
+            View {sec.common_stock_symbol} common stock →
+          </Link>
+        }
+      />
 
       {loading && <div className="h-24 animate-pulse rounded bg-slate-800" />}
       {error && <p className="text-sm text-red-400">Failed to load: {error}</p>}
@@ -862,25 +845,25 @@ function RelatedSecuritiesSection({ sec }: { sec: SecurityDetail }) {
         <p className="text-sm text-slate-500">No other issues found.</p>
       )}
       {!loading && !error && related.length > 0 && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-xs text-slate-500 border-b border-slate-700">
-                <th className="text-left pb-2 pr-4 font-medium">Symbol</th>
-                <th className="text-right pb-2 pr-4 font-medium">Last</th>
-                <th className="text-right pb-2 pr-4 font-medium">CY</th>
-                <th className="text-right pb-2 pr-4 font-medium">YTW</th>
-                <th className="text-left pb-2 pr-4 font-medium">Call Date</th>
-                <th className="text-left pb-2 font-medium">Type</th>
-              </tr>
-            </thead>
-            <tbody>
+        <Table density="compact" hoverable className="rounded-none border-0">
+          <Table.Table>
+            <Table.Head>
+              <Table.Row>
+                <Table.HeaderCell>Symbol</Table.HeaderCell>
+                <Table.HeaderCell className="text-right">Last</Table.HeaderCell>
+                <Table.HeaderCell className="text-right">CY</Table.HeaderCell>
+                <Table.HeaderCell className="text-right">YTW</Table.HeaderCell>
+                <Table.HeaderCell>Call Date</Table.HeaderCell>
+                <Table.HeaderCell>Type</Table.HeaderCell>
+              </Table.Row>
+            </Table.Head>
+            <Table.Body>
               {related.map((r) => {
                 const isCurrent = r.symbol === sec.symbol;
                 return (
-                  <tr
+                  <Table.Row
                     key={r.symbol}
-                    className={`border-b border-slate-800 last:border-0 ${
+                    className={`${
                       isCurrent
                         ? "bg-blue-950/40 border-l-2 border-l-blue-500"
                         : "hover:bg-slate-800/40 cursor-pointer"
@@ -889,37 +872,37 @@ function RelatedSecuritiesSection({ sec }: { sec: SecurityDetail }) {
                       if (!isCurrent) window.location.href = `/security/${r.symbol}`;
                     }}
                   >
-                    <td className="py-2 pr-4">
+                    <Table.Cell>
                       <span className={`font-mono font-semibold ${isCurrent ? "text-blue-300" : "text-slate-100"}`}>
                         {r.symbol}
                       </span>
                       {isCurrent && (
-                        <span className="ml-2 text-[10px] text-blue-400 font-semibold uppercase tracking-wide">current</span>
+                        <Badge variant="status" className="ml-2 px-1.5 py-0.5 text-[10px] uppercase tracking-wide">current</Badge>
                       )}
-                    </td>
-                    <td className="py-2 pr-4 text-right text-slate-300">
+                    </Table.Cell>
+                    <Table.Cell className="text-right text-slate-300">
                       {r.last != null ? `$${fmt2(r.last)}` : "—"}
-                    </td>
-                    <td className="py-2 pr-4 text-right text-emerald-400">{fmtPct(r.cy)}</td>
-                    <td className="py-2 pr-4 text-right text-emerald-400">{fmtPct(r.ytw)}</td>
-                    <td className="py-2 pr-4 text-slate-400">
+                    </Table.Cell>
+                    <Table.Cell className="text-right text-emerald-400">{fmtPct(r.cy)}</Table.Cell>
+                    <Table.Cell className="text-right text-emerald-400">{fmtPct(r.ytw)}</Table.Cell>
+                    <Table.Cell className="text-slate-400">
                       {r.call_date ? (
                         <span className={new Date(r.call_date) < new Date() ? "text-red-400" : ""}>
                           {fmtDate(r.call_date)}
                         </span>
                       ) : "—"}
-                    </td>
-                    <td className="py-2 text-slate-500 text-xs">
+                    </Table.Cell>
+                    <Table.Cell className="text-xs text-slate-500">
                       {r.rate_type ?? r.security_type ?? "—"}
-                    </td>
-                  </tr>
+                    </Table.Cell>
+                  </Table.Row>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
+            </Table.Body>
+          </Table.Table>
+        </Table>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -929,7 +912,7 @@ function RelatedSecuritiesSection({ sec }: { sec: SecurityDetail }) {
 
 // Impact classification helpers (mirrors news/page.tsx logic)
 type ImpactBadgeCfg = {
-  containerCls: string;
+  variant: "loss" | "neutral";
   dotCls: string;
   textCls: string;
   rowBgCls: string;
@@ -938,14 +921,14 @@ type ImpactBadgeCfg = {
 
 function impactCfg(level: string | null): ImpactBadgeCfg | null {
   if (level === "high") return {
-    containerCls: "bg-red-950/60 border border-red-700/50 hover:bg-red-950/80",
+    variant: "loss",
     dotCls: "bg-red-500",
     textCls: "text-red-300",
     rowBgCls: "bg-red-950/20 border-red-900/30",
     icon: "🔥",
   };
   if (level === "medium") return {
-    containerCls: "bg-amber-950/60 border border-amber-700/50 hover:bg-amber-950/80",
+    variant: "neutral",
     dotCls: "bg-amber-400",
     textCls: "text-amber-300",
     rowBgCls: "bg-amber-950/15 border-amber-900/25",
@@ -1043,11 +1026,13 @@ function ImpactBadge({ article, cfg }: { article: NewsItem; cfg: ImpactBadgeCfg 
     <div className="relative inline-block" ref={ref}>
       <button
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${cfg.containerCls} ${cfg.textCls}`}
+        className="inline-flex cursor-pointer"
         title="Why flagged? Click for details"
       >
-        <span>{cfg.icon}</span>
-        <span className="max-w-[140px] truncate">{fmtCategory(article.impact_category)}</span>
+        <Badge variant={cfg.variant} className="gap-1.5 px-2 py-1 text-xs">
+          <span>{cfg.icon}</span>
+          <span className="max-w-[140px] truncate">{fmtCategory(article.impact_category)}</span>
+        </Badge>
       </button>
 
       {open && (
@@ -1078,9 +1063,11 @@ function ImpactBadge({ article, cfg }: { article: NewsItem; cfg: ImpactBadgeCfg 
                     key={t}
                     href={`/security/${t}`}
                     onClick={() => setOpen(false)}
-                    className="text-[10px] px-1.5 py-0.5 rounded bg-violet-900/60 text-violet-300 border border-violet-700/40 hover:bg-violet-800/60 transition-colors font-medium"
+                    className="inline-flex"
                   >
-                    {t}
+                    <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
+                      {t}
+                    </Badge>
                   </Link>
                 ))}
               </div>
@@ -1124,9 +1111,11 @@ function NewsArticleCard({ article }: { article: NewsItem }) {
             <Link
               key={t}
               href={`/security/${t}`}
-              className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded font-medium bg-violet-900/40 text-violet-300 border border-violet-600/60 hover:bg-violet-800/50 transition-colors"
+              className="inline-flex"
             >
-              {t}
+              <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
+                {t}
+              </Badge>
             </Link>
           ))}
         </div>
@@ -1181,45 +1170,43 @@ function NewsSection({ sec }: { sec: SecurityDetail }) {
   }, [sec.symbol]);
 
   const displayArticles = allArticles;
+  const headerActions = (
+    <div className="flex items-center gap-2">
+      <button
+        onClick={() => setMarketMoving((v) => !v)}
+        title={marketMoving ? "Show all news" : "Show market-moving news only"}
+        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-all ${
+          marketMoving
+            ? "border-red-700/60 bg-red-900/50 text-red-300 shadow-sm shadow-red-900/30"
+            : "border-slate-600 bg-slate-800 text-slate-400 hover:border-slate-400 hover:text-slate-200"
+        }`}
+      >
+        <span className={`leading-none ${marketMoving ? "animate-pulse" : ""}`}>🔥</span>
+        <span>Market-Moving</span>
+        {mmCount != null && mmCount > 0 && !marketMoving && (
+          <span className="ml-0.5 rounded-full border border-red-700/40 bg-red-900/60 px-1 py-px text-[9px] font-semibold text-red-300">
+            {mmCount}
+          </span>
+        )}
+        {marketMoving && <span className="ml-0.5 h-1.5 w-1.5 rounded-full bg-red-400" />}
+      </button>
+      <Link
+        href={`/news?symbol=${encodeURIComponent(sec.symbol)}${marketMoving ? "&market_moving=true" : ""}`}
+        className="whitespace-nowrap text-xs text-blue-400 hover:text-blue-300 hover:underline"
+      >
+        View All →
+      </Link>
+    </div>
+  );
 
   return (
-    <section className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 h-full flex flex-col">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-300">News</h2>
-          <p className="text-xs text-slate-500 mt-0.5">Latest issuer and parent-company coverage</p>
-        </div>
-        <div className="flex items-center gap-2">
-          {/* Market-Moving toggle */}
-          <button
-            onClick={() => setMarketMoving((v) => !v)}
-            title={marketMoving ? "Show all news" : "Show market-moving news only"}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 text-xs rounded-lg border font-medium transition-all ${
-              marketMoving
-                ? "bg-red-900/50 border-red-700/60 text-red-300 shadow-sm shadow-red-900/30"
-                : "bg-slate-800 border-slate-600 text-slate-400 hover:border-slate-400 hover:text-slate-200"
-            }`}
-          >
-            <span className={`leading-none ${marketMoving ? "animate-pulse" : ""}`}>🔥</span>
-            <span>Market-Moving</span>
-            {mmCount != null && mmCount > 0 && !marketMoving && (
-              <span className="ml-0.5 px-1 py-px text-[9px] rounded-full bg-red-900/60 text-red-300 border border-red-700/40 font-semibold">
-                {mmCount}
-              </span>
-            )}
-            {marketMoving && (
-              <span className="ml-0.5 w-1.5 h-1.5 rounded-full bg-red-400" />
-            )}
-          </button>
-          <Link
-            href={`/news?symbol=${encodeURIComponent(sec.symbol)}${marketMoving ? "&market_moving=true" : ""}`}
-            className="text-xs text-blue-400 hover:text-blue-300 hover:underline whitespace-nowrap"
-          >
-            View All →
-          </Link>
-        </div>
-      </div>
+    <Card className="flex h-full flex-col px-6 py-5" variant="elevated">
+      <SectionHeading
+        heading="News"
+        subtitle="Latest issuer and parent-company coverage"
+        className="mb-4"
+        action={headerActions}
+      />
 
       {/* Active filter pill */}
       {marketMoving && (
@@ -1254,7 +1241,7 @@ function NewsSection({ sec }: { sec: SecurityDetail }) {
           ))}
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -1273,19 +1260,20 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
   }, [sec.symbol]);
 
   return (
-    <section className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 h-full">
-      <div className="flex items-center justify-between gap-3 mb-4">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-300">SEC Filings</h2>
-          <p className="text-xs text-slate-500 mt-0.5">Recent issuer filings from the SEC feed</p>
-        </div>
-        <Link
-          href={`/sec-filings?symbol=${encodeURIComponent(sec.symbol)}`}
-          className="text-xs text-blue-400 hover:text-blue-300 hover:underline whitespace-nowrap"
-        >
-          View All SEC Filings →
-        </Link>
-      </div>
+    <Card className="h-full px-6 py-5" variant="elevated">
+      <SectionHeading
+        heading="SEC Filings"
+        subtitle="Recent issuer filings from the SEC feed"
+        className="mb-4"
+        action={
+          <Link
+            href={`/sec-filings?symbol=${encodeURIComponent(sec.symbol)}`}
+            className="whitespace-nowrap text-xs text-blue-400 hover:text-blue-300 hover:underline"
+          >
+            View All SEC Filings →
+          </Link>
+        }
+      />
 
       {loading && <PreviewSkeleton />}
       {error && !loading && <p className="text-sm text-red-400">Failed to load filings: {error}</p>}
@@ -1311,24 +1299,21 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="rounded border border-blue-700 bg-blue-900/40 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-blue-300">
+                      <Badge variant="status" className="px-2 py-0.5 text-[10px] uppercase tracking-wide">
                         {filing.filing_type ?? "Filing"}
-                      </span>
+                      </Badge>
                       <span className="text-xs text-slate-500">{fmtDate(filing.filed_at)}</span>
                       {hasBadge && (
-                        <span
-                          className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-                            isHigh
-                              ? "bg-red-900/60 border border-red-600 text-red-300"
-                              : "bg-amber-900/60 border border-amber-600 text-amber-300"
-                          }`}
+                        <Badge
+                          variant={isHigh ? "loss" : "neutral"}
+                          className="gap-1 px-1.5 py-0.5 text-[10px] uppercase tracking-wide"
                           title={filing.impact_reason ?? undefined}
                         >
                           {isHigh ? "🔴" : "🟡"}
                           {filing.impact_category
                             ? filing.impact_category.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
                             : filing.impact_level}
-                        </span>
+                        </Badge>
                       )}
                     </div>
                     <p className="mt-1 text-sm text-slate-100">
@@ -1345,9 +1330,11 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
                           <Link
                             key={ticker}
                             href={`/security/${ticker}`}
-                            className="rounded border border-sky-700 bg-sky-900/30 px-1.5 py-0.5 text-sky-300 hover:text-sky-200 font-mono text-[10px]"
+                            className="inline-flex"
                           >
-                            {ticker}
+                            <Badge variant="ticker" className="px-1.5 py-0.5 font-mono text-[10px]">
+                              {ticker}
+                            </Badge>
                           </Link>
                         ))}
                       </div>
@@ -1369,7 +1356,7 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
           })}
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -1766,16 +1753,14 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
   };
 
   return (
-    <section className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
-      <div className="flex flex-col gap-4 border-b border-slate-800 pb-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 className="text-sm font-semibold text-slate-300">Comments</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            Threaded discussion for {sec.symbol}. Top-level comments can have one reply layer.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-slate-500">Sort:</span>
+    <Card className="px-6 py-5" variant="elevated">
+      <SectionHeading
+        heading="Comments"
+        subtitle={`Threaded discussion for ${sec.symbol}. Top-level comments can have one reply layer.`}
+        className="border-b border-slate-800 pb-4"
+        action={
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-slate-500">Sort:</span>
           <button
             type="button"
             onClick={() => setSort("newest")}
@@ -1798,8 +1783,9 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
           >
             Top Voted
           </button>
-        </div>
-      </div>
+          </div>
+        }
+      />
 
       <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950/60 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-800 bg-slate-900 px-4 py-3 text-sm">
@@ -1918,7 +1904,7 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
           </button>
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -1944,7 +1930,7 @@ export default function SecurityDetailPage() {
   }, [symbol]);
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-6">
+    <PageShell variant="detail">
       {/* Loading */}
       {loading && (
         <div className="animate-pulse space-y-4">
@@ -1976,7 +1962,7 @@ export default function SecurityDetailPage() {
 
       {/* Content */}
       {!loading && !error && data && (
-        <>
+        <div className="space-y-6">
           {/* Step 29.1: Hero */}
           <HeroSection sec={data} />
 
@@ -1984,7 +1970,7 @@ export default function SecurityDetailPage() {
           <PriceChart symbol={data.symbol} />
 
           {/* Step 29.3: Key Stats + Yield Breakdown */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <KeyStatsCard sec={data} />
             <YieldBreakdownCard sec={data} />
           </div>
@@ -2004,14 +1990,14 @@ export default function SecurityDetailPage() {
           {/* Step 29.9: Related Securities */}
           <RelatedSecuritiesSection sec={data} />
           {/* Step 29.10: News + SEC Filings */}
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-6">
+          <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
             <NewsSection sec={data} />
             <SecFilingsSection sec={data} />
           </div>
           {/* Step 29.13: Comments */}
           <CommentsSection sec={data} />
-        </>
+        </div>
       )}
-    </main>
+    </PageShell>
   );
 }
