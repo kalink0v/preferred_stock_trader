@@ -12,6 +12,9 @@ import {
 } from "@/components/ui";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useSession } from "next-auth/react";
+import WelcomeBanner from "@/components/WelcomeBanner";
+import LandingPage from "@/components/LandingPage";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -463,6 +466,7 @@ function BreadthBar({
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function HomePage() {
+  const { status } = useSession();
   const [breadth, setBreadth] = useState<Breadth | null>(null);
   const [gainers, setGainers] = useState<TopMover[]>([]);
   const [losers, setLosers] = useState<TopMover[]>([]);
@@ -537,9 +541,23 @@ export default function HomePage() {
 
   const today = new Date().toDateString();
 
+  // Auth-gated routing: unauthenticated → landing page, authenticated → dashboard
+  if (status === "unauthenticated") {
+    return <LandingPage />;
+  }
+
+  if (status === "loading") {
+    return (
+      <main className="flex min-h-[60vh] items-center justify-center">
+        <p className="text-sm text-[var(--ds-text-muted)]">Loading...</p>
+      </main>
+    );
+  }
+
   return (
     <PageShell variant="dashboard">
       <div className="space-y-6">
+      <WelcomeBanner />
       {/* ── Row 1: Benchmark Charts ── */}
       <section>
         <SectionHeading heading="Benchmark Charts · 3-Month OHLC" className="mb-3" />

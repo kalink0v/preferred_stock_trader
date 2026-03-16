@@ -46,7 +46,6 @@ export default function RegisterPage() {
 
   const [callbackUrl, setCallbackUrl] = useState("/");
   const [email, setEmail] = useState("");
-  const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
@@ -81,13 +80,9 @@ export default function RegisterPage() {
     setError(null);
 
     try {
-      await apiPost<RegisterResponse, { email: string; password: string; display_name?: string }>(
+      await apiPost<RegisterResponse, { email: string; password: string }>(
         "/api/auth/register",
-        {
-          email,
-          password,
-          ...(displayName.trim() ? { display_name: displayName.trim() } : {}),
-        },
+        { email, password },
       );
 
       const signInResult = await signIn("credentials", {
@@ -97,6 +92,7 @@ export default function RegisterPage() {
       });
 
       if (signInResult?.ok) {
+        localStorage.setItem("pst_welcome_pending", "true");
         router.push(callbackUrl);
         router.refresh();
         return;
@@ -112,12 +108,21 @@ export default function RegisterPage() {
 
   return (
     <PageShell variant="form">
+      <div className="w-full max-w-md mb-4">
+        <Link
+          href="/"
+          className="text-xs text-[var(--ds-text-muted)] hover:text-[var(--ds-text-secondary)]"
+        >
+          ← Preferred Stock Trader
+        </Link>
+      </div>
       <Card className="w-full max-w-md p-8">
         <h1 className="text-3xl font-bold tracking-tight text-[var(--ds-text-primary)]">
-          Register
+          Create Your Account
         </h1>
         <p className="mt-2 text-sm text-[var(--ds-text-muted)]">
-          Create an account to unlock authenticated features.
+          Join the Preferred Stock Trader research platform. Free access during beta — save
+          screener views, track your portfolio, and use the yield calculator.
         </p>
 
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
@@ -129,17 +134,6 @@ export default function RegisterPage() {
               required
               value={email}
               onChange={(event) => setEmail(event.target.value)}
-            />
-          </FormField>
-
-          <FormField id="display-name" label="Display Name">
-            <Input
-              id="display-name"
-              type="text"
-              autoComplete="nickname"
-              value={displayName}
-              onChange={(event) => setDisplayName(event.target.value)}
-              placeholder="Optional"
             />
           </FormField>
 
@@ -177,6 +171,18 @@ export default function RegisterPage() {
               {error}
             </div>
           )}
+
+          <p className="text-xs text-[var(--ds-text-muted)] leading-relaxed">
+            By creating an account, you agree to our{" "}
+            <Link href="/terms" className="text-[var(--ds-text-accent)] hover:opacity-80 underline">
+              Terms of Service
+            </Link>{" "}
+            and{" "}
+            <Link href="/privacy" className="text-[var(--ds-text-accent)] hover:opacity-80 underline">
+              Privacy Policy
+            </Link>
+            .
+          </p>
 
           <Button
             type="submit"

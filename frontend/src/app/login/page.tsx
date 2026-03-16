@@ -53,12 +53,20 @@ export default function LoginPage() {
 
   return (
     <PageShell variant="form">
+      <div className="w-full max-w-md mb-4">
+        <Link
+          href="/"
+          className="text-xs text-[var(--ds-text-muted)] hover:text-[var(--ds-text-secondary)]"
+        >
+          ← Preferred Stock Trader
+        </Link>
+      </div>
       <Card className="w-full max-w-md p-8">
         <h1 className="text-3xl font-bold tracking-tight text-[var(--ds-text-primary)]">
           Log In
         </h1>
         <p className="mt-2 text-sm text-[var(--ds-text-muted)]">
-          Sign in to access saved features and protected tools.
+          Sign in to access your portfolio, saved screener views, and the yield calculator.
         </p>
 
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>
