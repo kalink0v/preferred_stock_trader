@@ -1,6 +1,8 @@
 "use client";
 
 import React from "react";
+import Link from "next/link";
+import { Button, Card } from "@/components/ui";
 
 type ErrorBoundaryProps = {
   children: React.ReactNode;
@@ -40,19 +42,20 @@ export default class ErrorBoundary extends React.Component<ErrorBoundaryProps, E
 
     return (
       <div className="flex min-h-[60vh] items-center justify-center px-4">
-        <div className="w-full max-w-xl rounded-xl border border-slate-700 bg-slate-900/80 p-8 text-center shadow-2xl">
-          <h2 className="mb-3 text-2xl font-bold text-slate-100">Something went wrong</h2>
-          <p className="mb-6 text-sm text-slate-400">
+        <Card variant="elevated" className="w-full max-w-xl rounded-xl border p-8 text-center shadow-2xl">
+          <h2 className="mb-3 text-2xl font-bold text-[var(--ds-text-primary)]">Something went wrong</h2>
+          <p className="mb-6 text-sm text-[var(--ds-text-secondary)]">
             An unexpected error occurred. Please try refreshing the page.
           </p>
-          <button
-            onClick={this.handleReset}
-            className="rounded-lg bg-blue-600 px-6 py-2 text-sm font-medium text-white transition-colors hover:bg-blue-500"
-            type="button"
-          >
+          <Button variant="primary" size="md" onClick={this.handleReset}>
             Try Again
-          </button>
-        </div>
+          </Button>
+          <p className="mt-4">
+            <Link href="/" className="text-sm text-[var(--ds-text-secondary)] underline">
+              Go Home
+            </Link>
+          </p>
+        </Card>
       </div>
     );
   }

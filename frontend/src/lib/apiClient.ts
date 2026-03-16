@@ -16,27 +16,54 @@ export function buildAuthHeaders(accessToken?: string, headers?: HeadersInit): H
   };
 }
 
+function mapStatusToFriendlyMessage(status: number): string {
+  switch (status) {
+    case 401:
+      return "Please log in to continue.";
+    case 403:
+      return "You don't have permission to access this.";
+    case 404:
+      return "The requested data was not found.";
+    case 429:
+      return "Too many requests. Please wait a moment and try again.";
+    case 500:
+      return "Something went wrong on our end. Please try again.";
+    case 502:
+      return "The server is temporarily unavailable. Please try again.";
+    case 503:
+      return "The service is temporarily unavailable.";
+    default:
+      return "An unexpected error occurred. Please try again.";
+  }
+}
+
 async function buildApiError(response: Response): Promise<Error> {
   const fallback = `API error: ${response.status} ${response.statusText}`;
+  let rawDetail: string = fallback;
 
   try {
     const contentType = response.headers.get("content-type") ?? "";
     if (contentType.includes("application/json")) {
       const payload = (await response.json()) as { detail?: string };
       if (payload?.detail) {
-        return new Error(`API error: ${response.status} ${payload.detail}`);
+        rawDetail = payload.detail;
       }
     } else {
       const text = (await response.text()).trim();
       if (text) {
-        return new Error(`API error: ${response.status} ${text}`);
+        rawDetail = text;
       }
     }
   } catch {
-    // Fall back to the generic HTTP error below.
+    // Use fallback when body cannot be read.
   }
 
-  return new Error(fallback);
+  console.error("[apiClient] API error:", response.status, response.statusText, rawDetail);
+
+  const message = mapStatusToFriendlyMessage(response.status);
+  const err = new Error(message);
+  Object.defineProperty(err, "rawDetail", { value: rawDetail, enumerable: false });
+  return err;
 }
 
 /**
