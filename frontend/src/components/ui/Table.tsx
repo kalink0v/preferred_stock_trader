@@ -41,7 +41,7 @@ function TableElement({
   ...props
 }: HTMLAttributes<HTMLTableElement>) {
   return (
-    <table className={cx("min-w-full border-collapse", className)} {...props}>
+    <table className={cx("min-w-full border-collapse text-[var(--ds-text-secondary)]", className)} {...props}>
       {children}
     </table>
   );
@@ -62,11 +62,7 @@ function TableHead({ className, children, ...props }: HTMLAttributes<HTMLTableSe
 }
 
 function TableBody({ className, children, ...props }: HTMLAttributes<HTMLTableSectionElement>) {
-  return (
-    <tbody className={cx("text-[var(--ds-text-secondary)]", className)} {...props}>
-      {children}
-    </tbody>
-  );
+  return <tbody className={className} {...props}>{children}</tbody>;
 }
 
 function TableRow({ className, children, ...props }: HTMLAttributes<HTMLTableRowElement>) {
@@ -101,7 +97,7 @@ function TableCell({
   ...props
 }: TdHTMLAttributes<HTMLTableCellElement>) {
   return (
-    <td className={cx("text-[var(--ds-text-secondary)]", className)} {...props}>
+    <td className={className} {...props}>
       {children}
     </td>
   );

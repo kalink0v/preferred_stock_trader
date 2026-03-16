@@ -7,18 +7,26 @@ const TREND_CLASS: Record<DsTrendTone, string> = {
   neutral: "text-[var(--ds-financial-neutral)]",
 };
 
+const VALUE_TONE_CLASS: Record<DsTrendTone, string> = {
+  gain: "ds-data-tone-gain",
+  loss: "ds-data-tone-loss",
+  neutral: "ds-data-tone-neutral",
+};
+
 export default function StatDisplay({
   label,
   value,
   delta,
   trend = "neutral",
+  valueTone,
   className,
   ...props
 }: DsStatDisplayProps) {
+  const valueToneClass = valueTone != null ? VALUE_TONE_CLASS[valueTone] : null;
   return (
     <div className={cx("grid gap-1.5", className)} {...props}>
       <div className="ds-caption">{label}</div>
-      <div className="ds-data text-lg leading-none text-[var(--ds-text-primary)]">
+      <div className={cx("ds-data text-lg leading-none", valueToneClass)}>
         {value}
       </div>
       {delta ? (

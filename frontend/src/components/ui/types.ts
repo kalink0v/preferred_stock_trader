@@ -41,6 +41,8 @@ export interface DsStatDisplayProps extends HTMLAttributes<HTMLDivElement> {
   value: ReactNode;
   delta?: ReactNode;
   trend?: DsTrendTone;
+  /** When set, colors the main value (green/red/neutral) instead of primary text. */
+  valueTone?: DsTrendTone;
 }
 
 export interface DsSectionHeadingProps extends HTMLAttributes<HTMLDivElement> {

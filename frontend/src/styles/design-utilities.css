@@ -96,6 +96,17 @@
   color: var(--ds-text-primary);
 }
 
+/* Override .ds-data color when value is gain/loss/neutral (e.g. StatDisplay valueTone) */
+.ds-data.ds-data-tone-gain {
+  color: var(--ds-financial-gain);
+}
+.ds-data.ds-data-tone-loss {
+  color: var(--ds-financial-loss);
+}
+.ds-data.ds-data-tone-neutral {
+  color: var(--ds-financial-neutral);
+}
+
 .ds-surface {
   background-color: var(--ds-bg-card);
   border: 1px solid var(--ds-border-default);
