@@ -76,6 +76,10 @@
   --ds-space-page-x-lg: 2rem;
   --ds-space-page-y: 1.5rem;
 
+  /* Page shell spacing — consumed by PageShell via Tailwind arbitrary values */
+  --ds-page-px: var(--ds-space-page-x);
+  --ds-page-py: var(--ds-space-page-y);
+
   --ds-space-section-gap-sm: 1rem;
   --ds-space-section-gap: 1.5rem;
   --ds-space-section-gap-lg: 2rem;
@@ -204,4 +208,16 @@
   --color-ds-financial-gain: var(--ds-financial-gain);
   --color-ds-financial-loss: var(--ds-financial-loss);
   --color-ds-financial-neutral: var(--ds-financial-neutral);
+}
+
+/* Responsive page-shell horizontal spacing */
+@media (min-width: 640px) {
+  :root {
+    --ds-page-px: var(--ds-space-page-x-sm);
+  }
+}
+@media (min-width: 1024px) {
+  :root {
+    --ds-page-px: var(--ds-space-page-x-lg);
+  }
 }
