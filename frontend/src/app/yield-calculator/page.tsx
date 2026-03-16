@@ -1,5 +1,16 @@
 "use client";
 
+import {
+  Button,
+  Card,
+  FormField,
+  Input,
+  PageHeader,
+  PageShell,
+  Select,
+  StatDisplay,
+  Table,
+} from "@/components/ui";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -233,51 +244,6 @@ function horizonLabel(value: string | null | undefined): string {
     default:
       return "Projected";
   }
-}
-
-function MetricTile({
-  label,
-  value,
-  description,
-  formula,
-  accent = false,
-}: MetricTileData) {
-  return (
-    <div
-      className={`group relative rounded-xl border px-4 py-3 ${
-        accent
-          ? "border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/30"
-          : "border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950/40"
-      }`}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-            {label}
-          </p>
-          <p className="mt-1 text-lg font-semibold text-slate-900 dark:text-slate-100">
-            {value}
-          </p>
-        </div>
-        <div className="relative shrink-0">
-          <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-slate-300 text-xs font-bold text-slate-500 dark:border-slate-700 dark:text-slate-400">
-            i
-          </span>
-          <div className="pointer-events-none absolute right-0 top-8 z-20 hidden w-72 rounded-xl border border-slate-200 bg-white p-3 text-xs shadow-xl group-hover:block group-focus-within:block dark:border-slate-700 dark:bg-slate-900">
-            <p className="font-semibold text-slate-900 dark:text-slate-100">
-              {label}
-            </p>
-            <p className="mt-1 leading-5 text-slate-600 dark:text-slate-400">
-              {description}
-            </p>
-            <p className="mt-2 whitespace-pre-line font-mono leading-5 text-slate-700 dark:text-slate-300">
-              {formula}
-            </p>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 function buildCalculationRequest(form: FormState): CalculationRequest | null {
@@ -656,42 +622,33 @@ function YieldCalculatorPageContent() {
   }
 
   return (
-    <main className="min-h-screen px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-7xl space-y-6">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            Yield Calculator
-          </h1>
-          <p className="mt-2 max-w-3xl text-sm text-slate-600 dark:text-slate-400">
-            Enter preferred-stock terms manually or load a saved security, then watch CY, YTC,
-            YTM, YT30, and YTW update live.
-          </p>
-        </div>
+    <PageShell variant="tool">
+      <PageHeader
+        title="Yield Calculator"
+        subtitle="Enter preferred-stock terms manually or load a saved security, then watch CY, YTC, YTM, YT30, and YTW update live."
+      />
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="space-y-6">
+        <Card className="p-5">
           <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div className="relative w-full max-w-2xl">
-              <label
-                htmlFor="yield-symbol-search"
-                className="block text-sm font-semibold text-slate-800 dark:text-slate-200"
-              >
-                Load from Symbol
-              </label>
-              <input
-                id="yield-symbol-search"
-                value={searchQuery}
-                onChange={(event) => {
-                  setSearchQuery(event.target.value);
-                  setSelectedSearchSymbol("");
-                }}
-                placeholder="Search by symbol or company name..."
-                className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 shadow-sm outline-none ring-0 placeholder:text-slate-400 focus:border-blue-500 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
-              />
+              <FormField label="Load from Symbol" id="yield-symbol-search">
+                <Input
+                  id="yield-symbol-search"
+                  type="search"
+                  value={searchQuery}
+                  onChange={(event) => {
+                    setSearchQuery(event.target.value);
+                    setSelectedSearchSymbol("");
+                  }}
+                  placeholder="Search by symbol or company name..."
+                />
+              </FormField>
               {searchLoading && (
-                <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">Searching...</p>
+                <p className="mt-2 text-xs text-[var(--ds-text-muted)]">Searching...</p>
               )}
               {suggestions.length > 0 && (
-                <div className="absolute z-10 mt-2 max-h-72 w-full overflow-auto rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-950">
+                <div className="absolute z-10 mt-2 max-h-72 w-full overflow-auto rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] shadow-lg">
                   {suggestions.map((item) => (
                     <button
                       key={item.symbol}
@@ -701,12 +658,12 @@ function YieldCalculatorPageContent() {
                         setSelectedSearchSymbol(item.symbol);
                         setSuggestions([]);
                       }}
-                      className="flex w-full items-start justify-between gap-3 border-b border-slate-100 px-4 py-3 text-left last:border-b-0 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-900"
+                      className="flex w-full items-start justify-between gap-3 border-b border-[var(--ds-border-muted)] px-4 py-3 text-left last:border-b-0 hover:bg-[var(--ds-bg-card-elevated)]"
                     >
-                      <span className="font-mono text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      <span className="font-mono text-sm font-semibold text-[var(--ds-text-primary)]">
                         {item.symbol}
                       </span>
-                      <span className="flex-1 text-right text-sm text-slate-600 dark:text-slate-400">
+                      <span className="flex-1 text-right text-sm text-[var(--ds-text-secondary)]">
                         {item.company_name}
                       </span>
                     </button>
@@ -715,151 +672,143 @@ function YieldCalculatorPageContent() {
               )}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                void loadSecurity(loadTarget);
-              }}
+            <Button
+              variant="primary"
+              size="lg"
+              onClick={() => void loadSecurity(loadTarget)}
               disabled={!loadTarget || loadingSecurity}
-              className="inline-flex h-12 items-center justify-center rounded-xl bg-blue-600 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:bg-slate-400 dark:disabled:bg-slate-700"
+              loading={loadingSecurity}
+              loadingLabel="Loading..."
             >
-              {loadingSecurity ? "Loading..." : "Load"}
-            </button>
+              Load
+            </Button>
           </div>
 
           {(searchError || loadError) && (
-            <p className="mt-3 text-sm text-red-600 dark:text-red-400">
+            <p className="mt-3 text-sm text-[var(--ds-status-error)]">
               {loadError ?? searchError}
             </p>
           )}
 
           {loadedSecurity && (
-            <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-slate-50 px-4 py-3 text-sm dark:bg-slate-800/70">
-              <span className="font-mono font-semibold text-slate-900 dark:text-slate-100">
+            <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl bg-[var(--ds-bg-card-elevated)] px-4 py-3 text-sm">
+              <span className="font-mono font-semibold text-[var(--ds-text-primary)]">
                 {loadedSecurity.symbol}
               </span>
-              <span className="text-slate-600 dark:text-slate-400">{loadedSecurity.company_name}</span>
-              <span className="rounded-full bg-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+              <span className="text-[var(--ds-text-secondary)]">{loadedSecurity.company_name}</span>
+              <span className="rounded-full border border-[var(--ds-border-muted)] bg-[var(--ds-bg-card)] px-2.5 py-1 text-xs font-medium text-[var(--ds-text-secondary)]">
                 CY {formatPct(loadedSecurity.cy)}
               </span>
-              <span className="rounded-full bg-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+              <span className="rounded-full border border-[var(--ds-border-muted)] bg-[var(--ds-bg-card)] px-2.5 py-1 text-xs font-medium text-[var(--ds-text-secondary)]">
                 YTW {formatPct(loadedSecurity.ytw)}
               </span>
               <Link
                 href={`/security/${encodeURIComponent(loadedSecurity.symbol)}`}
-                className="text-sm font-medium text-blue-600 hover:text-blue-500 dark:text-blue-400"
+                className="text-sm font-medium text-[var(--ds-text-accent)] hover:underline"
               >
                 Open security page
               </Link>
             </div>
           )}
-        </section>
+        </Card>
 
         <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Input Form</h2>
+          <Card className="p-5">
+            <h2 className="text-lg font-semibold text-[var(--ds-text-primary)]">Input Form</h2>
             <div className="mt-5 grid gap-4 md:grid-cols-2">
-              <label className="block">
-                <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Purchase Price</span>
-                <input
+              <FormField label="Purchase Price" id="yield-last-price">
+                <Input
+                  id="yield-last-price"
                   value={form.lastPrice}
                   onChange={(event) => updateForm({ lastPrice: event.target.value })}
                   inputMode="decimal"
-                  className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
                 />
-              </label>
+              </FormField>
 
-              <label className="block">
-                <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Par Value</span>
-                <input
+              <FormField label="Par Value" id="yield-par">
+                <Input
+                  id="yield-par"
                   value={form.par}
                   onChange={(event) => handleParChange(event.target.value)}
                   inputMode="decimal"
-                  className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
                 />
-              </label>
+              </FormField>
 
-              <label className="block">
-                <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Coupon Rate (%)</span>
-                <input
+              <FormField label="Coupon Rate (%)" id="yield-coupon">
+                <Input
+                  id="yield-coupon"
                   value={form.coupon}
                   onChange={(event) => handleCouponChange(event.target.value)}
                   inputMode="decimal"
-                  className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
                 />
-              </label>
+              </FormField>
 
-              <label className="block">
-                <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Annual Amount</span>
-                <input
+              <FormField label="Annual Amount" id="yield-annual-amount">
+                <Input
+                  id="yield-annual-amount"
                   value={form.annualAmount}
                   onChange={(event) => {
                     setAnnualAmountDirty(true);
                     updateForm({ annualAmount: event.target.value });
                   }}
                   inputMode="decimal"
-                  className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
                 />
-              </label>
+              </FormField>
 
-              <label className="block">
-                <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Frequency</span>
-                <select
+              <FormField label="Frequency" id="yield-frequency">
+                <Select
+                  id="yield-frequency"
                   value={form.frequency}
                   onChange={(event) => updateForm({ frequency: event.target.value })}
-                  className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
                 >
                   {FREQUENCY_OPTIONS.map((option) => (
                     <option key={option.value} value={option.value}>
                       {option.label}
                     </option>
                   ))}
-                </select>
-              </label>
+                </Select>
+              </FormField>
 
-              <label className="block md:col-span-2">
-                <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Distribution Dates</span>
-                <input
+              <FormField label="Distribution Dates" id="yield-distribution-dates" className="md:col-span-2">
+                <Input
+                  id="yield-distribution-dates"
                   value={form.distributionDates}
                   onChange={(event) => updateForm({ distributionDates: event.target.value })}
                   placeholder="1/30, 4/30, 7/30 & 10/30"
-                  className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
                 />
-              </label>
+              </FormField>
 
-              <label className="block">
-                <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Call Date</span>
-                <input
+              <FormField label="Call Date" id="yield-call-date">
+                <Input
+                  id="yield-call-date"
                   type="date"
                   value={form.callDate}
                   onChange={(event) => updateForm({ callDate: event.target.value })}
-                  className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
                 />
-              </label>
+              </FormField>
 
-              <label className="block">
-                <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Maturity Date</span>
-                <input
+              <FormField label="Maturity Date" id="yield-maturity-date">
+                <Input
+                  id="yield-maturity-date"
                   type="date"
                   value={form.maturityDate}
                   onChange={(event) => updateForm({ maturityDate: event.target.value })}
-                  className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
                 />
-              </label>
+              </FormField>
             </div>
 
-            <div className={`mt-6 rounded-2xl border p-4 ${isFloating ? "border-sky-300 bg-sky-50/60 dark:border-sky-800 dark:bg-sky-950/20" : "border-slate-200 bg-slate-50 dark:border-slate-800 dark:bg-slate-950/40"}`}>
+            <div className={`mt-6 rounded-2xl border p-4 ${isFloating ? "border-[var(--ds-status-info)] bg-[var(--ds-bg-card-elevated)]" : "border-[var(--ds-border-default)] bg-[var(--ds-bg-card-elevated)]"}`}>
               <div className="flex items-center justify-between gap-3">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Floating Rate</h3>
-                <span className="text-xs text-slate-500 dark:text-slate-400">
+                <h3 className="text-sm font-semibold text-[var(--ds-text-primary)]">Floating Rate</h3>
+                <span className="text-xs text-[var(--ds-text-muted)]">
                   Manual mode uses the latest stored benchmark rate for the selected benchmark.
                 </span>
               </div>
 
               <div className="mt-4 grid gap-4 md:grid-cols-2">
-                <label className="block">
-                  <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Benchmark</span>
-                  <select
+                <FormField label="Benchmark" id="yield-benchmark">
+                  <Select
+                    id="yield-benchmark"
                     value={form.benchmarkType}
                     onChange={(event) => {
                       updateForm({
@@ -868,61 +817,56 @@ function YieldCalculatorPageContent() {
                         fiType: event.target.value ? (form.fiType || "Floating") : "Fixed",
                       });
                     }}
-                    className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm dark:border-slate-700 dark:bg-slate-950"
                   >
                     {BENCHMARK_OPTIONS.map((option) => (
                       <option key={option.value} value={option.value}>
                         {option.label}
                       </option>
                     ))}
-                  </select>
-                </label>
+                  </Select>
+                </FormField>
 
-                <label className="block">
-                  <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Spread / Fixed Rate (%)</span>
-                  <input
+                <FormField label="Spread / Fixed Rate (%)" id="yield-fixed-rate">
+                  <Input
+                    id="yield-fixed-rate"
                     value={form.fixedRate}
                     onChange={(event) => updateForm({ fixedRate: event.target.value })}
                     inputMode="decimal"
                     disabled={!isFloating}
-                    className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm disabled:cursor-not-allowed disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:disabled:bg-slate-900"
                   />
-                </label>
+                </FormField>
 
-                <label className="block">
-                  <span className="text-sm font-medium text-slate-700 dark:text-slate-300">ARRC (%)</span>
-                  <input
+                <FormField label="ARRC (%)" id="yield-arrc">
+                  <Input
+                    id="yield-arrc"
                     value={form.arrcValue}
                     onChange={(event) => updateForm({ arrcValue: event.target.value })}
                     inputMode="decimal"
                     disabled={!isFloating}
-                    className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm disabled:cursor-not-allowed disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:disabled:bg-slate-900"
                   />
-                </label>
+                </FormField>
 
-                <label className="block">
-                  <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Floor (%)</span>
-                  <input
+                <FormField label="Floor (%)" id="yield-min-rate">
+                  <Input
+                    id="yield-min-rate"
                     value={form.minRate}
                     onChange={(event) => updateForm({ minRate: event.target.value })}
                     inputMode="decimal"
                     disabled={!isFloating}
-                    className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm disabled:cursor-not-allowed disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:disabled:bg-slate-900"
                   />
-                </label>
+                </FormField>
 
-                <label className="block">
-                  <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Cap (%)</span>
-                  <input
+                <FormField label="Cap (%)" id="yield-max-rate">
+                  <Input
+                    id="yield-max-rate"
                     value={form.maxRate}
                     onChange={(event) => updateForm({ maxRate: event.target.value })}
                     inputMode="decimal"
                     disabled={!isFloating}
-                    className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm disabled:cursor-not-allowed disabled:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:disabled:bg-slate-900"
                   />
-                </label>
+                </FormField>
 
-                <label className="flex items-center gap-3 rounded-xl border border-slate-200 px-3 py-3 dark:border-slate-800">
+                <label className="flex items-center gap-3 rounded-xl border border-[var(--ds-border-default)] px-3 py-3">
                   <input
                     type="checkbox"
                     checked={form.isProRata}
@@ -931,147 +875,144 @@ function YieldCalculatorPageContent() {
                       dayCountConvention: event.target.checked ? "actual/360" : "",
                     })}
                     disabled={!isFloating}
-                    className="h-4 w-4 rounded border-slate-300 text-blue-600 disabled:cursor-not-allowed"
+                    className="h-4 w-4 rounded border-[var(--ds-border-default)] text-[var(--ds-text-accent)] disabled:cursor-not-allowed"
                   />
-                  <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Pro Rata (Actual/360)</span>
+                  <span className="text-sm font-medium text-[var(--ds-text-secondary)]">Pro Rata (Actual/360)</span>
                 </label>
               </div>
             </div>
-          </section>
+          </Card>
 
-          <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <Card className="p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Results</h2>
+              <h2 className="text-lg font-semibold text-[var(--ds-text-primary)]">Results</h2>
               <div className="flex items-center gap-3">
                 {calculating && (
-                  <span className="text-sm text-slate-500 dark:text-slate-400">Updating...</span>
+                  <span className="text-sm text-[var(--ds-text-muted)]">Updating...</span>
                 )}
-                <button
-                  type="button"
+                <Button
+                  variant="primary"
+                  size="md"
                   onClick={() => {
                     const requestBody = buildCalculationRequest(form);
                     if (!requestBody) return;
                     void runCalculation(requestBody);
                   }}
                   disabled={!canCalculate || calculating}
-                  className="rounded-xl border border-blue-300 px-3 py-2 text-sm font-semibold text-blue-700 hover:border-blue-400 hover:text-blue-800 disabled:cursor-not-allowed disabled:border-slate-300 disabled:text-slate-400 dark:border-blue-800 dark:text-blue-300 dark:hover:border-blue-700 dark:hover:text-blue-200 dark:disabled:border-slate-700 dark:disabled:text-slate-500"
+                  loading={calculating}
+                  loadingLabel="Updating..."
                 >
                   Recalculate
-                </button>
+                </Button>
               </div>
             </div>
 
             {calculationError ? (
-              <div className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+              <div className="mt-4 rounded-xl border border-[var(--ds-status-error)] bg-red-950/20 px-4 py-3 text-sm text-[var(--ds-status-error)]">
                 {calculationError}
               </div>
             ) : (
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
                 {resultRows.map((row) => (
-                  <MetricTile key={row.label} {...row} />
+                  <StatDisplay key={row.label} label={row.label} value={row.value} />
                 ))}
               </div>
             )}
 
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               {horizonRows.map((row) => (
-                <MetricTile key={row.label} {...row} />
+                <StatDisplay key={row.label} label={row.label} value={row.value} />
               ))}
             </div>
 
-            <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm dark:border-slate-800 dark:bg-slate-950/40">
+            <div className="mt-5 rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card-elevated)] px-4 py-3 text-sm">
               <div className="flex flex-wrap items-center gap-3">
-                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                <span className="font-semibold text-[var(--ds-text-primary)]">
                   Cash Flow Horizon:
                 </span>
-                <span className="text-slate-700 dark:text-slate-300">
+                <span className="text-[var(--ds-text-secondary)]">
                   {horizonLabel(calculation?.cash_flow_horizon)}
                 </span>
-                <span className="text-slate-500 dark:text-slate-400">
+                <span className="text-[var(--ds-text-muted)]">
                   Ends {formatDate(calculation?.cash_flow_end_date)}
                 </span>
               </div>
             </div>
-          </section>
+          </Card>
         </div>
 
-        <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <Card className="p-5">
           <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
+              <h2 className="text-lg font-semibold text-[var(--ds-text-primary)]">
                 Projected Cash Flows
               </h2>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+              <p className="mt-1 text-sm text-[var(--ds-text-muted)]">
                 Running total for the selected redemption horizon.
               </p>
             </div>
           </div>
 
-          <div className="mt-5 overflow-x-auto">
-            <table className="min-w-full divide-y divide-slate-200 text-sm dark:divide-slate-800">
-              <thead>
-                <tr className="text-left text-xs uppercase tracking-wide text-slate-500 dark:text-slate-400">
-                  <th className="px-3 py-3">Date</th>
-                  <th className="px-3 py-3">Amount</th>
-                  <th className="px-3 py-3">Type</th>
-                  <th className="px-3 py-3">Running Total</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          <Table className="mt-5" hoverable>
+            <Table.Table>
+              <Table.Head>
+                <Table.Row>
+                  <Table.HeaderCell>Date</Table.HeaderCell>
+                  <Table.HeaderCell>Amount</Table.HeaderCell>
+                  <Table.HeaderCell>Type</Table.HeaderCell>
+                  <Table.HeaderCell>Running Total</Table.HeaderCell>
+                </Table.Row>
+              </Table.Head>
+              <Table.Body>
                 {(calculation?.cash_flows ?? []).length === 0 ? (
-                  <tr>
-                    <td colSpan={4} className="px-3 py-8 text-center text-sm text-slate-500 dark:text-slate-400">
-                      Enter a purchase price to generate projected cash flows.
-                    </td>
-                  </tr>
+                  <Table.EmptyRow
+                    message="Enter a purchase price to generate projected cash flows."
+                    colSpan={4}
+                  />
                 ) : (
                   calculation?.cash_flows.map((flow, index) => {
                     const isOutflow = flow.amount < 0;
                     return (
-                      <tr key={`${flow.date}-${flow.type}-${index}`}>
-                        <td className="whitespace-nowrap px-3 py-3 text-slate-900 dark:text-slate-100">
+                      <Table.Row key={`${flow.date}-${flow.type}-${index}`}>
+                        <Table.Cell className="whitespace-nowrap">
                           {formatDate(flow.date)}
-                        </td>
-                        <td
-                          className={`whitespace-nowrap px-3 py-3 font-medium ${
+                        </Table.Cell>
+                        <Table.Cell
+                          className={`whitespace-nowrap font-medium ${
                             isOutflow
-                              ? "text-red-600 dark:text-red-400"
-                              : "text-emerald-600 dark:text-emerald-400"
+                              ? "text-[var(--ds-financial-loss)]"
+                              : "text-[var(--ds-financial-gain)]"
                           }`}
                         >
                           {flow.amount < 0 ? "-" : "+"}
                           {formatPrice(Math.abs(flow.amount))}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-3 text-slate-700 dark:text-slate-300">
+                        </Table.Cell>
+                        <Table.Cell className="whitespace-nowrap">
                           {titleCaseCashFlowType(flow.type)}
-                        </td>
-                        <td className="whitespace-nowrap px-3 py-3 text-slate-900 dark:text-slate-100">
+                        </Table.Cell>
+                        <Table.Cell className="whitespace-nowrap">
                           {formatPrice(flow.running_total)}
-                        </td>
-                      </tr>
+                        </Table.Cell>
+                      </Table.Row>
                     );
                   })
                 )}
-              </tbody>
-              {calculation && calculation.cash_flows.length > 0 && (
+              </Table.Body>
+              {calculation && calculation.cash_flows.length > 0 ? (
                 <tfoot>
-                  <tr className="border-t border-slate-200 bg-slate-50 text-sm font-semibold dark:border-slate-800 dark:bg-slate-950/40">
-                    <td className="px-3 py-3 text-slate-900 dark:text-slate-100">Summary</td>
-                    <td className="px-3 py-3 text-slate-900 dark:text-slate-100">
-                      {formatPrice(calculation.total_cash_flows)}
-                    </td>
-                    <td className="px-3 py-3 text-slate-600 dark:text-slate-300">Net Return</td>
-                    <td className="px-3 py-3 text-slate-900 dark:text-slate-100">
-                      {formatPct(calculation.net_return_pct)}
-                    </td>
-                  </tr>
+                  <Table.Row className="border-t border-[var(--ds-border-muted)] bg-[var(--ds-bg-card-elevated)] font-semibold">
+                    <Table.Cell>Summary</Table.Cell>
+                    <Table.Cell>{formatPrice(calculation.total_cash_flows)}</Table.Cell>
+                    <Table.Cell className="text-[var(--ds-text-muted)]">Net Return</Table.Cell>
+                    <Table.Cell>{formatPct(calculation.net_return_pct)}</Table.Cell>
+                  </Table.Row>
                 </tfoot>
-              )}
-            </table>
-          </div>
-        </section>
+              ) : null}
+            </Table.Table>
+          </Table>
+        </Card>
       </div>
-    </main>
+    </PageShell>
   );
 }
 
