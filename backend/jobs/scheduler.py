@@ -27,6 +27,7 @@ from jobs.fetch_earnings import fetch_and_store_earnings
 from jobs.fetch_etf_holdings import fetch_and_store_all_tracked_etf_holdings
 from jobs.fetch_news import fetch_and_store_news
 from jobs.fetch_prices import fetch_and_store_prices_for_universe
+from jobs.monitor_data_freshness import run_freshness_monitor
 from jobs.scout_news_publishers import scout_news_publishers
 from services.fmp_service import TransientAPIError
 from services.job_log import job_log
@@ -49,6 +50,7 @@ _JOB_TIMEOUTS: dict[str, float] = {
     "sec_filings_classify": 1200.0,
     "etf_holdings_fetch": 600.0,
     "job_log_purge": 60.0,
+    "freshness_monitor": 30.0,
 }
 
 
@@ -588,6 +590,28 @@ async def _run_job_log_purge() -> None:
     logger.info("Daily job log purge completed: %d rows deleted.", deleted)
 
 
+async def run_scheduled_freshness_monitor() -> None:
+    t0 = _time.monotonic()
+    try:
+        report = await _with_timeout(run_freshness_monitor(), "freshness_monitor")
+    except asyncio.TimeoutError:
+        await job_log.record("freshness_monitor", "scheduled", "error", {}, error_message="Job timed out")
+        return
+    except Exception as exc:
+        await job_log.record("freshness_monitor", "scheduled", "error", {}, error_message=str(exc))
+        raise
+
+    duration_ms = int((_time.monotonic() - t0) * 1000)
+    stale_sources = [check.source for check in report.checks if not check.is_fresh]
+    await job_log.record(
+        "freshness_monitor",
+        "scheduled",
+        "warning" if stale_sources else "ok",
+        {"stale_sources": stale_sources, "total_checks": len(report.checks)},
+        duration_ms=duration_ms,
+    )
+
+
 async def load_scheduler_overrides() -> None:
     """
     Read SchedulerOverride rows from DB and apply pause/resume + cron changes
@@ -729,6 +753,25 @@ def start_scheduler() -> None:
         misfire_grace_time=3600,
     )
 
+    _scheduler.add_job(
+        run_scheduled_freshness_monitor,
+        trigger=CronTrigger(day_of_week="mon-fri", hour="9-16", minute="*/15", timezone=EASTERN_TZ),
+        id="freshness_monitor_market",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=300,
+    )
+    _scheduler.add_job(
+        run_scheduled_freshness_monitor,
+        trigger=CronTrigger(minute=0, timezone=EASTERN_TZ),
+        id="freshness_monitor_hourly",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=600,
+    )
+
     # News LLM classification: every 5 min offset by +3 min from price_fetch and
     # +2 min from news_fetch to avoid DB pool contention.
     if _has_llm_api_key():
@@ -757,7 +800,13 @@ def start_scheduler() -> None:
         "classify_sec_filings_30min at :15/:45 Mon-Fri 6AM-6PM ET. "
     ) if has_fmp_key else "(FMP jobs disabled — no FMP_API_KEY) "
     llm_job = "classify_news_5min every 5 min at :03 (offset +3 min). " if _has_llm_api_key() else "(LLM classify disabled — no LLM_API_KEY) "
-    logger.info("APScheduler started: %s%s(fetch_etf_holdings_daily at 06:00 AM ET weekdays, purge_job_logs_daily at 02:00 AM.)", fmp_jobs, llm_job)
+    logger.info(
+        "APScheduler started: %s%s(fetch_etf_holdings_daily at 06:00 AM ET weekdays, "
+        "purge_job_logs_daily at 02:00 AM, freshness_monitor_market every 15 min "
+        "Mon-Fri 9AM-4PM ET, freshness_monitor_hourly at :00 hourly.)",
+        fmp_jobs,
+        llm_job,
+    )
 
 
 def stop_scheduler() -> None:
