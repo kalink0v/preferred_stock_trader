@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
-    "audit:design-tokens": "node --experimental-strip-types scripts/design-system/extract-style-tokens.ts"
+    "audit:design-tokens": "node --experimental-strip-types scripts/design-system/extract-style-tokens.ts",
+    "audit:theme": "node scripts/theme-audit.mjs"
   },
   "dependencies": {
     "@sentry/nextjs": "^10.43.0",
