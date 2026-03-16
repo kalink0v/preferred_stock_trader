@@ -3,6 +3,8 @@ export { default as Button } from "@/components/ui/Button";
 export { default as Badge } from "@/components/ui/Badge";
 export { default as StatDisplay } from "@/components/ui/StatDisplay";
 export { default as SectionHeading } from "@/components/ui/SectionHeading";
+export { default as PageShell } from "@/components/ui/PageShell";
+export { default as PageHeader } from "@/components/ui/PageHeader";
 export { default as Table } from "@/components/ui/Table";
 export { default as FormField } from "@/components/ui/FormField";
 export { default as Input } from "@/components/ui/Input";
@@ -22,6 +24,9 @@ export type {
   DsCardVariant,
   DsEmptyStateProps,
   DsFormFieldProps,
+  DsPageHeaderProps,
+  DsPageShellProps,
+  DsPageShellVariant,
   DsSectionHeadingProps,
   DsSkeletonProps,
   DsStatDisplayProps,

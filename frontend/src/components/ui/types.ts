@@ -49,6 +49,23 @@ export interface DsSectionHeadingProps extends HTMLAttributes<HTMLDivElement> {
   action?: ReactNode;
 }
 
+export type DsPageShellVariant =
+  | "dashboard"
+  | "detail"
+  | "tool"
+  | "form"
+  | "full-width";
+
+export interface DsPageShellProps extends HTMLAttributes<HTMLElement> {
+  variant?: DsPageShellVariant;
+}
+
+export interface DsPageHeaderProps extends HTMLAttributes<HTMLElement> {
+  title: string;
+  subtitle?: string;
+  actions?: ReactNode;
+}
+
 export type DsTableDensity = "compact" | "default";
 
 export interface DsTableProps extends HTMLAttributes<HTMLDivElement> {
