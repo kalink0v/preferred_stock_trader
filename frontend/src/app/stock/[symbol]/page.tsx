@@ -163,14 +163,14 @@ function FundamentalsGrid({ data, loading }: FundamentalsGridProps) {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <SectionHeading heading="Fundamentals" className="grow border-b-0 pb-0" />
         {!loading && data.ceo && (
-          <span className="text-xs text-slate-500">CEO: <span className="text-slate-300">{data.ceo}</span></span>
+          <span className="text-xs text-[var(--ds-text-muted)]">CEO: <span className="text-[var(--ds-text-secondary)]">{data.ceo}</span></span>
         )}
         {!loading && data.website && (
           <a
             href={data.website}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-xs text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+            className="text-xs text-[var(--ds-text-accent)] hover:underline"
           >
             {data.website.replace(/^https?:\/\//, "")} ↗
           </a>
@@ -180,7 +180,7 @@ function FundamentalsGrid({ data, loading }: FundamentalsGridProps) {
         {items.map(({ label, value }) => (
           loading ? (
             <div key={label} className="flex flex-col gap-1">
-              <span className="text-xs text-slate-500">{label}</span>
+              <span className="text-xs text-[var(--ds-text-muted)]">{label}</span>
               <SkeletonBlock h="h-5" w="w-20" />
             </div>
           ) : (
@@ -194,7 +194,7 @@ function FundamentalsGrid({ data, loading }: FundamentalsGridProps) {
         ))}
       </div>
       {!loading && data.description && (
-        <p className="mt-4 text-xs text-slate-400 leading-relaxed line-clamp-4">
+        <p className="mt-4 text-xs text-[var(--ds-text-muted)] leading-relaxed line-clamp-4">
           {data.description}
         </p>
       )}
@@ -290,7 +290,7 @@ function PreferredIssuesTable({ symbol }: PreferredIssuesTableProps) {
                     <Table.Cell>
                       <Link
                         href={`/security/${issue.symbol}`}
-                        className="font-mono font-medium text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+                        className="font-mono font-medium text-[var(--ds-text-accent)] hover:underline"
                       >
                         {issue.symbol}
                       </Link>
@@ -301,7 +301,7 @@ function PreferredIssuesTable({ symbol }: PreferredIssuesTableProps) {
                     <Table.Cell className="text-right font-mono text-[var(--ds-financial-gain)]">
                       {issue.cy != null ? fmtPct(issue.cy) : "—"}
                     </Table.Cell>
-                    <Table.Cell className="text-right font-mono text-sky-400">
+                    <Table.Cell className="text-right font-mono text-[var(--ds-financial-gain)]">
                       {issue.ytw != null ? fmtPct(issue.ytw) : "—"}
                     </Table.Cell>
                     <Table.Cell className="text-xs text-[var(--ds-text-secondary)]">

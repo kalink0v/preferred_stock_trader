@@ -482,7 +482,7 @@ type PaginatedResponse = {
   data: Security[];
 };
 
-// Symbol cell: link to security detail. Grid is always white, so always use dark text.
+// Symbol cell: link to security detail. Uses design tokens so it adapts to light/dark AG Grid theme.
 function SymbolCellRenderer(props: { value?: string; data?: Security }) {
   const value = props.value ?? props.data?.symbol ?? "";
   if (!value) return null;
@@ -491,7 +491,7 @@ function SymbolCellRenderer(props: { value?: string; data?: Security }) {
     <Link
       href={`/security/${value}`}
       onClick={(e) => e.stopPropagation()}
-      className={`font-semibold cursor-pointer text-slate-900 hover:underline hover:text-slate-700 ${isStale ? "!text-red-600" : ""}`}
+      className={`font-semibold cursor-pointer text-[var(--ds-text-primary)] hover:underline hover:text-[var(--ds-text-accent)] ${isStale ? "!text-[var(--ds-status-error)]" : ""}`}
     >
       {value}
     </Link>
@@ -510,7 +510,7 @@ const COLUMN_DEFS = [
         flex: 1,
         minWidth: 90,
         cellClass: (p: CellClassParams<Security>) =>
-          p.data?.price_stale ? "text-red-400 font-semibold" : "font-semibold",
+          p.data?.price_stale ? "text-[var(--ds-status-error)] font-semibold" : "font-semibold",
         cellRenderer: SymbolCellRenderer,
       },
       {
@@ -1338,6 +1338,25 @@ function ScreenerPageContent() {
   const [pages, setPages] = useState(1);
   const limit = 50;
   const staleVisibleCount = securities.filter((row) => row.price_stale).length;
+
+  // T6E.5.3: AG Grid theme switches with app dark/light mode
+  const [agTheme, setAgTheme] = useState("ag-theme-quartz");
+  useEffect(() => {
+    const applyAgTheme = () => {
+      const isDark = typeof document !== "undefined" && document.documentElement.classList.contains("dark");
+      setAgTheme(isDark ? "ag-theme-quartz-dark" : "ag-theme-quartz");
+    };
+    applyAgTheme();
+    const observer = new MutationObserver((mutations) => {
+      mutations.forEach((m) => {
+        if (m.attributeName === "class") applyAgTheme();
+      });
+    });
+    if (typeof document !== "undefined") {
+      observer.observe(document.documentElement, { attributes: true });
+      return () => observer.disconnect();
+    }
+  }, []);
   const groupPrefilters = useMemo(() => buildGroupPrefilters(searchParams), [searchParamsKey]);
   const groupPrefilterKey = groupPrefilters
     .map((prefilter) => `${prefilter.key}:${prefilter.value}`)
@@ -1704,7 +1723,7 @@ function ScreenerPageContent() {
       </div>
       <AgGridProvider modules={[AllCommunityModule]}>
         <div
-          className="ag-theme-quartz"
+          className={agTheme}
           style={{ height: 560, width: "100%" }}
         >
           <AgGridReact<Security>

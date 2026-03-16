@@ -181,9 +181,9 @@ function ImpactBadge({ article }: { article: NewsItem }) {
       </button>
 
       {open && (
-        <div className="absolute z-50 left-0 top-full mt-1.5 w-72 rounded-lg border border-slate-600 bg-slate-900 shadow-xl text-xs p-3 space-y-2">
+        <div className="absolute z-50 left-0 top-full mt-1.5 w-72 rounded-lg border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] shadow-xl text-xs p-3 space-y-2">
           {/* Caret */}
-          <div className="absolute -top-1.5 left-3 w-3 h-3 bg-slate-900 border-l border-t border-slate-600 rotate-45" />
+          <div className="absolute -top-1.5 left-3 w-3 h-3 bg-[var(--ds-bg-card)] border-l border-t border-[var(--ds-border-default)] rotate-45" />
           {/* Header */}
           <div className="flex items-center gap-1.5">
             <span className={`w-2 h-2 rounded-full flex-shrink-0 ${cfg.dot}`} />
@@ -194,26 +194,26 @@ function ImpactBadge({ article }: { article: NewsItem }) {
           </div>
           {/* Reason */}
           {article.impact_reason && (
-            <p className="text-slate-300 leading-relaxed">{article.impact_reason}</p>
+            <p className="text-[var(--ds-text-secondary)] leading-relaxed">{article.impact_reason}</p>
           )}
           {/* Expected move */}
           {article.expected_price_move && (
-            <div className="flex items-center gap-1.5 text-slate-400">
-              <span className="text-slate-500">Expected move:</span>
-              <span className="font-mono text-slate-200">{article.expected_price_move}</span>
+            <div className="flex items-center gap-1.5 text-[var(--ds-text-secondary)]">
+              <span className="text-[var(--ds-text-muted)]">Expected move:</span>
+              <span className="font-mono text-[var(--ds-text-primary)]">{article.expected_price_move}</span>
             </div>
           )}
           {/* Affected tickers */}
           {article.affected_preferred_tickers.length > 0 && (
             <div>
-              <p className="text-slate-500 mb-1">Affected tickers:</p>
+              <p className="text-[var(--ds-text-muted)] mb-1">Affected tickers:</p>
               <div className="flex flex-wrap gap-1">
                 {article.affected_preferred_tickers.map((t) => (
                   <Link
                     key={t}
                     href={`/security/${t}`}
                     onClick={() => setOpen(false)}
-                    className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 inline-flex"
+                    className="text-[var(--ds-text-accent)] hover:underline inline-flex"
                   >
                     <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
                       {t}
@@ -223,7 +223,7 @@ function ImpactBadge({ article }: { article: NewsItem }) {
               </div>
             </div>
           )}
-          <button onClick={() => setOpen(false)} className="text-[9px] text-slate-600 hover:text-slate-400 pt-0.5">
+          <button onClick={() => setOpen(false)} className="text-[9px] text-[var(--ds-text-muted)] hover:text-[var(--ds-text-secondary)] pt-0.5">
             Close
           </button>
         </div>
@@ -303,7 +303,7 @@ function CandlestickChart({ candles }: { candles: OHLCBar[] }) {
 
   if (valid.length === 0) {
     return (
-      <div className="flex h-[140px] items-center justify-center text-xs text-slate-500">
+      <div className="flex h-[140px] items-center justify-center text-xs text-[var(--ds-text-muted)]">
         No chart data
       </div>
     );
@@ -334,6 +334,7 @@ function CandlestickChart({ candles }: { candles: OHLCBar[] }) {
     >
       {valid.map((c, i) => {
         const isUp = (c.close as number) >= (c.open as number);
+        // Intentional: inline SVG candlestick colors remain fixed for market up/down semantics.
         const color = isUp ? "#34d399" : "#f87171";
         const x = toX(i);
         const openY = toY(c.open as number);
@@ -392,13 +393,13 @@ function BenchmarkCard({ symbol }: { symbol: string }) {
   return (
     <Card className="flex flex-col gap-2 p-4" variant="default">
       <div className="flex items-baseline gap-2">
-        <span className="text-base font-bold text-slate-100">{symbol}</span>
-        <span className="text-xs text-slate-400 truncate">
+        <span className="text-base font-bold text-[var(--ds-text-primary)]">{symbol}</span>
+        <span className="text-xs text-[var(--ds-text-muted)] truncate">
           {CHART_NAMES[symbol] ?? ""}
         </span>
       </div>
       {loading ? (
-        <div className="h-[140px] animate-pulse rounded bg-slate-700/50" />
+        <div className="h-[140px] animate-pulse rounded bg-[var(--ds-bg-card-elevated)]/50" />
       ) : data ? (
         <>
           <StatDisplay
@@ -408,12 +409,12 @@ function BenchmarkCard({ symbol }: { symbol: string }) {
             trend={pctTrend(data.change_pct)}
           />
           <CandlestickChart candles={data.candles} />
-          <div className="text-[10px] text-slate-500 text-right">
+          <div className="text-[10px] text-[var(--ds-text-muted)] text-right">
             3-month OHLC · {data.candles.length} trading days
           </div>
         </>
       ) : (
-        <div className="h-[140px] flex items-center justify-center text-xs text-slate-500">
+        <div className="h-[140px] flex items-center justify-center text-xs text-[var(--ds-text-muted)]">
           Data unavailable
         </div>
       )}
@@ -606,7 +607,7 @@ export default function HomePage() {
               />
             </div>
           ) : (
-            <p className="text-sm text-slate-500">No breadth data available.</p>
+            <p className="text-sm text-[var(--ds-text-muted)]">No breadth data available.</p>
           )}
         </Card>
       </section>
@@ -633,7 +634,7 @@ export default function HomePage() {
                 <TableRowsSkeleton />
               </div>
             ) : gainers.length === 0 ? (
-              <p className="p-3 text-sm text-slate-500">No data</p>
+              <p className="p-3 text-sm text-[var(--ds-text-muted)]">No data</p>
             ) : (
               <Table density="compact" hoverable className="rounded-none border-0">
                 <Table.Table>
@@ -652,16 +653,16 @@ export default function HomePage() {
                       <Table.Cell>
                         <Link
                           href={`/security/${m.symbol}`}
-                          className="font-medium text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+                          className="font-medium text-[var(--ds-text-accent)] hover:underline"
                         >
                           {m.symbol}
                         </Link>
                       </Table.Cell>
-                      <Table.Cell className="text-right text-slate-300">{fmtPrice(m.last)}</Table.Cell>
+                      <Table.Cell className="text-right text-[var(--ds-text-secondary)]">{fmtPrice(m.last)}</Table.Cell>
                       <Table.Cell className={`text-right ${pctColor(m.change_pct)}`}>
                         {fmtPct(m.change_pct)}
                       </Table.Cell>
-                      <Table.Cell className="text-right text-slate-400">{fmtVol(m.volume)}</Table.Cell>
+                      <Table.Cell className="text-right text-[var(--ds-text-muted)]">{fmtVol(m.volume)}</Table.Cell>
                       <Table.Cell className="text-right text-amber-400">
                         {m.volume_ratio != null ? m.volume_ratio.toFixed(1) + "×" : "—"}
                       </Table.Cell>
@@ -691,7 +692,7 @@ export default function HomePage() {
                 <TableRowsSkeleton />
               </div>
             ) : losers.length === 0 ? (
-              <p className="p-3 text-sm text-slate-500">No data</p>
+              <p className="p-3 text-sm text-[var(--ds-text-muted)]">No data</p>
             ) : (
               <Table density="compact" hoverable className="rounded-none border-0">
                 <Table.Table>
@@ -710,16 +711,16 @@ export default function HomePage() {
                       <Table.Cell>
                         <Link
                           href={`/security/${m.symbol}`}
-                          className="font-medium text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+                          className="font-medium text-[var(--ds-text-accent)] hover:underline"
                         >
                           {m.symbol}
                         </Link>
                       </Table.Cell>
-                      <Table.Cell className="text-right text-slate-300">{fmtPrice(m.last)}</Table.Cell>
+                      <Table.Cell className="text-right text-[var(--ds-text-secondary)]">{fmtPrice(m.last)}</Table.Cell>
                       <Table.Cell className={`text-right ${pctColor(m.change_pct)}`}>
                         {fmtPct(m.change_pct)}
                       </Table.Cell>
-                      <Table.Cell className="text-right text-slate-400">{fmtVol(m.volume)}</Table.Cell>
+                      <Table.Cell className="text-right text-[var(--ds-text-muted)]">{fmtVol(m.volume)}</Table.Cell>
                       <Table.Cell className="text-right text-amber-400">
                         {m.volume_ratio != null ? m.volume_ratio.toFixed(1) + "×" : "—"}
                       </Table.Cell>
@@ -749,7 +750,7 @@ export default function HomePage() {
                 <TableRowsSkeleton />
               </div>
             ) : unusualVol.length === 0 ? (
-              <p className="p-3 text-sm text-slate-500">No data</p>
+              <p className="p-3 text-sm text-[var(--ds-text-muted)]">No data</p>
             ) : (
               <Table density="compact" hoverable className="rounded-none border-0">
                 <Table.Table>
@@ -768,16 +769,16 @@ export default function HomePage() {
                       <Table.Cell>
                         <Link
                           href={`/security/${m.symbol}`}
-                          className="font-medium text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+                          className="font-medium text-[var(--ds-text-accent)] hover:underline"
                         >
                           {m.symbol}
                         </Link>
                       </Table.Cell>
-                      <Table.Cell className="text-right text-slate-300">{fmtPrice(m.last)}</Table.Cell>
+                      <Table.Cell className="text-right text-[var(--ds-text-secondary)]">{fmtPrice(m.last)}</Table.Cell>
                       <Table.Cell className={`text-right ${pctColor(m.change_pct)}`}>
                         {fmtPct(m.change_pct)}
                       </Table.Cell>
-                      <Table.Cell className="text-right text-slate-400">{fmtVol(m.volume)}</Table.Cell>
+                      <Table.Cell className="text-right text-[var(--ds-text-muted)]">{fmtVol(m.volume)}</Table.Cell>
                       <Table.Cell className="text-right text-amber-400">
                         {m.volume_ratio != null ? m.volume_ratio.toFixed(1) + "×" : "—"}
                       </Table.Cell>
@@ -809,7 +810,7 @@ export default function HomePage() {
                 <TableRowsSkeleton />
               </div>
             ) : exDiv.length === 0 ? (
-              <p className="p-3 text-sm text-slate-500">No upcoming ex-dividend dates</p>
+              <p className="p-3 text-sm text-[var(--ds-text-muted)]">No upcoming ex-dividend dates</p>
             ) : (
               <Table density="compact" hoverable className="rounded-none border-0">
                 <Table.Table>
@@ -831,19 +832,19 @@ export default function HomePage() {
                       <Table.Cell>
                         <Link
                           href={`/security/${d.symbol}`}
-                          className="font-medium text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+                          className="font-medium text-[var(--ds-text-accent)] hover:underline"
                         >
                           {d.symbol}
                         </Link>
                       </Table.Cell>
-                      <Table.Cell className="text-right text-slate-300">{fmtDate(d.ex_date)}</Table.Cell>
-                      <Table.Cell className={`text-right ${d.days_away <= 5 ? "text-amber-400 font-semibold" : "text-slate-400"}`}>
+                      <Table.Cell className="text-right text-[var(--ds-text-secondary)]">{fmtDate(d.ex_date)}</Table.Cell>
+                      <Table.Cell className={`text-right ${d.days_away <= 5 ? "text-[var(--ds-status-warning)] font-semibold" : "text-[var(--ds-text-muted)]"}`}>
                         {d.days_away}d
                       </Table.Cell>
-                      <Table.Cell className="text-right text-slate-300">
+                      <Table.Cell className="text-right text-[var(--ds-text-secondary)]">
                         {d.amount != null ? "$" + d.amount.toFixed(4) : "—"}
                       </Table.Cell>
-                      <Table.Cell className="text-right text-slate-300">
+                      <Table.Cell className="text-right text-[var(--ds-text-secondary)]">
                         {d.cy != null ? d.cy.toFixed(2) + "%" : "—"}
                       </Table.Cell>
                     </Table.Row>
@@ -868,7 +869,7 @@ export default function HomePage() {
                 <TableRowsSkeleton />
               </div>
             ) : earnings.length === 0 ? (
-              <p className="p-3 text-sm text-slate-500">No upcoming earnings</p>
+              <p className="p-3 text-sm text-[var(--ds-text-muted)]">No upcoming earnings</p>
             ) : (
               <Table density="compact" hoverable className="rounded-none border-0">
                 <Table.Table>
@@ -887,19 +888,19 @@ export default function HomePage() {
                       <Table.Cell>
                         <Link
                           href={`/stock/${e.common_stock}`}
-                          className="font-medium text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+                          className="font-medium text-[var(--ds-text-accent)] hover:underline"
                         >
                           {e.common_stock}
                         </Link>
                       </Table.Cell>
-                      <Table.Cell className="max-w-[90px] truncate text-slate-400">
+                      <Table.Cell className="max-w-[90px] truncate text-[var(--ds-text-muted)]">
                         {e.sector ?? "—"}
                       </Table.Cell>
-                      <Table.Cell className="text-right text-slate-300">{fmtDate(e.report_date)}</Table.Cell>
-                      <Table.Cell className="text-right text-slate-300">
+                      <Table.Cell className="text-right text-[var(--ds-text-secondary)]">{fmtDate(e.report_date)}</Table.Cell>
+                      <Table.Cell className="text-right text-[var(--ds-text-secondary)]">
                         {e.eps_estimated != null ? "$" + e.eps_estimated.toFixed(2) : "—"}
                       </Table.Cell>
-                      <Table.Cell className="text-right text-slate-400">{e.preferred_count}</Table.Cell>
+                      <Table.Cell className="text-right text-[var(--ds-text-muted)]">{e.preferred_count}</Table.Cell>
                     </Table.Row>
                   ))}
                   </Table.Body>
@@ -921,7 +922,7 @@ export default function HomePage() {
                 <TableRowsSkeleton rows={6} columns={6} />
               </div>
             ) : econCal.length === 0 ? (
-              <p className="p-3 text-sm text-slate-500">No upcoming events</p>
+              <p className="p-3 text-sm text-[var(--ds-text-muted)]">No upcoming events</p>
             ) : (
               <Table density="compact" hoverable className="rounded-none border-0">
                 <Table.Table>
@@ -945,22 +946,22 @@ export default function HomePage() {
                         key={i}
                         className={isToday ? "bg-sky-900/20" : undefined}
                       >
-                        <Table.Cell className="whitespace-nowrap py-0.5 text-slate-300">
+                        <Table.Cell className="whitespace-nowrap py-0.5 text-[var(--ds-text-secondary)]">
                           {ev.date ? fmtDate(ev.date) : "—"}
                         </Table.Cell>
-                        <Table.Cell className="whitespace-nowrap py-0.5 text-slate-400">
+                        <Table.Cell className="whitespace-nowrap py-0.5 text-[var(--ds-text-muted)]">
                           {ev.time ?? "—"}
                         </Table.Cell>
-                        <Table.Cell className="max-w-[200px] truncate py-0.5 text-slate-200">
+                        <Table.Cell className="max-w-[200px] truncate py-0.5 text-[var(--ds-text-primary)]">
                           {ev.event}
                         </Table.Cell>
-                        <Table.Cell className="text-right text-slate-400">
+                        <Table.Cell className="text-right text-[var(--ds-text-muted)]">
                           {ev.previous != null ? ev.previous : "—"}
                         </Table.Cell>
-                        <Table.Cell className="text-right text-slate-400">
+                        <Table.Cell className="text-right text-[var(--ds-text-muted)]">
                           {ev.estimate != null ? ev.estimate : "—"}
                         </Table.Cell>
-                        <Table.Cell className="text-right text-slate-300">
+                        <Table.Cell className="text-right text-[var(--ds-text-secondary)]">
                           {ev.actual != null ? ev.actual : "—"}
                         </Table.Cell>
                       </Table.Row>
@@ -979,7 +980,7 @@ export default function HomePage() {
                 <TableRowsSkeleton />
               </div>
             ) : benchmarks.length === 0 ? (
-              <p className="p-3 text-sm text-slate-500">No rate data</p>
+              <p className="p-3 text-sm text-[var(--ds-text-muted)]">No rate data</p>
             ) : (
               <Table density="compact" className="rounded-none border-0">
                 <Table.Table>
@@ -993,8 +994,8 @@ export default function HomePage() {
                   <Table.Body>
                   {benchmarks.map((b) => (
                     <Table.Row key={b.benchmark}>
-                      <Table.Cell className="py-1 font-medium text-slate-200">{b.benchmark}</Table.Cell>
-                      <Table.Cell className="text-right font-semibold text-slate-100">
+                      <Table.Cell className="py-1 font-medium text-[var(--ds-text-primary)]">{b.benchmark}</Table.Cell>
+                      <Table.Cell className="text-right font-semibold text-[var(--ds-text-primary)]">
                         {b.rate != null ? b.rate.toFixed(2) + "%" : "—"}
                       </Table.Cell>
                       <Table.Cell
@@ -1028,36 +1029,36 @@ export default function HomePage() {
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_2fr]">
 
           {/* 39.33 — Market-Moving Alerts widget */}
-          <div className="rounded-xl border border-red-900/50 bg-slate-800/60 overflow-hidden flex flex-col">
-            <div className="px-4 py-3 border-b border-red-900/40 bg-red-950/30 flex items-center justify-between shrink-0">
+          <div className="rounded-xl border border-[color-mix(in_oklab,var(--ds-status-error)_30%,transparent)] bg-[var(--ds-bg-card-elevated)]/60 overflow-hidden flex flex-col">
+            <div className="px-4 py-3 border-b border-[color-mix(in_oklab,var(--ds-status-error)_30%,transparent)] bg-[color-mix(in_oklab,var(--ds-status-error)_8%,transparent)] flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-                <h3 className="text-sm font-semibold text-red-200">Market-Moving Alerts</h3>
+                <h3 className="text-sm font-semibold text-[var(--ds-status-error)]">Market-Moving Alerts</h3>
               </div>
               <Link
                 href="/news?market_moving=true"
-                className="text-xs text-red-400 hover:text-red-300"
+                className="text-xs text-[var(--ds-status-error)] hover:opacity-80"
               >
                 View All →
               </Link>
             </div>
-            <div className="flex-1 divide-y divide-slate-700/50">
+            <div className="flex-1 divide-y divide-[var(--ds-border-muted)]">
               {loading.marketMoving ? (
                 <div className="p-4 space-y-3">
                   {[1, 2, 3].map((i) => (
                     <div key={i} className="space-y-1.5 animate-pulse">
                       <div className="h-4 w-24 rounded bg-red-950/50 border border-red-900/30" />
-                      <div className="h-3.5 w-full rounded bg-slate-700" />
-                      <div className="h-3 w-1/2 rounded bg-slate-700/70" />
+                      <div className="h-3.5 w-full rounded bg-[var(--ds-bg-card-elevated)]" />
+                      <div className="h-3 w-1/2 rounded bg-[var(--ds-bg-card-elevated)]/70" />
                     </div>
                   ))}
                 </div>
               ) : marketMoving.length === 0 ? (
                 <div className="p-6 text-center">
-                  <p className="text-sm text-slate-500">No high or medium-impact articles in the last 24 hours.</p>
+                  <p className="text-sm text-[var(--ds-text-muted)]">No high or medium-impact articles in the last 24 hours.</p>
                   <Link
                     href="/news?market_moving=true"
-                    className="mt-2 inline-block text-xs text-sky-400 hover:text-sky-300"
+                    className="mt-2 inline-block text-xs text-[var(--ds-text-accent)] hover:opacity-80"
                   >
                     Browse all market-moving news →
                   </Link>
@@ -1069,7 +1070,7 @@ export default function HomePage() {
                     ? "hover:bg-red-950/20"
                     : article.impact_level === "medium"
                     ? "hover:bg-amber-950/15"
-                    : "hover:bg-slate-700/30";
+                    : "hover:bg-[var(--ds-bg-card-elevated)]/30";
                   return (
                     <div key={article.id} className={`px-4 py-3 ${rowBg}`}>
                       {/* Impact badge with popover */}
@@ -1082,18 +1083,18 @@ export default function HomePage() {
                         href={article.source_url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="block text-sm text-slate-100 hover:text-sky-300 leading-snug font-medium line-clamp-2"
+                        className="block text-sm text-[var(--ds-text-primary)] hover:text-[var(--ds-text-accent)] leading-snug font-medium line-clamp-2"
                       >
                         {article.headline}
                       </a>
                       {/* Reason */}
                       {article.impact_reason && (
-                        <p className="mt-1 text-xs text-slate-400 line-clamp-1">{article.impact_reason}</p>
+                        <p className="mt-1 text-xs text-[var(--ds-text-muted)] line-clamp-1">{article.impact_reason}</p>
                       )}
                       <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs text-slate-500">{timeAgo(article.published_at)}</span>
+                        <span className="text-xs text-[var(--ds-text-muted)]">{timeAgo(article.published_at)}</span>
                         {article.expected_price_move && (
-                          <span className="rounded bg-slate-700/60 px-1 py-0.5 text-[10px] font-mono text-slate-400">
+                          <span className="rounded bg-[var(--ds-bg-card-elevated)]/60 px-1 py-0.5 text-[10px] font-mono text-[var(--ds-text-muted)]">
                             {article.expected_price_move}
                           </span>
                         )}
@@ -1101,7 +1102,7 @@ export default function HomePage() {
                           <Link
                             key={t}
                             href={`/security/${t}`}
-                            className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 inline-flex"
+                            className="text-[var(--ds-text-accent)] hover:underline inline-flex"
                           >
                             <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
                               {t}
@@ -1112,7 +1113,7 @@ export default function HomePage() {
                           <Link
                             key={sym}
                             href={`/security/${sym}`}
-                            className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 inline-flex"
+                            className="text-[var(--ds-text-accent)] hover:underline inline-flex"
                           >
                             <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
                               {sym}
@@ -1128,22 +1129,22 @@ export default function HomePage() {
           </div>
 
           {/* 39.34 — Latest News with subtle impact badges */}
-          <div className="rounded-xl border border-slate-700 bg-slate-800/60 overflow-hidden">
-            <div className="px-4 py-3 border-b border-slate-700 bg-slate-800 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-200">
+          <div className="rounded-xl border border-[var(--ds-border-muted)] bg-[var(--ds-bg-card-elevated)]/60 overflow-hidden">
+            <div className="px-4 py-3 border-b border-[var(--ds-border-muted)] bg-[var(--ds-bg-card)] flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-[var(--ds-text-primary)]">
                 📰 Latest News · DB Parent Companies
               </h3>
-              <Link href="/news" className="text-xs text-sky-400 hover:text-sky-300">
+              <Link href="/news" className="text-xs text-[var(--ds-text-accent)] hover:opacity-80">
                 More News →
               </Link>
             </div>
-            <div className="divide-y divide-slate-700/60">
+            <div className="divide-y divide-[var(--ds-border-muted)]">
               {loading.news ? (
                 <div className="p-4">
                   <TableRowsSkeleton rows={6} columns={2} />
                 </div>
               ) : news.length === 0 ? (
-                <p className="p-4 text-sm text-slate-500">No news available</p>
+                <p className="p-4 text-sm text-[var(--ds-text-muted)]">No news available</p>
               ) : (
                 news.map((article) => {
                   const cfg = impactCfg(article.impact_level);
@@ -1155,7 +1156,7 @@ export default function HomePage() {
                           ? "hover:bg-red-950/15 border-l-2 border-l-red-700/60"
                           : article.impact_level === "medium"
                           ? "hover:bg-amber-950/10 border-l-2 border-l-amber-700/50"
-                          : "hover:bg-slate-700/30"
+                          : "hover:bg-[var(--ds-bg-card-elevated)]/30"
                       }`}
                     >
                       <div className="flex-1 min-w-0">
@@ -1163,7 +1164,7 @@ export default function HomePage() {
                     href={article.source_url ?? "#"}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="block text-sm text-slate-100 hover:text-sky-300 leading-snug font-medium line-clamp-1"
+                    className="block text-sm text-[var(--ds-text-primary)] hover:text-[var(--ds-text-accent)] leading-snug font-medium line-clamp-1"
                           title={article.headline}
                         >
                           {cfg && (
@@ -1174,14 +1175,14 @@ export default function HomePage() {
                           {article.headline}
                         </a>
                         <div className="flex items-center gap-2 mt-0.5">
-                          <span className="text-xs text-slate-500">{article.source_name ?? ""}</span>
-                          <span className="text-xs text-slate-600">·</span>
-                          <span className="text-xs text-slate-500">{timeAgo(article.published_at)}</span>
+                          <span className="text-xs text-[var(--ds-text-muted)]">{article.source_name ?? ""}</span>
+                          <span className="text-xs text-[var(--ds-text-muted)]">·</span>
+                          <span className="text-xs text-[var(--ds-text-muted)]">{timeAgo(article.published_at)}</span>
                           {article.tagged_symbols.slice(0, 4).map((sym) => (
                             <Link
                               key={sym}
                               href={`/security/${sym}`}
-                              className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 inline-flex"
+                              className="text-[var(--ds-text-accent)] hover:underline inline-flex"
                             >
                               <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
                                 {sym}

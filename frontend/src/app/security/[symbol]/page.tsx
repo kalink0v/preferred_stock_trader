@@ -263,7 +263,7 @@ function HeroSection({ sec }: { sec: SecurityDetail }) {
         {sec.common_stock_symbol && (
           <Link
             href={`/stock/${sec.common_stock_symbol}`}
-            className="text-xs text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 shrink-0"
+            className="text-xs text-[var(--ds-text-accent)] hover:underline shrink-0"
           >
             {sec.common_stock_symbol} common →
           </Link>
@@ -971,7 +971,7 @@ function ImpactBadge({ article, cfg }: { article: NewsItem; cfg: ImpactBadgeCfg 
                     key={t}
                     href={`/security/${t}`}
                     onClick={() => setOpen(false)}
-                    className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 inline-flex"
+                    className="text-[var(--ds-text-accent)] hover:underline inline-flex"
                   >
                     <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
                       {t}
@@ -1007,7 +1007,7 @@ function NewsArticleCard({ article }: { article: NewsItem }) {
         href={article.source_url}
         target="_blank"
         rel="noopener noreferrer"
-        className="block text-sm font-medium leading-snug text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+        className="block text-sm font-medium leading-snug text-[var(--ds-text-accent)] hover:underline"
       >
         {article.headline}
       </a>
@@ -1019,7 +1019,7 @@ function NewsArticleCard({ article }: { article: NewsItem }) {
             <Link
               key={t}
               href={`/security/${t}`}
-              className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 inline-flex"
+              className="text-[var(--ds-text-accent)] hover:underline inline-flex"
             >
               <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
                 {t}
@@ -1036,7 +1036,7 @@ function NewsArticleCard({ article }: { article: NewsItem }) {
           href={article.source_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="ml-auto text-xs text-slate-500 dark:text-slate-400 hover:text-sky-300"
+          className="ml-auto text-xs text-[var(--ds-text-muted)] hover:text-[var(--ds-text-accent)]"
         >
           Read →
         </a>
@@ -1100,7 +1100,7 @@ function NewsSection({ sec }: { sec: SecurityDetail }) {
       </button>
       <Link
         href={`/news?symbol=${encodeURIComponent(sec.symbol)}${marketMoving ? "&market_moving=true" : ""}`}
-        className="whitespace-nowrap text-xs text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+        className="whitespace-nowrap text-xs text-[var(--ds-text-accent)] hover:underline"
       >
         View All →
       </Link>
@@ -1176,7 +1176,7 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
         action={
           <Link
             href={`/sec-filings?symbol=${encodeURIComponent(sec.symbol)}`}
-            className="whitespace-nowrap text-xs text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+            className="whitespace-nowrap text-xs text-[var(--ds-text-accent)] hover:underline"
           >
             View All SEC Filings →
           </Link>
@@ -1238,7 +1238,7 @@ function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
                           <Link
                             key={ticker}
                             href={`/security/${ticker}`}
-                            className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300 inline-flex"
+                            className="text-[var(--ds-text-accent)] hover:underline inline-flex"
                           >
                             <Badge variant="ticker" className="px-1.5 py-0.5 font-mono text-[10px]">
                               {ticker}
@@ -1708,14 +1708,14 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
               Read-only mode.{" "}
               <Link
                 href={`/login?callbackUrl=${authLinksTarget}`}
-                className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+                className="text-[var(--ds-text-accent)] hover:underline"
               >
                 Log in
               </Link>{" "}
               or{" "}
               <Link
                 href={`/register?callbackUrl=${authLinksTarget}`}
-                className="text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+                className="text-[var(--ds-text-accent)] hover:underline"
               >
                 register
               </Link>{" "}
