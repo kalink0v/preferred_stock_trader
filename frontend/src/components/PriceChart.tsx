@@ -585,6 +585,39 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
     };
   }, []);
 
+  // Re-theme chart when dark/light theme changes (T6E.5.1)
+  useEffect(() => {
+    const applyChartTheme = () => {
+      if (!chartRef.current) return;
+      const isDark = document.documentElement.classList.contains("dark");
+      chartRef.current.applyOptions({
+        layout: {
+          background: { color: isDark ? "#0f172a" : "#ffffff" },
+          textColor: isDark ? "#94a3b8" : "#374151",
+        },
+        grid: {
+          vertLines: { color: isDark ? "#1e293b" : "#e5e7eb" },
+          horzLines: { color: isDark ? "#1e293b" : "#e5e7eb" },
+        },
+        crosshair: {
+          vertLine: { color: isDark ? "#475569" : "#9ca3af" },
+          horzLine: { color: isDark ? "#475569" : "#9ca3af" },
+        },
+        timeScale: { borderColor: isDark ? "#334155" : "#d1d5db" },
+        rightPriceScale: { borderColor: isDark ? "#334155" : "#d1d5db" },
+      });
+    };
+
+    applyChartTheme();
+    const observer = new MutationObserver((mutations) => {
+      mutations.forEach((m) => {
+        if (m.attributeName === "class") applyChartTheme();
+      });
+    });
+    observer.observe(document.documentElement, { attributes: true });
+    return () => observer.disconnect();
+  }, []);
+
   // Toggle chart type
   useEffect(() => {
     if (!candleSeriesRef.current || !lineSeriesRef.current) return;

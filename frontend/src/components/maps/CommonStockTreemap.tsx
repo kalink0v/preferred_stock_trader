@@ -314,18 +314,18 @@ export default function CommonStockTreemap() {
   return (
     <section className="space-y-5">
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_260px]">
-        <div className="rounded-xl border border-slate-700 bg-slate-900 px-5 py-4">
+        <div className="rounded-xl border border-[var(--ds-border-muted)] bg-[var(--ds-bg-card)] px-5 py-4">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <h2 className="text-lg font-semibold text-white">Common Stock Heatmap</h2>
-              <p className="mt-1 text-sm text-slate-400">
+              <h2 className="text-lg font-semibold text-[var(--ds-text-primary)]">Common Stock Heatmap</h2>
+              <p className="mt-1 text-sm text-[var(--ds-text-muted)]">
                 One tile per parent company, grouped by GICS industry and linked to the common-stock detail page.
               </p>
             </div>
             <button
               type="button"
               onClick={() => void fetchMapData()}
-              className="rounded-md border border-slate-600 bg-slate-800 px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:bg-slate-700"
+              className="rounded-md border border-[var(--ds-border-default)] bg-[var(--ds-bg-card-elevated)] px-3 py-1.5 text-xs font-medium text-[var(--ds-text-secondary)] transition hover:bg-[var(--ds-bg-input)]"
             >
               Refresh
             </button>
@@ -333,13 +333,13 @@ export default function CommonStockTreemap() {
 
           <div className="mt-4 grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             <label className="block">
-              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
+              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-[var(--ds-text-muted)]">
                 Color By
               </span>
               <select
                 value={colorMode}
                 onChange={(event) => setColorMode(event.target.value as ColorMode)}
-                className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-sky-500"
+                className="w-full rounded-md border border-[var(--ds-border-muted)] bg-[var(--ds-bg-input)] px-3 py-2 text-sm text-[var(--ds-text-primary)] outline-none transition focus:border-[var(--ds-text-accent)]"
               >
                 <option value="change_pct">Change %</option>
                 <option value="avg_preferred_cy">Avg Preferred CY</option>
@@ -347,29 +347,29 @@ export default function CommonStockTreemap() {
             </label>
 
             <label className="block">
-              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-slate-500">
+              <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-[var(--ds-text-muted)]">
                 Size By
               </span>
               <select
                 value={sizeMode}
                 onChange={(event) => setSizeMode(event.target.value as SizeMode)}
-                className="w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none transition focus:border-sky-500"
+                className="w-full rounded-md border border-[var(--ds-border-muted)] bg-[var(--ds-bg-input)] px-3 py-2 text-sm text-[var(--ds-text-primary)] outline-none transition focus:border-[var(--ds-text-accent)]"
               >
                 <option value="market_cap">Market Cap</option>
                 <option value="preferred_count">Preferred Issue Count</option>
               </select>
             </label>
 
-            <div className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2">
-              <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Coverage</div>
-              <div className="mt-1 text-sm text-slate-200">
+            <div className="rounded-md border border-[var(--ds-border-muted)] bg-[var(--ds-bg-input)] px-3 py-2">
+              <div className="text-xs font-medium uppercase tracking-wide text-[var(--ds-text-muted)]">Coverage</div>
+              <div className="mt-1 text-sm text-[var(--ds-text-secondary)]">
                 {activeData.length} companies across {industryCount} industries
               </div>
             </div>
 
-            <div className="rounded-md border border-slate-700 bg-slate-950 px-3 py-2">
-              <div className="text-xs font-medium uppercase tracking-wide text-slate-500">Legend</div>
-              <div className="mt-2 flex items-center gap-2 text-xs text-slate-300">
+            <div className="rounded-md border border-[var(--ds-border-muted)] bg-[var(--ds-bg-input)] px-3 py-2">
+              <div className="text-xs font-medium uppercase tracking-wide text-[var(--ds-text-muted)]">Legend</div>
+              <div className="mt-2 flex items-center gap-2 text-xs text-[var(--ds-text-secondary)]">
                 {colorMode === "change_pct" ? (
                   <>
                     <span>-3%</span>
@@ -388,27 +388,27 @@ export default function CommonStockTreemap() {
           </div>
 
           {error && (
-            <div className="mt-4 rounded-md border border-amber-700/50 bg-amber-950/30 px-3 py-2 text-sm text-amber-200">
+            <div className="mt-4 rounded-md border border-[var(--ds-status-warning)]/50 bg-[var(--ds-status-warning)]/10 px-3 py-2 text-sm text-[var(--ds-status-warning)]">
               {error}
             </div>
           )}
 
           {!usingSampleData && mapData.length > 0 && quoteCoverage === 0 && (
-            <div className="mt-4 rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-300">
+            <div className="mt-4 rounded-md border border-[var(--ds-border-muted)] bg-[var(--ds-bg-input)] px-3 py-2 text-sm text-[var(--ds-text-secondary)]">
               Live quote fields are currently unavailable, so change-based coloring may appear neutral.
             </div>
           )}
 
           {!usingSampleData && mapData.length > 0 && sizeMode === "market_cap" && marketCapCoverage === 0 && (
-            <div className="mt-4 rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-300">
+            <div className="mt-4 rounded-md border border-[var(--ds-border-muted)] bg-[var(--ds-bg-input)] px-3 py-2 text-sm text-[var(--ds-text-secondary)]">
               Market-cap sizing is currently missing from the live feed. Switch to preferred-issue count for a more informative layout.
             </div>
           )}
         </div>
 
-        <div className="rounded-xl border border-slate-700 bg-slate-900 px-5 py-4">
-          <h3 className="text-sm font-semibold uppercase tracking-wide text-slate-400">How To Read It</h3>
-          <ul className="mt-3 space-y-3 text-sm text-slate-300">
+        <div className="rounded-xl border border-[var(--ds-border-muted)] bg-[var(--ds-bg-card)] px-5 py-4">
+          <h3 className="text-sm font-semibold uppercase tracking-wide text-[var(--ds-text-muted)]">How To Read It</h3>
+          <ul className="mt-3 space-y-3 text-sm text-[var(--ds-text-secondary)]">
             <li>Each tile is a unique parent common stock.</li>
             <li>Industries are grouped into larger treemap blocks.</li>
             <li>Hover to see quote, yield, and preferred-issue details.</li>
@@ -419,14 +419,14 @@ export default function CommonStockTreemap() {
         </div>
       </div>
 
-      <div className="rounded-xl border border-slate-700 bg-slate-900 px-3 py-3 sm:px-4">
+      <div className="rounded-xl border border-[var(--ds-border-muted)] bg-[var(--ds-bg-card)] px-3 py-3 sm:px-4">
         <div
           ref={ref}
-          className="relative w-full overflow-hidden rounded-lg border border-slate-800 bg-[#0b0f14]"
+          className="relative w-full overflow-hidden rounded-lg border border-[var(--ds-border-default)] bg-[var(--ds-bg-page)]"
           style={{ height }}
         >
           {loading && mapData.length === 0 ? (
-            <div className="grid h-full place-items-center text-sm text-slate-400">
+            <div className="grid h-full place-items-center text-sm text-[var(--ds-text-muted)]">
               Loading common-stock map data...
             </div>
           ) : (
@@ -434,7 +434,7 @@ export default function CommonStockTreemap() {
               {layout.groups.map((group) => (
                 <div
                   key={group.data.name}
-                  className="pointer-events-none absolute rounded-md border border-slate-700/80 bg-slate-950/30"
+                  className="pointer-events-none absolute rounded-md border border-[var(--ds-border-muted)]/80 bg-[var(--ds-bg-input)]/30"
                   style={{
                     left: group.x0,
                     top: group.y0,
@@ -443,7 +443,7 @@ export default function CommonStockTreemap() {
                     transition: "all 500ms ease",
                   }}
                 >
-                  <div className="truncate px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                  <div className="truncate px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-[var(--ds-text-muted)]">
                     {group.data.name}
                   </div>
                 </div>
@@ -513,47 +513,47 @@ export default function CommonStockTreemap() {
 
       {tooltip && (
         <div
-          className="pointer-events-none fixed z-50 w-[260px] rounded-lg border border-slate-700 bg-slate-950/95 px-3 py-2 shadow-2xl"
+          className="pointer-events-none fixed z-50 w-[260px] rounded-lg border border-[var(--ds-border-muted)] bg-[var(--ds-bg-card-elevated)]/95 px-3 py-2 shadow-2xl"
           style={{
             left: Math.min(tooltip.x + 16, viewportWidth - 280),
             top: Math.max(tooltip.y + 16, 16),
           }}
         >
           <div className="flex items-center justify-between gap-3">
-            <div className="font-mono text-base font-semibold text-slate-100">
+            <div className="font-mono text-base font-semibold text-[var(--ds-text-primary)]">
               {tooltip.stock.common_stock_symbol}
             </div>
-            <div className="text-xs text-slate-400">
+            <div className="text-xs text-[var(--ds-text-muted)]">
               {tooltip.stock.gics_industry ?? "Unclassified"}
             </div>
           </div>
-          <div className="mt-1 truncate text-sm text-slate-300">
+          <div className="mt-1 truncate text-sm text-[var(--ds-text-secondary)]">
             {tooltip.stock.company_name ?? "Unknown company"}
           </div>
           <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
             <div>
-              <div className="text-slate-500">Price</div>
-              <div className="text-slate-200">{formatPrice(tooltip.stock.common_stock_price)}</div>
+              <div className="text-[var(--ds-text-muted)]">Price</div>
+              <div className="text-[var(--ds-text-secondary)]">{formatPrice(tooltip.stock.common_stock_price)}</div>
             </div>
             <div>
-              <div className="text-slate-500">Change %</div>
-              <div className="text-slate-200">{formatPercent(tooltip.stock.common_stock_change_pct)}</div>
+              <div className="text-[var(--ds-text-muted)]">Change %</div>
+              <div className="text-[var(--ds-text-secondary)]">{formatPercent(tooltip.stock.common_stock_change_pct)}</div>
             </div>
             <div>
-              <div className="text-slate-500">Market Cap</div>
-              <div className="text-slate-200">{formatMarketCap(tooltip.stock.market_cap)}</div>
+              <div className="text-[var(--ds-text-muted)]">Market Cap</div>
+              <div className="text-[var(--ds-text-secondary)]">{formatMarketCap(tooltip.stock.market_cap)}</div>
             </div>
             <div>
-              <div className="text-slate-500">Preferred Count</div>
-              <div className="text-slate-200">{tooltip.stock.preferred_count}</div>
+              <div className="text-[var(--ds-text-muted)]">Preferred Count</div>
+              <div className="text-[var(--ds-text-secondary)]">{tooltip.stock.preferred_count}</div>
             </div>
             <div>
-              <div className="text-slate-500">Avg Preferred CY</div>
-              <div className="text-slate-200">{formatPercent(tooltip.stock.avg_preferred_cy)}</div>
+              <div className="text-[var(--ds-text-muted)]">Avg Preferred CY</div>
+              <div className="text-[var(--ds-text-secondary)]">{formatPercent(tooltip.stock.avg_preferred_cy)}</div>
             </div>
             <div>
-              <div className="text-slate-500">Avg Preferred YTW</div>
-              <div className="text-slate-200">{formatPercent(tooltip.stock.avg_preferred_ytw)}</div>
+              <div className="text-[var(--ds-text-muted)]">Avg Preferred YTW</div>
+              <div className="text-[var(--ds-text-secondary)]">{formatPercent(tooltip.stock.avg_preferred_ytw)}</div>
             </div>
           </div>
         </div>
