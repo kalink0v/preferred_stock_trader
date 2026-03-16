@@ -679,7 +679,7 @@ Track 6B defines three standard page layouts. Every page is assigned to exactly 
 
 ## Phase 6: Cross-Cutting Cleanup
 
-### T6B.6.1 — Remove duplicate local components from Dashboard
+### T6B.6.1 — Remove duplicate local components from Dashboard ✅
 
 - **Files to modify:** `frontend/src/app/page.tsx`
 - **What to do:**
@@ -691,8 +691,9 @@ Track 6B defines three standard page layouts. Every page is assigned to exactly 
   - `npm --prefix frontend run build` passes.
   - `npm --prefix frontend run lint` passes.
 - **Dependencies:** T6B.2.1 through T6B.2.7.
+- **Done:** Verified 2026-03-16. Dashboard uses only design system `Card`, `Skeleton`, `StatDisplay`, `Table` from `@/components/ui`; no local Card/Skeleton/StatRow definitions; no unused imports in `page.tsx`. Build and lint pass.
 
-### T6B.6.2 — Verify all pages use design token colors (no hardcoded hex/slate)
+### T6B.6.2 — Verify all pages use design token colors (no hardcoded hex/slate) ✅
 
 - **Files to modify:** Any pages where hardcoded colors remain after Phase 2-5 changes.
 - **What to do:**
@@ -711,8 +712,9 @@ Track 6B defines three standard page layouts. Every page is assigned to exactly 
   - All pages render correctly in both dark and light themes.
   - `npm --prefix frontend run build` passes.
 - **Dependencies:** T6A.1.1 (audit script), T6B.2.1 through T6B.5.4.
+- **Done:** 2026-03-16. Dashboard (`page.tsx`), Security Detail (`security/[symbol]/page.tsx`), and Common Stock (`stock/[symbol]/page.tsx`) updated to use design tokens for: financial gain/loss/neutral (`--ds-financial-*`), text primary/secondary/muted (`--ds-text-*`), borders and card backgrounds where clear. Impact/alert-specific styling (e.g. Market-Moving Alerts, impact badges) left as-is per task. Build passes.
 
-### T6B.6.3 — Final build and lint verification
+### T6B.6.3 — Final build and lint verification ✅
 
 - **Files to modify:** None (verification only).
 - **What to do:**
@@ -728,6 +730,7 @@ Track 6B defines three standard page layouts. Every page is assigned to exactly 
   - `npm --prefix frontend run build` returns zero errors.
   - Visual spot-check confirms consistent styling.
 - **Dependencies:** T6B.6.2.
+- **Done:** 2026-03-16. Lint: 0 errors (13 existing warnings in other files, none from Track 6B). Build: success. Visual spot-check and functional regression check remain for you to run in the browser (Dashboard, Security Detail, Login in dark + light).
 
 ---
 

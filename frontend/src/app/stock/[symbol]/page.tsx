@@ -123,7 +123,7 @@ function securityTypeBadge(type: string | null, fiType: string | null): string {
 // ---------------------------------------------------------------------------
 
 function SkeletonBlock({ h = "h-5", w = "w-full" }: { h?: string; w?: string }) {
-  return <div className={`animate-pulse rounded bg-slate-700 ${h} ${w}`} />;
+  return <div className={`animate-pulse rounded bg-[var(--ds-border-muted)] ${h} ${w}`} />;
 }
 
 // ---------------------------------------------------------------------------
@@ -239,13 +239,13 @@ function PreferredIssuesTable({ symbol }: PreferredIssuesTableProps) {
       )}
 
       {error && !loading && (
-        <div className="text-red-400 text-sm py-4 text-center">
+        <div className="text-[var(--ds-status-error)] text-sm py-4 text-center">
           Failed to load preferred issues: {error}
         </div>
       )}
 
       {!loading && !error && issues.length === 0 && (
-        <div className="text-slate-500 text-sm py-4 text-center">
+        <div className="text-[var(--ds-text-muted)] text-sm py-4 text-center">
           No preferred issues found for {symbol}.
         </div>
       )}
@@ -273,7 +273,7 @@ function PreferredIssuesTable({ symbol }: PreferredIssuesTableProps) {
                 return (
                   <Table.Row
                     key={issue.symbol}
-                    className={idx % 2 === 0 ? undefined : "bg-slate-800/20"}
+                    className={idx % 2 === 0 ? undefined : "bg-[var(--ds-bg-card-elevated)]/20"}
                   >
                     <Table.Cell>
                       <Link
@@ -283,19 +283,19 @@ function PreferredIssuesTable({ symbol }: PreferredIssuesTableProps) {
                         {issue.symbol}
                       </Link>
                     </Table.Cell>
-                    <Table.Cell className="text-right font-mono text-slate-200">
+                    <Table.Cell className="text-right font-mono text-[var(--ds-text-primary)]">
                       {fmtPrice(issue.last)}
                     </Table.Cell>
-                    <Table.Cell className="text-right font-mono text-emerald-400">
+                    <Table.Cell className="text-right font-mono text-[var(--ds-financial-gain)]">
                       {issue.cy != null ? fmtPct(issue.cy) : "—"}
                     </Table.Cell>
                     <Table.Cell className="text-right font-mono text-sky-400">
                       {issue.ytw != null ? fmtPct(issue.ytw) : "—"}
                     </Table.Cell>
-                    <Table.Cell className="text-xs text-slate-300">
+                    <Table.Cell className="text-xs text-[var(--ds-text-secondary)]">
                       {fmtDate(issue.call_date)}
                     </Table.Cell>
-                    <Table.Cell className="text-xs text-slate-300">
+                    <Table.Cell className="text-xs text-[var(--ds-text-secondary)]">
                       {fmtDate(issue.maturity_date)}
                     </Table.Cell>
                     <Table.Cell>
@@ -309,7 +309,7 @@ function PreferredIssuesTable({ symbol }: PreferredIssuesTableProps) {
               </Table.Body>
             </Table.Table>
           </Table>
-          <p className="mt-3 text-xs text-slate-500">{issues.length} issue{issues.length !== 1 ? "s" : ""}</p>
+          <p className="mt-3 text-xs text-[var(--ds-text-muted)]">{issues.length} issue{issues.length !== 1 ? "s" : ""}</p>
         </div>
       )}
     </Card>
@@ -365,17 +365,17 @@ export default function CommonStockPage() {
   const changePct = stockData?.change_pct ?? null;
   const netChange = stockData?.net_change ?? null;
   const isPositive = (changePct ?? 0) >= 0;
-  const changeColor = isPositive ? "text-emerald-400" : "text-red-400";
+  const changeColor = isPositive ? "text-[var(--ds-financial-gain)]" : "text-[var(--ds-financial-loss)]";
   const changeArrow = isPositive ? "▲" : "▼";
 
   return (
     <PageShell variant="detail">
       <div className="space-y-6">
         {/* Breadcrumb */}
-        <nav className="flex items-center gap-1.5 text-xs text-slate-500">
-          <Link href="/" className="hover:text-slate-300 transition-colors">Home</Link>
+        <nav className="flex items-center gap-1.5 text-xs text-[var(--ds-text-muted)]">
+          <Link href="/" className="hover:text-[var(--ds-text-secondary)] transition-colors">Home</Link>
           <span>/</span>
-          <span className="text-slate-300">{symbol}</span>
+          <span className="text-[var(--ds-text-secondary)]">{symbol}</span>
         </nav>
 
         {/* Hero Section */}
@@ -387,9 +387,9 @@ export default function CommonStockPage() {
               <SkeletonBlock h="h-7" w="w-48" />
             </div>
           ) : error ? (
-            <div className="text-red-400">
+            <div className="text-[var(--ds-status-error)]">
               <p className="font-medium">Failed to load {symbol}</p>
-              <p className="text-sm mt-1 text-red-300">{error}</p>
+              <p className="text-sm mt-1 text-[var(--ds-status-error)]">{error}</p>
               <button
                 onClick={() => {
                   setLoading(true);
@@ -406,7 +406,7 @@ export default function CommonStockPage() {
                     })
                     .finally(() => setLoading(false));
                 }}
-                className="mt-3 px-3 py-1.5 text-xs bg-slate-700 hover:bg-slate-600 rounded border border-slate-600 text-slate-200 transition-colors"
+                className="mt-3 px-3 py-1.5 text-xs bg-[var(--ds-bg-input)] hover:opacity-90 rounded border border-[var(--ds-border-default)] text-[var(--ds-text-primary)] transition-colors"
               >
                 Retry
               </button>
@@ -424,15 +424,15 @@ export default function CommonStockPage() {
                 {stockData.industry && <Badge variant="ticker">{stockData.industry}</Badge>}
               </div>
               {stockData.company_name && (
-                <p className="mt-1 text-slate-400 text-base">{stockData.company_name}</p>
+                <p className="mt-1 text-[var(--ds-text-secondary)] text-base">{stockData.company_name}</p>
               )}
               <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 {price != null ? (
-                  <span className="text-2xl font-semibold font-mono text-slate-100">
+                  <span className="text-2xl font-semibold font-mono text-[var(--ds-text-primary)]">
                     ${price.toFixed(2)}
                   </span>
                 ) : (
-                  <span className="text-2xl font-semibold text-slate-500">—</span>
+                  <span className="text-2xl font-semibold text-[var(--ds-text-muted)]">—</span>
                 )}
                 {changePct != null && (
                   <span className={`text-base font-medium ${changeColor}`}>

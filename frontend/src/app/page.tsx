@@ -264,8 +264,8 @@ function timeAgo(iso: string | null): string {
 }
 
 function pctColor(v: number | null | undefined): string {
-  if (v == null) return "text-slate-400";
-  return v >= 0 ? "text-emerald-400" : "text-red-400";
+  if (v == null) return "text-[var(--ds-financial-neutral)]";
+  return v >= 0 ? "text-[var(--ds-financial-gain)]" : "text-[var(--ds-financial-loss)]";
 }
 
 function pctTrend(v: number | null | undefined): "gain" | "loss" | "neutral" {
@@ -439,22 +439,22 @@ function BreadthBar({
 
   return (
     <div className="flex items-center gap-3">
-      <span className="w-48 shrink-0 text-sm text-slate-300">{label}</span>
+      <span className="w-48 shrink-0 text-sm text-[var(--ds-text-secondary)]">{label}</span>
       <div className="flex flex-1 h-4 rounded overflow-hidden">
         <div
-          className="bg-emerald-500 transition-all"
+          className="bg-[var(--ds-financial-gain)] transition-all"
           style={{ width: `${leftPct}%` }}
         />
-        <div className="w-px bg-slate-900" />
+        <div className="w-px bg-[var(--ds-bg-card)]" />
         <div
-          className="bg-red-500 transition-all"
+          className="bg-[var(--ds-financial-loss)] transition-all"
           style={{ width: `${rightPct}%` }}
         />
       </div>
-      <span className="w-36 shrink-0 text-right text-xs text-slate-300">
-        <span className="text-emerald-400">{left.toLocaleString()} {leftLabel}</span>
+      <span className="w-36 shrink-0 text-right text-xs text-[var(--ds-text-secondary)]">
+        <span className="text-[var(--ds-financial-gain)]">{left.toLocaleString()} {leftLabel}</span>
         {" / "}
-        <span className="text-red-400">{right.toLocaleString()} {rightLabel}</span>
+        <span className="text-[var(--ds-financial-loss)]">{right.toLocaleString()} {rightLabel}</span>
       </span>
     </div>
   );
@@ -982,12 +982,12 @@ export default function HomePage() {
                       <Table.Cell
                         className={`text-right text-xs ${
                           b.change == null
-                            ? "text-slate-500"
+                            ? "text-[var(--ds-text-muted)]"
                             : b.change > 0
-                            ? "text-emerald-400"
+                            ? "text-[var(--ds-financial-gain)]"
                             : b.change < 0
-                            ? "text-red-400"
-                            : "text-slate-500"
+                            ? "text-[var(--ds-financial-loss)]"
+                            : "text-[var(--ds-text-muted)]"
                         }`}
                       >
                         {b.change != null
