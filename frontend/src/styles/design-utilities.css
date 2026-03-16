@@ -86,6 +86,17 @@
   color: var(--ds-text-muted);
 }
 
+/* Override .ds-caption color when delta/trend is gain/loss/neutral (e.g. StatDisplay delta) */
+.ds-caption.ds-caption-tone-gain {
+  color: var(--ds-financial-gain);
+}
+.ds-caption.ds-caption-tone-loss {
+  color: var(--ds-financial-loss);
+}
+.ds-caption.ds-caption-tone-neutral {
+  color: var(--ds-financial-neutral);
+}
+
 .ds-data {
   font-size: var(--ds-type-data-value-size);
   line-height: var(--ds-type-data-value-line-height);
