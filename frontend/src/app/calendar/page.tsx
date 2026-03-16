@@ -130,6 +130,15 @@ const TIER_DATE_COLOR: Record<DayTier, string> = {
   future:   "text-slate-200",
 };
 
+/** Compact tier styling for grid cells */
+const TIER_CELL_BG: Record<DayTier, string> = {
+  today:    "bg-amber-500/15 hover:bg-amber-500/25 ring-2 ring-amber-500/60",
+  tomorrow: "bg-amber-500/8 hover:bg-amber-500/15 ring-2 ring-amber-400/40",
+  soon:     "bg-amber-400/5 hover:bg-amber-400/10",
+  past:     "bg-slate-800/40 hover:bg-slate-800/50 opacity-70",
+  future:   "bg-slate-800/60 hover:bg-slate-800/80",
+};
+
 // ---------------------------------------------------------------------------
 // Dividend day accordion
 // ---------------------------------------------------------------------------
@@ -366,6 +375,34 @@ function shortMonthLabel(year: number, month: number): string {
   return new Date(year, month - 1, 1).toLocaleDateString("en-US", { month: "short", year: "numeric" });
 }
 
+/** Returns 5-column (Mon–Fri) week rows for the given month. Weekend days omitted. */
+function buildWeeks(year: number, month: number): (string | null)[][] {
+  const weekMap = new Map<string, (string | null)[]>();
+  const lastDay = new Date(year, month, 0).getDate();
+
+  for (let d = 1; d <= lastDay; d++) {
+    const date = new Date(year, month - 1, d);
+    const dow = date.getDay();
+    if (dow === 0 || dow === 6) continue;
+
+    const col = dow - 1;
+    const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    const diffToMonday = dow === 0 ? -6 : 1 - dow;
+    const monday = new Date(date);
+    monday.setDate(date.getDate() + diffToMonday);
+    const weekKey = `${monday.getFullYear()}-${String(monday.getMonth() + 1).padStart(2, "0")}-${String(monday.getDate()).padStart(2, "0")}`;
+
+    if (!weekMap.has(weekKey)) {
+      weekMap.set(weekKey, [null, null, null, null, null]);
+    }
+    const row = weekMap.get(weekKey)!;
+    row[col] = dateStr;
+  }
+
+  const sortedKeys = Array.from(weekMap.keys()).sort();
+  return sortedKeys.map((k) => weekMap.get(k)!);
+}
+
 // ---------------------------------------------------------------------------
 // Month navigation bar
 // ---------------------------------------------------------------------------
@@ -430,6 +467,127 @@ function MonthNav({
 }
 
 // ---------------------------------------------------------------------------
+// Calendar grid (5-col Mon–Fri)
+// ---------------------------------------------------------------------------
+
+const WEEKDAY_LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+
+function CalendarGrid({
+  year,
+  month,
+  tab,
+  dividendEvents,
+  earningsEvents,
+  todayStr,
+  tomorrowStr,
+}: {
+  year: number;
+  month: number;
+  tab: "dividends" | "earnings";
+  dividendEvents: Record<string, CalendarDividendEvent[]> | null;
+  earningsEvents: Record<string, CalendarEarningsEvent[]> | null;
+  todayStr: string;
+  tomorrowStr: string;
+}) {
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const weeks = useMemo(() => buildWeeks(year, month), [year, month]);
+  const events = tab === "dividends" ? dividendEvents : earningsEvents;
+
+  const handleCellClick = (dateStr: string | null) => {
+    if (!dateStr) return;
+    setSelectedDate((prev) => (prev === dateStr ? null : dateStr));
+  };
+
+  const getEventCount = (dateStr: string | null): number => {
+    if (!dateStr || !events) return 0;
+    const arr = events[dateStr];
+    return arr ? arr.length : 0;
+  };
+
+  const weekContainsSelected = (week: (string | null)[]) =>
+    selectedDate != null && week.includes(selectedDate);
+
+  return (
+    <div className="grid grid-cols-5 gap-2">
+      {/* Column headers */}
+      <div className="col-span-5 grid grid-cols-5 gap-2">
+        {WEEKDAY_LABELS.map((label) => (
+          <div
+            key={label}
+            className="rounded border border-[var(--ds-border-muted)] bg-slate-800/30 px-2 py-1.5 text-center text-xs font-medium text-[var(--ds-text-muted)]"
+          >
+            {label}
+          </div>
+        ))}
+      </div>
+
+      {/* Week rows + inline expand */}
+      {weeks.map((week, weekIdx) => (
+        <div key={weekIdx} className="col-span-5 grid grid-cols-5 gap-2">
+          {week.map((dateStr, colIdx) => {
+            const tier = dateStr ? getDayTier(dateStr, todayStr, tomorrowStr) : null;
+            const count = getEventCount(dateStr);
+            const dayNum = dateStr ? parseInt(dateStr.slice(-2), 10) : null;
+            const isEmpty = dateStr && count === 0;
+            const isSelected = selectedDate === dateStr;
+
+            return (
+              <button
+                key={colIdx}
+                type="button"
+                onClick={() => handleCellClick(dateStr)}
+                className={`min-h-[4rem] rounded border px-2 py-2 text-left transition-colors ${
+                  !dateStr
+                    ? "cursor-default border-[var(--ds-border-muted)] bg-slate-900/20 opacity-50"
+                    : isEmpty
+                      ? `border-[var(--ds-border-muted)] bg-slate-800/30 hover:bg-slate-800/50 ${TIER_DATE_COLOR[tier!]}`
+                      : `${TIER_CELL_BG[tier!]} border-[var(--ds-border-muted)]`
+                } ${isSelected ? "ring-2 ring-sky-500" : ""}`}
+                disabled={!dateStr}
+              >
+                {dateStr && (
+                  <>
+                    <span className="block text-sm font-semibold">{dayNum}</span>
+                    {count > 0 && (
+                      <span className="mt-0.5 block text-[10px] text-[var(--ds-text-muted)]">
+                        {count} {tab === "dividends" ? "div" : "iss"}
+                      </span>
+                    )}
+                  </>
+                )}
+              </button>
+            );
+          })}
+
+          {/* Inline expand row */}
+          {weekContainsSelected(week) && selectedDate && events?.[selectedDate] && (
+            <div className="col-span-5 mt-1">
+              {tab === "dividends" ? (
+                <DividendDaySection
+                  dateStr={selectedDate}
+                  events={events[selectedDate] as CalendarDividendEvent[]}
+                  defaultOpen={true}
+                  todayStr={todayStr}
+                  tomorrowStr={tomorrowStr}
+                />
+              ) : (
+                <EarningsDaySection
+                  dateStr={selectedDate}
+                  events={events[selectedDate] as CalendarEarningsEvent[]}
+                  defaultOpen={true}
+                  todayStr={todayStr}
+                  tomorrowStr={tomorrowStr}
+                />
+              )}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Main page component
 // ---------------------------------------------------------------------------
 
@@ -474,17 +632,6 @@ export default function CalendarPage() {
       .catch(() => setEarningsError(true))
       .finally(() => setEarningsLoading(false));
   }, [activeTab, year, month]);
-
-  // ── Sorted date lists ──
-  const sortedDividendDates = useMemo(() => {
-    if (!dividendsData?.events) return [];
-    return Object.keys(dividendsData.events).sort();
-  }, [dividendsData]);
-
-  const sortedEarningsDates = useMemo(() => {
-    if (!earningsData?.events) return [];
-    return Object.keys(earningsData.events).sort();
-  }, [earningsData]);
 
   const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const tomorrowStr = useMemo(() => {
@@ -551,24 +698,16 @@ export default function CalendarPage() {
                 <p className="text-sm text-[var(--ds-status-error)]">Failed to load dividend calendar.</p>
               </Card>
             )}
-            {!dividendsLoading && !dividendsError && sortedDividendDates.length === 0 && dividendsData && (
-              <div className="py-16 text-center text-sm text-[var(--ds-text-muted)]">
-                No ex-dividend dates in this month.
-              </div>
-            )}
-            {!dividendsLoading && !dividendsError && sortedDividendDates.length > 0 && (
-              <div className="space-y-2">
-                {sortedDividendDates.map((dateStr) => (
-                  <DividendDaySection
-                    key={dateStr}
-                    dateStr={dateStr}
-                    events={dividendsData!.events[dateStr]}
-                    defaultOpen={dateStr === todayStr || dateStr === tomorrowStr}
-                    todayStr={todayStr}
-                    tomorrowStr={tomorrowStr}
-                  />
-                ))}
-              </div>
+            {!dividendsLoading && !dividendsError && dividendsData && (
+              <CalendarGrid
+                year={year}
+                month={month}
+                tab="dividends"
+                dividendEvents={dividendsData.events}
+                earningsEvents={null}
+                todayStr={todayStr}
+                tomorrowStr={tomorrowStr}
+              />
             )}
           </div>
         )}
@@ -595,24 +734,16 @@ export default function CalendarPage() {
                 <p className="text-sm text-[var(--ds-status-error)]">Failed to load earnings calendar.</p>
               </Card>
             )}
-            {!earningsLoading && !earningsError && sortedEarningsDates.length === 0 && earningsData && (
-              <div className="py-16 text-center text-sm text-[var(--ds-text-muted)]">
-                No earnings report dates in this month.
-              </div>
-            )}
-            {!earningsLoading && !earningsError && sortedEarningsDates.length > 0 && (
-              <div className="space-y-2">
-                {sortedEarningsDates.map((dateStr) => (
-                  <EarningsDaySection
-                    key={dateStr}
-                    dateStr={dateStr}
-                    events={earningsData!.events[dateStr]}
-                    defaultOpen={dateStr === todayStr || dateStr === tomorrowStr}
-                    todayStr={todayStr}
-                    tomorrowStr={tomorrowStr}
-                  />
-                ))}
-              </div>
+            {!earningsLoading && !earningsError && earningsData && (
+              <CalendarGrid
+                year={year}
+                month={month}
+                tab="earnings"
+                dividendEvents={null}
+                earningsEvents={earningsData.events}
+                todayStr={todayStr}
+                tomorrowStr={tomorrowStr}
+              />
             )}
           </div>
         )}
