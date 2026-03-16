@@ -97,22 +97,22 @@
 }
 
 .dark {
-  /* backgrounds */
-  --ds-bg-page: oklch(0.14 0.02 261.325);
-  --ds-bg-card: oklch(0.2 0.02 262.125);
-  --ds-bg-card-elevated: oklch(0.24 0.02 262.125);
-  --ds-bg-input: oklch(0.25 0.02 262.125);
+  /* backgrounds – Tailwind slate (blue-tinted dark) */
+  --ds-bg-page: #020617;       /* slate-950 */
+  --ds-bg-card: #0f172a;       /* slate-900 */
+  --ds-bg-card-elevated: #1e293b; /* slate-800 */
+  --ds-bg-input: #1e293b;       /* slate-800 */
 
   /* text */
-  --ds-text-primary: oklch(0.95 0.004 286.32);
-  --ds-text-secondary: oklch(0.82 0.01 261.29);
-  --ds-text-muted: oklch(0.68 0.01 261.29);
-  --ds-text-accent: oklch(0.76 0.11 252.46);
+  --ds-text-primary: #f1f5f9;    /* slate-100 */
+  --ds-text-secondary: #cbd5e1;  /* slate-300 */
+  --ds-text-muted: #64748b;     /* slate-500 */
+  --ds-text-accent: #38bdf8;     /* sky-400 */
 
   /* borders */
-  --ds-border-default: oklch(0.37 0.02 262.125);
-  --ds-border-muted: oklch(0.3 0.02 262.125);
-  --ds-border-strong: oklch(0.55 0.02 262.125);
+  --ds-border-default: #475569;  /* slate-600 */
+  --ds-border-muted: #334155;    /* slate-700 */
+  --ds-border-strong: #64748b;   /* slate-500 */
 
   /* status */
   --ds-status-success: oklch(0.78 0.16 149.579);
@@ -123,7 +123,7 @@
   /* financial */
   --ds-financial-gain: oklch(0.78 0.16 149.579);
   --ds-financial-loss: oklch(0.74 0.2 25.331);
-  --ds-financial-neutral: oklch(0.72 0.02 262.125);
+  --ds-financial-neutral: #94a3b8; /* slate-400 */
 }
 
 @theme {
