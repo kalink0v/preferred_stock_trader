@@ -4,6 +4,14 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { apiGet } from "@/lib/apiClient";
+import {
+  PageShell,
+  PageHeader,
+  Card,
+  Badge,
+  Button,
+  EmptyState,
+} from "@/components/ui";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -168,6 +176,7 @@ function WhyFlaggedTooltip({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const isHigh = article.impact_level === "high";
 
   useEffect(() => {
     if (!open) return;
@@ -183,50 +192,61 @@ function WhyFlaggedTooltip({
   return (
     <div className="relative inline-block" ref={ref}>
       <button
+        type="button"
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded font-semibold transition-colors cursor-pointer ${cfg.containerCls} ${cfg.textCls}`}
+        className="cursor-pointer"
         title="Why flagged? Click for details"
       >
-        <span>{cfg.icon}</span>
-        <span className="max-w-[140px] truncate">{formatCategory(article.impact_category)}</span>
+        <Badge
+          variant={isHigh ? "loss" : "neutral"}
+          className={
+            isHigh
+              ? "inline-flex items-center gap-1.5 px-2 py-1 text-xs font-semibold"
+              : "inline-flex items-center gap-1.5 px-2 py-1 text-xs font-semibold !bg-[var(--ds-bg-card-elevated)] !text-[var(--ds-status-warning)] !border-[var(--ds-status-warning)]"
+          }
+        >
+          <span>{cfg.icon}</span>
+          <span className="max-w-[140px] truncate">{formatCategory(article.impact_category)}</span>
+        </Badge>
       </button>
 
       {open && (
-        <div className="absolute z-50 left-0 top-full mt-1.5 w-72 rounded-lg border border-slate-600 bg-slate-900 shadow-xl text-xs p-3 space-y-2">
-          {/* Arrow */}
-          <div className="absolute -top-1.5 left-3 w-3 h-3 bg-slate-900 border-l border-t border-slate-600 rotate-45" />
+        <div className="absolute z-50 left-0 top-full mt-1.5 w-72 rounded-lg border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] shadow-xl text-xs p-3 space-y-2">
+          <div className="absolute -top-1.5 left-3 w-3 h-3 bg-[var(--ds-bg-card)] border-l border-t border-[var(--ds-border-default)] rotate-45" />
 
           <div className="flex items-center gap-1.5">
             <span className={`w-2 h-2 rounded-full flex-shrink-0 ${cfg.dotCls}`} />
-            <span className={`font-semibold text-[11px] ${cfg.textCls}`}>
-              {article.impact_level === "high" ? "High Impact" : "Medium Impact"}
+            <span className={`font-semibold text-[11px] ${isHigh ? "text-[var(--ds-status-error)]" : "text-[var(--ds-status-warning)]"}`}>
+              {isHigh ? "High Impact" : "Medium Impact"}
               {article.impact_category && ` · ${formatCategory(article.impact_category)}`}
             </span>
           </div>
 
           {article.impact_reason && (
-            <p className="text-slate-300 leading-relaxed">{article.impact_reason}</p>
+            <p className="text-[var(--ds-text-secondary)] leading-relaxed">{article.impact_reason}</p>
           )}
 
           {article.expected_price_move && (
-            <div className="flex items-center gap-1.5 text-slate-400">
-              <span className="text-slate-500">Expected move:</span>
-              <span className="font-mono text-slate-200">{article.expected_price_move}</span>
+            <div className="flex items-center gap-1.5 text-[var(--ds-text-muted)]">
+              <span>Expected move:</span>
+              <span className="font-mono text-[var(--ds-text-primary)]">{article.expected_price_move}</span>
             </div>
           )}
 
           {article.affected_preferred_tickers.length > 0 && (
             <div>
-              <p className="text-slate-500 mb-1">Affected tickers:</p>
+              <p className="text-[var(--ds-text-muted)] mb-1">Affected tickers:</p>
               <div className="flex flex-wrap gap-1">
                 {article.affected_preferred_tickers.map((ticker) => (
                   <Link
                     key={ticker}
                     href={`/security/${ticker}`}
                     onClick={() => setOpen(false)}
-                    className="text-[10px] px-1.5 py-0.5 rounded bg-violet-900/60 text-violet-300 border border-violet-700/40 hover:bg-violet-800/60 transition-colors font-medium"
+                    className="hover:opacity-90"
                   >
-                    {ticker}
+                    <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
+                      {ticker}
+                    </Badge>
                   </Link>
                 ))}
               </div>
@@ -234,8 +254,9 @@ function WhyFlaggedTooltip({
           )}
 
           <button
+            type="button"
             onClick={() => setOpen(false)}
-            className="text-[9px] text-slate-600 hover:text-slate-400 transition-colors pt-0.5"
+            className="text-[9px] text-[var(--ds-text-muted)] hover:text-[var(--ds-text-primary)] transition-colors pt-0.5"
           >
             Close
           </button>
@@ -252,15 +273,13 @@ function WhyFlaggedTooltip({
 function AffectedTickerChips({ tickers }: { tickers: string[] }) {
   if (tickers.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-1 mt-1">
-      <span className="text-[9px] text-slate-600 uppercase tracking-wide">Affected:</span>
+    <div className="mt-1 flex flex-wrap items-center gap-1">
+      <span className="text-[9px] uppercase tracking-wide text-[var(--ds-text-muted)]">Affected:</span>
       {tickers.map((ticker) => (
-        <Link
-          key={ticker}
-          href={`/security/${ticker}`}
-          className="inline-flex items-center text-[10px] px-1.5 py-0.5 rounded font-medium bg-violet-900/40 text-violet-300 border border-violet-600/60 hover:bg-violet-800/50 transition-colors"
-        >
-          {ticker}
+        <Link key={ticker} href={`/security/${ticker}`} className="hover:opacity-90">
+          <Badge variant="ticker" className="px-1.5 py-0.5 text-[10px]">
+            {ticker}
+          </Badge>
         </Link>
       ))}
     </div>
@@ -302,28 +321,30 @@ function TickerChips({ securities, max = 6 }: { securities: RelatedSecurity[]; m
   const overflow = securities.length - max;
 
   return (
-    <div className="flex flex-wrap items-center gap-1 mt-1.5">
-      {shown.map((sec) => {
-        const { label, cls } = securityChipStyle(sec);
-        return (
-          <Link
-            key={sec.symbol}
-            href={`/security/${sec.symbol}`}
-            title={sec.company_name}
-            className={`inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded font-medium hover:opacity-80 transition-opacity ${cls}`}
-          >
-            <span className="opacity-60 text-[9px]">{label}</span>
+    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+      {shown.map((sec) => (
+        <Link
+          key={sec.symbol}
+          href={`/security/${sec.symbol}`}
+          title={sec.company_name}
+          className="hover:opacity-90"
+        >
+          <Badge variant="ticker" className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px]">
+            <span className="opacity-60 text-[9px]">{securityChipStyle(sec).label}</span>
             <span>{sec.symbol}</span>
-          </Link>
-        );
-      })}
+          </Badge>
+        </Link>
+      ))}
       {!expanded && overflow > 0 && (
-        <button
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
           onClick={() => setExpanded(true)}
-          className="text-[10px] text-slate-500 hover:text-slate-300 transition-colors"
+          className="h-auto py-0.5 text-[10px]"
         >
           +{overflow} more
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -334,9 +355,13 @@ function TickerChips({ securities, max = 6 }: { securities: RelatedSecurity[]; m
 // ---------------------------------------------------------------------------
 
 function impactRowBg(level: string | null): string {
-  if (level === "high")   return "bg-red-950/25 hover:bg-red-950/35 border-b border-red-900/30 last:border-0";
-  if (level === "medium") return "bg-amber-950/20 hover:bg-amber-950/30 border-b border-amber-900/25 last:border-0";
-  return "hover:bg-slate-700/20 border-b border-slate-700/50 last:border-0";
+  if (level === "high") {
+    return "border-b border-[var(--ds-border-muted)] last:border-0 bg-red-950/25 hover:bg-red-950/35";
+  }
+  if (level === "medium") {
+    return "border-b border-[var(--ds-border-muted)] last:border-0 bg-amber-950/20 hover:bg-amber-950/30";
+  }
+  return "border-b border-[var(--ds-border-muted)] last:border-0 hover:bg-[var(--ds-bg-card-elevated)]";
 }
 
 function ArticleRow({
@@ -352,34 +377,32 @@ function ArticleRow({
 
   return (
     <div className={`px-4 py-2.5 transition-colors ${impactRowBg(article.impact_level)}`}>
-      {/* Headline */}
       <a
         href={article.source_url}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-sm font-medium text-slate-100 hover:text-sky-300 leading-snug block"
+        className="block text-sm font-medium leading-snug text-[var(--ds-text-primary)] hover:text-[var(--ds-text-accent)]"
       >
         {article.headline}
       </a>
 
-      {/* Meta row */}
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1">
-        {/* Impact badge with tooltip */}
-        {badgeCfg && (
-          <WhyFlaggedTooltip article={article} cfg={badgeCfg} />
-        )}
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+        {badgeCfg && <WhyFlaggedTooltip article={article} cfg={badgeCfg} />}
 
-        {/* Publisher section badge (only in All News view) */}
         {showBadge && (
-          <span className={`text-[10px] px-1.5 py-0.5 rounded font-medium ${section.badgeClass}`}>
+          <Badge variant="category" className="px-1.5 py-0.5 text-[10px]">
             {section.badgeLabel}
-          </span>
+          </Badge>
         )}
 
-        <span className="text-xs text-slate-500">{article.source_name ?? ""}</span>
-        <span className="text-xs text-slate-600">·</span>
+        {article.source_name && (
+          <Badge variant="category" className="px-1.5 py-0.5 text-[10px]">
+            {article.source_name}
+          </Badge>
+        )}
+        <span className="text-xs text-[var(--ds-text-muted)]">·</span>
         <span
-          className="text-xs text-slate-500"
+          className="text-xs text-[var(--ds-text-muted)]"
           title={formatDate(article.published_at)}
         >
           {timeAgo(article.published_at)}
@@ -388,18 +411,16 @@ function ArticleRow({
           href={article.source_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="ml-auto text-[10px] text-sky-500 hover:text-sky-300 transition-colors"
+          className="ml-auto text-[10px] text-[var(--ds-text-accent)] hover:opacity-90"
         >
           Read →
         </a>
       </div>
 
-      {/* Affected preferred tickers (highlighted, separate from related securities) */}
       {article.affected_preferred_tickers.length > 0 && (
         <AffectedTickerChips tickers={article.affected_preferred_tickers} />
       )}
 
-      {/* Related securities ticker chips */}
       <TickerChips securities={article.related_securities} />
     </div>
   );
@@ -411,19 +432,19 @@ function ArticleRow({
 
 function ArticleSkeleton({ showImpactPlaceholder = false }: { showImpactPlaceholder?: boolean }) {
   return (
-    <div className="px-4 py-2.5 animate-pulse border-b border-slate-700/50 last:border-0">
-      <div className="h-3.5 bg-slate-700 rounded w-4/5 mb-1.5" />
-      <div className="flex items-center gap-2 mb-1">
+    <div className="animate-pulse border-b border-[var(--ds-border-muted)] px-4 py-2.5 last:border-0">
+      <div className="mb-1.5 h-3.5 w-4/5 rounded bg-[var(--ds-bg-card-elevated)]" />
+      <div className="mb-1 flex items-center gap-2">
         {showImpactPlaceholder && (
-          <div className="h-4 w-20 bg-red-950/40 rounded border border-red-900/30" />
+          <div className="h-4 w-20 rounded border border-[var(--ds-status-error)]/30 bg-red-950/40" />
         )}
-        <div className="h-2.5 bg-slate-700/60 rounded w-24" />
-        <div className="h-2.5 bg-slate-700/60 rounded w-16" />
+        <div className="h-2.5 w-24 rounded bg-[var(--ds-bg-card-elevated)]" />
+        <div className="h-2.5 w-16 rounded bg-[var(--ds-bg-card-elevated)]" />
       </div>
       <div className="flex gap-1.5">
-        <div className="h-4 w-12 bg-slate-700/40 rounded" />
-        <div className="h-4 w-16 bg-slate-700/40 rounded" />
-        <div className="h-4 w-10 bg-slate-700/40 rounded" />
+        <div className="h-4 w-12 rounded bg-[var(--ds-bg-card-elevated)]" />
+        <div className="h-4 w-16 rounded bg-[var(--ds-bg-card-elevated)]" />
+        <div className="h-4 w-10 rounded bg-[var(--ds-bg-card-elevated)]" />
       </div>
     </div>
   );
@@ -463,63 +484,56 @@ function MarketMovingCard({
   const total = response?.total ?? 0;
 
   return (
-    <div className="rounded-xl border border-red-800/40 bg-gradient-to-b from-red-950/20 to-slate-800/60 overflow-hidden">
-      {/* Card header */}
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-red-800/30 bg-red-950/20">
-        <div className="flex items-center gap-2">
-          <span className="text-base">🔥</span>
-          <div>
-            <h2 className="text-xs font-semibold uppercase tracking-widest text-red-400">
-              Market-Moving News
-            </h2>
-            <p className="text-[10px] text-slate-500 mt-0.5">
-              High &amp; medium impact · dividend actions, downgrades, redemptions
-            </p>
+    <Card
+      className="overflow-hidden border-[var(--ds-status-error)]/40 bg-gradient-to-b from-red-950/20 to-[var(--ds-bg-card-elevated)]"
+      header={
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-base">🔥</span>
+            <div>
+              <h2 className="text-xs font-semibold uppercase tracking-widest text-[var(--ds-status-error)]">
+                Market-Moving News
+              </h2>
+              <p className="text-[10px] text-[var(--ds-text-muted)] mt-0.5">
+                High &amp; medium impact · dividend actions, downgrades, redemptions
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            {total > 0 && (
+              <span className="text-[10px] text-[var(--ds-text-muted)]">{total.toLocaleString()} flagged</span>
+            )}
+            <Button type="button" variant="ghost" size="sm" onClick={onViewAll} className="text-[11px] whitespace-nowrap">
+              {marketMovingActive ? "Showing All →" : "View All →"}
+            </Button>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          {total > 0 && (
-            <span className="text-[10px] text-slate-500">{total.toLocaleString()} flagged</span>
-          )}
-          <button
-            onClick={onViewAll}
-            className={`text-[11px] transition-colors whitespace-nowrap font-medium ${
-              marketMovingActive
-                ? "text-red-400 hover:text-red-300"
-                : "text-sky-400 hover:text-sky-300"
-            }`}
-          >
-            {marketMovingActive ? "Showing All →" : "View All →"}
-          </button>
+      }
+    >
+      {loading ? (
+        <div>{Array.from({ length: 5 }).map((_, i) => <ArticleSkeleton key={i} showImpactPlaceholder />)}</div>
+      ) : error ? (
+        <div className="flex items-center justify-center h-24 text-xs text-[var(--ds-status-error)]">
+          Failed to load market-moving news
         </div>
-      </div>
-
-      {/* Articles */}
-      <div>
-        {loading ? (
-          <div>{Array.from({ length: 5 }).map((_, i) => <ArticleSkeleton key={i} showImpactPlaceholder />)}</div>
-        ) : error ? (
-          <div className="flex items-center justify-center h-24 text-xs text-red-400">
-            Failed to load market-moving news
-          </div>
-        ) : articles.length === 0 ? (
-          <div className="flex items-center justify-center h-24 text-xs text-slate-500">
-            No market-moving articles found{symbolFilter ? ` for ${symbolFilter}` : " yet — check back after next classification run"}
-          </div>
-        ) : (
-          <div>
-            {articles.map((a) => (
-              <ArticleRow
-                key={a.id}
-                article={a}
-                section={SECTIONS[0]}
-                showBadge={false}
-              />
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+      ) : articles.length === 0 ? (
+        <EmptyState
+          heading="No market-moving articles"
+          message={
+            symbolFilter
+              ? `No market-moving articles found for ${symbolFilter}.`
+              : "No market-moving articles yet — check back after next classification run."
+          }
+          className="h-24 py-6"
+        />
+      ) : (
+        <div>
+          {articles.map((a) => (
+            <ArticleRow key={a.id} article={a} section={SECTIONS[0]} showBadge={false} />
+          ))}
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -546,49 +560,45 @@ function SectionCard({
   const total = state.response?.total ?? 0;
 
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-800/60 overflow-hidden flex flex-col">
-      {/* Card header */}
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-700 bg-slate-800/80">
-        <div>
-          <h2 className={`text-xs font-semibold uppercase tracking-widest ${section.accentColor}`}>
-            {section.label}
-          </h2>
-          <p className="text-[10px] text-slate-500 mt-0.5">{section.subtitle}</p>
-        </div>
-        <div className="flex items-center gap-3">
-          {total > 0 && (
-            <span className="text-[10px] text-slate-500">{total.toLocaleString()} total</span>
-          )}
-          <button
-            onClick={onViewAll}
-            className="text-[11px] text-sky-400 hover:text-sky-300 transition-colors whitespace-nowrap"
-          >
-            View All →
-          </button>
-        </div>
-      </div>
-
-      {/* Articles */}
-      <div className="flex-1">
-        {state.loading ? (
-          <div>{Array.from({ length: 5 }).map((_, i) => <ArticleSkeleton key={i} />)}</div>
-        ) : state.error ? (
-          <div className="flex items-center justify-center h-32 text-xs text-red-400">
-            Failed to load
-          </div>
-        ) : articles.length === 0 ? (
-          <div className="flex items-center justify-center h-32 text-xs text-slate-500">
-            No articles
-          </div>
-        ) : (
+    <Card
+      className="overflow-hidden flex flex-col"
+      header={
+        <div className="flex items-center justify-between gap-3">
           <div>
-            {articles.map((a) => (
-              <ArticleRow key={a.id} article={a} section={section} showBadge={false} />
-            ))}
+            <h2 className="text-xs font-semibold uppercase tracking-widest text-[var(--ds-text-secondary)]">
+              {section.label}
+            </h2>
+            <p className="text-[10px] text-[var(--ds-text-muted)] mt-0.5">{section.subtitle}</p>
           </div>
-        )}
-      </div>
-    </div>
+          <div className="flex items-center gap-3">
+            {total > 0 && (
+              <span className="text-[10px] text-[var(--ds-text-muted)]">
+                {total.toLocaleString()} total
+              </span>
+            )}
+            <Button type="button" variant="ghost" size="sm" onClick={onViewAll} className="text-[11px] whitespace-nowrap">
+              View All →
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      {state.loading ? (
+        <div>{Array.from({ length: 5 }).map((_, i) => <ArticleSkeleton key={i} />)}</div>
+      ) : state.error ? (
+        <div className="flex items-center justify-center h-32 text-xs text-[var(--ds-status-error)]">
+          Failed to load
+        </div>
+      ) : articles.length === 0 ? (
+        <EmptyState heading="No articles" message="No articles in this section." className="h-32 py-6" />
+      ) : (
+        <div>
+          {articles.map((a) => (
+            <ArticleRow key={a.id} article={a} section={section} showBadge={false} />
+          ))}
+        </div>
+      )}
+    </Card>
   );
 }
 
@@ -606,24 +616,30 @@ function Pagination({
   const from = (page - 1) * limit + 1;
   const to = Math.min(page * limit, total);
   return (
-    <div className="flex items-center justify-between px-4 py-3 border-t border-slate-700 bg-slate-800/40">
-      <span className="text-xs text-slate-500">{from}–{to} of {total} articles</span>
+    <div className="flex items-center justify-between px-4 py-3 border-t border-[var(--ds-border-muted)] bg-[var(--ds-bg-card-elevated)]">
+      <span className="text-xs text-[var(--ds-text-muted)]">{from}–{to} of {total} articles</span>
       <div className="flex items-center gap-2">
-        <button
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
           onClick={() => onPage(page - 1)}
           disabled={page <= 1}
-          className="px-3 py-1 text-xs rounded bg-slate-700 text-slate-300 hover:bg-slate-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="text-xs"
         >
           ← Prev
-        </button>
-        <span className="text-xs text-slate-400">Page {page} / {pages}</span>
-        <button
+        </Button>
+        <span className="text-xs text-[var(--ds-text-muted)]">Page {page} / {pages}</span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
           onClick={() => onPage(page + 1)}
           disabled={page >= pages}
-          className="px-3 py-1 text-xs rounded bg-slate-700 text-slate-300 hover:bg-slate-600 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+          className="text-xs"
         >
           Next →
-        </button>
+        </Button>
       </div>
     </div>
   );
@@ -672,44 +688,43 @@ function FullSectionView({
     : section.label;
 
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-800/60 overflow-hidden">
-      {/* Header */}
-      <div className="flex items-center gap-3 px-4 py-3 border-b border-slate-700 bg-slate-800/80">
-        <button
-          onClick={onBack}
-          className="text-xs text-slate-400 hover:text-slate-200 transition-colors"
-        >
+    <Card className="overflow-hidden p-0">
+      <div className="flex items-center gap-3 border-b border-[var(--ds-border-muted)] bg-[var(--ds-bg-card-elevated)] px-4 py-3">
+        <Button type="button" variant="ghost" size="sm" onClick={onBack} className="text-xs">
           ← Back
-        </button>
+        </Button>
         <div className="flex-1">
-          <h2 className={`text-xs font-semibold uppercase tracking-widest ${marketMoving ? "text-red-400" : section.accentColor}`}>
+          <h2 className={`text-xs font-semibold uppercase tracking-widest ${marketMoving ? "text-[var(--ds-status-error)]" : "text-[var(--ds-text-secondary)]"}`}>
             {headerTitle}
           </h2>
-          <p className="text-[10px] text-slate-500">
+          <p className="text-[10px] text-[var(--ds-text-muted)]">
             {marketMoving ? "High & medium impact articles only" : section.subtitle}
           </p>
         </div>
         {response && (
-          <span className="text-[10px] text-slate-500">
+          <span className="text-[10px] text-[var(--ds-text-muted)]">
             {response.total.toLocaleString()} articles
           </span>
         )}
       </div>
 
-      {/* Content */}
       <div className="min-h-[400px]">
         {loading ? (
           <div>{Array.from({ length: 10 }).map((_, i) => <ArticleSkeleton key={i} showImpactPlaceholder={marketMoving} />)}</div>
         ) : error ? (
-          <div className="flex items-center justify-center h-48 text-sm text-red-400">
+          <div className="flex items-center justify-center h-48 text-sm text-[var(--ds-status-error)]">
             Failed to load news. Please try again.
           </div>
         ) : articles.length === 0 ? (
-          <div className="flex items-center justify-center h-48 text-sm text-slate-500">
-            {marketMoving
-              ? "No market-moving articles found. Run classification to flag articles."
-              : "No articles found."}
-          </div>
+          <EmptyState
+            heading={marketMoving ? "No market-moving articles" : "No articles"}
+            message={
+              marketMoving
+                ? "No market-moving articles found. Run classification to flag articles."
+                : "No articles found."
+            }
+            className="h-48 py-10"
+          />
         ) : (
           <div>
             {articles.map((a) => (
@@ -728,7 +743,7 @@ function FullSectionView({
           onPage={handlePage}
         />
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -788,7 +803,7 @@ function OverviewGrid({
     <div className="space-y-6">
       {/* Row 1: SeekingAlpha + Press Releases */}
       <section>
-        <h2 className="text-xs font-semibold uppercase tracking-widest text-slate-500 mb-3">
+        <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-[var(--ds-text-muted)]">
           Publisher Sections
         </h2>
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -904,105 +919,95 @@ function NewsPageContent() {
   }
 
   return (
-    <main className="px-4 py-6 max-w-[1400px] mx-auto space-y-4">
-      {/* ── Page header ── */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-100">
-            {activeSection !== null
-              ? (marketMoving
-                ? `${SECTIONS[activeSection].label} · 🔥 Market-Moving`
-                : SECTIONS[activeSection].label)
-              : "News"}
-          </h1>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Financial news for preferred stock parent companies · updated every 5 min
-          </p>
-        </div>
-
-        {/* Controls: Market-Moving toggle + symbol filter */}
-        <div className="flex items-center gap-2">
-          {/* Market-Moving toggle */}
-          <button
-            onClick={toggleMarketMoving}
-            title={marketMoving ? "Show all news" : "Show only market-moving news"}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border font-medium transition-all ${
-              marketMoving
-                ? "bg-red-900/50 border-red-700/60 text-red-300 shadow-sm shadow-red-900/30"
-                : "bg-slate-800 border-slate-600 text-slate-400 hover:border-slate-400 hover:text-slate-200"
-            }`}
-          >
-            <span className={`text-sm leading-none ${marketMoving ? "animate-pulse" : ""}`}>🔥</span>
-            <span>Market-Moving</span>
-            {marketMoving && (
-              <span className="ml-0.5 w-1.5 h-1.5 rounded-full bg-red-400" />
-            )}
-          </button>
-
-          {/* Symbol filter */}
-          <div className="relative">
-            <input
-              type="text"
-              value={symbolFilter}
-              onChange={(e) => setSymbolFilter(e.target.value.toUpperCase())}
-              placeholder="Filter by symbol…"
-              className="w-44 bg-slate-800 border border-slate-600 rounded px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-sky-500 transition-colors uppercase"
-            />
-            {symbolFilter && (
-              <button
-                onClick={() => setSymbolFilter("")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-300 text-xs"
-                aria-label="Clear symbol filter"
-              >
-                ✕
-              </button>
-            )}
+    <PageShell variant="dashboard" className="space-y-4">
+      <PageHeader
+        title="News"
+        subtitle="Financial news for preferred stock parent companies · updated every 5 min"
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant={marketMoving ? "primary" : "secondary"}
+              size="sm"
+              onClick={toggleMarketMoving}
+              title={marketMoving ? "Show all news" : "Show only market-moving news"}
+              className="gap-1.5 text-xs"
+            >
+              <span className={marketMoving ? "animate-pulse" : ""}>🔥</span>
+              <span>Market-Moving</span>
+              {marketMoving && (
+                <span className="ml-0.5 w-1.5 h-1.5 rounded-full bg-current opacity-80" />
+              )}
+            </Button>
+            <div className="relative">
+              <input
+                type="text"
+                value={symbolFilter}
+                onChange={(e) => setSymbolFilter(e.target.value.toUpperCase())}
+                placeholder="Filter by symbol…"
+                className="w-44 rounded border border-[var(--ds-border-default)] bg-[var(--ds-bg-input)] px-3 py-1.5 text-xs text-[var(--ds-text-primary)] placeholder:text-[var(--ds-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--ds-text-accent)] uppercase"
+              />
+              {symbolFilter && (
+                <button
+                  type="button"
+                  onClick={() => setSymbolFilter("")}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--ds-text-muted)] hover:text-[var(--ds-text-primary)] text-xs"
+                  aria-label="Clear symbol filter"
+                >
+                  ✕
+                </button>
+              )}
+            </div>
           </div>
-        </div>
-      </div>
+        }
+      />
 
-      {/* ── Quick-jump section tabs ── */}
+      {/* Section tabs */}
       <div className="flex flex-wrap gap-2">
         {SECTIONS.map((s, idx) => (
-          <button
+          <Button
             key={idx}
+            type="button"
+            variant={activeSection === idx ? "primary" : "ghost"}
+            size="sm"
             onClick={() => setActiveSection(activeSection === idx ? null : idx)}
-            className={`px-3 py-1 text-xs rounded-full border transition-colors ${
-              activeSection === idx
-                ? "bg-sky-600 border-sky-500 text-white"
-                : "bg-slate-800 border-slate-600 text-slate-400 hover:border-slate-400 hover:text-slate-200"
-            }`}
+            className="text-xs rounded-full"
           >
             {s.label}
-          </button>
+          </Button>
         ))}
         {activeSection !== null && (
-          <button
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
             onClick={() => setActiveSection(null)}
-            className="px-3 py-1 text-xs rounded-full border border-slate-700 bg-slate-800 text-slate-500 hover:text-slate-300 transition-colors"
+            className="text-xs rounded-full"
           >
             ← Overview
-          </button>
+          </Button>
         )}
       </div>
 
-      {/* ── Active filter pill ── */}
       {marketMoving && (
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[10px] px-2 py-1 rounded-full bg-red-950/50 border border-red-800/40 text-red-300">
+          <Badge
+            variant="loss"
+            className="inline-flex items-center gap-1.5 text-[10px] rounded-full"
+          >
             🔥 Showing only market-moving (high &amp; medium impact) articles
             <button
+              type="button"
               onClick={toggleMarketMoving}
-              className="ml-1 text-red-500 hover:text-red-300 transition-colors leading-none"
+              className="ml-1 opacity-70 hover:opacity-100 transition-opacity leading-none"
               aria-label="Clear market-moving filter"
             >
               ✕
             </button>
-          </span>
+          </Badge>
         </div>
       )}
 
-      {/* ── Content ── */}
       {activeSection !== null ? (
         <FullSectionView
           section={SECTIONS[activeSection]}
@@ -1018,13 +1023,19 @@ function NewsPageContent() {
           onViewAllMarketMoving={handleViewAllMarketMoving}
         />
       )}
-    </main>
+    </PageShell>
   );
 }
 
 export default function NewsPage() {
   return (
-    <Suspense fallback={<main className="px-4 py-6 max-w-[1400px] mx-auto text-sm text-slate-500">Loading news…</main>}>
+    <Suspense
+      fallback={
+        <PageShell variant="dashboard">
+          <p className="text-sm text-[var(--ds-text-muted)]">Loading news…</p>
+        </PageShell>
+      }
+    >
       <NewsPageContent />
     </Suspense>
   );
