@@ -7,7 +7,7 @@ import { cx } from "@/components/ui/types";
 
 const BUTTON_VARIANT_CLASS: Record<DsButtonVariant, string> = {
   primary:
-    "bg-[var(--ds-text-accent)] text-[var(--ds-bg-card)] border border-transparent hover:brightness-110 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ds-text-accent)]",
+    "bg-blue-600 text-white border border-transparent hover:bg-blue-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-500",
   secondary:
     "bg-[var(--ds-bg-card)] text-[var(--ds-text-primary)] border border-[var(--ds-border-default)] hover:border-[var(--ds-border-strong)] hover:bg-[var(--ds-bg-card-elevated)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ds-border-strong)]",
   danger:

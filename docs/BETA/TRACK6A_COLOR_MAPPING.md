@@ -18,7 +18,7 @@ This mapping defines the approved semantic color usage for Track 6A foundations.
 | Primary text | `--ds-text-primary` | Headings, key values | Deep neutral | Slate-100 (near-white) |
 | Secondary text | `--ds-text-secondary` | Body copy, labels | Mid neutral | Slate-300 |
 | Muted text | `--ds-text-muted` | Captions, helper text, metadata | Light gray | Slate-500 |
-| Accent text | `--ds-text-accent` | Links, active emphasis | Blue accent | Sky-400 |
+| Accent text | `--ds-text-accent` | Links, active emphasis (not solid buttons) | Blue accent | Sky-400 |
 
 ## Border Tokens
 
@@ -52,6 +52,7 @@ This mapping defines the approved semantic color usage for Track 6A foundations.
 - **Borders:** `border-[var(--ds-border-default)]`, `border-[var(--ds-border-muted)]`, `border-[var(--ds-border-strong)]`
 - **Status/financial text:** `text-[var(--ds-status-success|warning|error|info)]`, `text-[var(--ds-financial-gain|loss|neutral)]`
 - **Status/financial backgrounds (tints):** use color-mix or opacity overlays with semantic base tokens; avoid direct `emerald/red/amber/sky` utility classes in new DS primitives.
+- **Primary buttons:** Use Tailwind `bg-blue-600` / `hover:bg-blue-500` (same as Login "Log In" and Register "Create Account"). Do not use `--ds-text-accent` for solid primary button fills; that token is for links and emphasis only.
 
 ## Migration Guardrails (Track 6A)
 

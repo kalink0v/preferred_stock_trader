@@ -22,7 +22,7 @@ Use this checklist when adopting Track 6A DS primitives into feature/page tracks
 ### 6B - Home page redesign adoption
 
 - [ ] Convert major page sections to `Card`/`SectionHeading` patterns where applicable.
-- [ ] Normalize CTA usage with DS `Button` variants/sizes.
+- [ ] Normalize CTA usage with DS `Button` variants/sizes. Primary buttons use blue-600/500 (see TRACK6A_COMPONENT_REFERENCE.md).
 - [ ] Normalize stat tiles with `StatDisplay` and financial tones.
 - [ ] Preserve all existing home-page business logic and navigation behavior.
 

@@ -580,6 +580,8 @@ Track 6B defines three standard page layouts. Every page is assigned to exactly 
 
 ## Phase 5: Utility Pages
 
+**Button color (for agents):** All `<Button variant="primary">` buttons use **Tailwind blue**: `bg-blue-600` / `hover:bg-blue-500` (same as Login "Log In" and Register "Create Account"). This is defined in `frontend/src/components/ui/Button.tsx`; do not use `--ds-text-accent` for primary button fills. See `docs/BETA/TRACK6A_COMPONENT_REFERENCE.md` and `docs/BETA/TRACK6A_COLOR_MAPPING.md`.
+
 ### T6B.5.1 — Admin: Apply basic design system components
 
 - **Files to modify:** `frontend/src/app/admin/page.tsx`

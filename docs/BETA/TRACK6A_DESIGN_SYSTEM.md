@@ -193,6 +193,7 @@ This is sufficient to justify 6A-first sequencing before 6B-6G.
   - Create `frontend/src/components/ui/Button.tsx`
 - **What to do:**
   - Variants: `primary`, `secondary`, `danger`, `ghost`.
+  - **Primary variant color:** Use Tailwind `bg-blue-600` / `hover:bg-blue-500` (canonical CTA color for Log In, Create Account, and all primary actions). Do not use `--ds-text-accent` for primary button fill.
   - Sizes: `sm`, `md`, `lg`.
   - Include disabled/loading visual states.
 - **Verification:**

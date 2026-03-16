@@ -475,7 +475,7 @@ The current UI was built feature-by-feature during the prototype phase. Each pag
 This track is broken into sub-areas. The planning agent for this track should create detailed plans for each:
 
 **6A: Design System Foundation**
-- Establish shared Tailwind component patterns (card, button variants, badge, table, stat display, section heading)
+- Establish shared Tailwind component patterns (card, button variants, badge, table, stat display, section heading). Primary button color: Tailwind blue-600/500 (see TRACK6A_COMPONENT_REFERENCE.md and TRACK6A_COLOR_MAPPING.md).
 - Define consistent spacing scale, border radius, shadow levels
 - Dark/light theme color tokens (ensure all pages use the same palette, not ad-hoc colors)
 - Typography scale (headings, body, captions, data values)

@@ -19,11 +19,12 @@ Scope: internal DS primitives created in `frontend/src/components/ui`. This refe
 - **Intended usage:** Primary page actions and inline controls with standardized size/variant states.
 - **Variants:** `primary`, `secondary`, `danger`, `ghost`
 - **Sizes:** `sm`, `md`, `lg`
+- **Primary button color (canonical):** The `primary` variant uses **Tailwind blue**: `bg-blue-600` with `hover:bg-blue-500` and `focus-visible:outline-blue-500`. This is the same as the Register "Create Account" and Login "Log In" CTAs. Do not use `--ds-text-accent` for solid primary buttons.
 - **Canonical class groups:**
   - shared: rounded, font-medium, transition, disabled state
-  - variant-specific: tokenized background/text/border/focus outline
+  - primary: blue-600/500 as above; other variants use tokenized background/text/border/focus outline
   - size-specific: fixed heights + horizontal padding
-- **Dark/light notes:** All colors and focus rings are semantic token variables; no direct slate/blue/red utility palette classes in the primitive.
+- **Dark/light notes:** Primary uses Tailwind blue (works in both themes). Secondary, danger, and ghost use semantic token variables.
 
 ## Badge
 

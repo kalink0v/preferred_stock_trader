@@ -23,6 +23,7 @@ This summary is derived from `docs/BETA/TRACK6A_TOKEN_AUDIT_RAW.json`, generated
 
 ### Buttons and actions
 
+- **Canonical primary button color:** DS `Button variant="primary"` uses Tailwind `bg-blue-600` / `hover:bg-blue-500` (see TRACK6A_COMPONENT_REFERENCE.md and TRACK6A_COLOR_MAPPING.md). Use this for all primary CTAs (Log In, Create Account, Submit, etc.).
 - Action colors vary by page and state (blue/emerald/red/violet/amber families), rather than mapping to a canonical action palette.
 - Hover/focus styles are inconsistent in strength and hue (`hover:bg-*`, `hover:border-*`, `focus:border-*`, `focus:ring-*`).
 - Radius and size of action controls vary (`rounded`, `rounded-md`, `rounded-lg`, `rounded-xl`, plus mixed `px-*`/`py-*` scales).
