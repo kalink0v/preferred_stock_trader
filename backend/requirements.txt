@@ -40,3 +40,4 @@ slowapi>=0.1.9
 
 # Yahoo Finance fallback for symbols FMP cannot provide
 yahooquery
+sentry-sdk[fastapi]>=2.0.0

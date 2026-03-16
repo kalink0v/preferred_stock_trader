@@ -2,12 +2,15 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 import asyncio
 import logging
-from logging.config import dictConfig
+from typing import Any
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+import sentry_sdk
+from sentry_sdk.integrations.fastapi import FastApiIntegration
+from sentry_sdk.integrations.sqlalchemy import SqlalchemyIntegration
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
@@ -17,6 +20,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from config import settings
 from database import engine, get_db, job_engine
 from jobs.scheduler import force_stop_scheduler, load_scheduler_overrides, start_scheduler, stop_scheduler
+from logging_config import configure_logging
+from middleware.request_id import RequestIDMiddleware, request_id_var
 from rate_limit import limiter
 from routers import (
     admin,
@@ -35,44 +40,58 @@ from routers import (
 )
 
 
-def configure_app_logging() -> None:
-    """
-    Ensure application loggers are visible when running under Uvicorn.
-
-    Uvicorn configures its own loggers; this adds app logger visibility without
-    disabling existing Uvicorn logger behavior.
-    """
-    dictConfig(
-        {
-            "version": 1,
-            "disable_existing_loggers": False,
-            "formatters": {
-                "default": {
-                    "format": "%(levelname)s: %(name)s - %(message)s",
-                }
-            },
-            "handlers": {
-                "default": {
-                    "class": "logging.StreamHandler",
-                    "formatter": "default",
-                }
-            },
-            "root": {
-                "level": "INFO",
-                "handlers": ["default"],
-            },
-            "loggers": {
-                "uvicorn": {"level": "INFO"},
-                "uvicorn.error": {"level": "INFO"},
-                "uvicorn.access": {"level": "INFO"},
-                "jobs.scheduler": {"level": "INFO", "propagate": True},
-            },
-        }
-    )
-
-
-configure_app_logging()
+configure_logging(settings.log_format)
 logger = logging.getLogger(__name__)
+
+_SENSITIVE_BODY_FIELDS = {"password", "token", "secret", "api_key"}
+
+
+def _sentry_before_send(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any] | None:
+    _ = hint
+    rid = request_id_var.get()
+    if rid:
+        event.setdefault("tags", {})["request_id"] = rid
+
+    request_data = event.get("request")
+    if not isinstance(request_data, dict):
+        return event
+
+    headers = request_data.get("headers")
+    if isinstance(headers, dict):
+        for header_name in list(headers.keys()):
+            lowered = str(header_name).lower()
+            if lowered == "authorization" or "key" in lowered or "secret" in lowered:
+                headers.pop(header_name, None)
+
+    body_data = request_data.get("data")
+    if isinstance(body_data, dict):
+        for field in list(body_data.keys()):
+            if str(field).lower() in _SENSITIVE_BODY_FIELDS:
+                body_data.pop(field, None)
+
+    return event
+
+
+def configure_sentry() -> None:
+    sentry_dsn = (settings.sentry_dsn or "").strip()
+    if not sentry_dsn:
+        logger.info("Sentry DSN not configured; error tracking disabled")
+        return
+
+    sentry_sdk.init(
+        dsn=sentry_dsn,
+        environment=settings.sentry_environment,
+        release=settings.app_version,
+        traces_sample_rate=0.1,
+        profiles_sample_rate=0,
+        send_default_pii=False,
+        integrations=[FastApiIntegration(), SqlalchemyIntegration()],
+        before_send=_sentry_before_send,
+    )
+    logger.info("Sentry initialized for environment '%s'.", settings.sentry_environment)
+
+
+configure_sentry()
 
 
 @asynccontextmanager
@@ -112,7 +131,13 @@ async def validation_exception_handler(request: Request, exc: RequestValidationE
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    logger.exception("Unhandled exception on %s %s", request.method, request.url.path)
+    rid = request_id_var.get()
+    logger.exception(
+        "Unhandled exception on %s %s [request_id=%s]",
+        request.method,
+        request.url.path,
+        rid,
+    )
     return JSONResponse(
         status_code=500,
         content={"detail": "Internal server error."},
@@ -143,6 +168,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RequestIDMiddleware)
 
 app.include_router(dashboard.router)   # must come before securities to avoid {symbol} wildcard swallowing static paths
 app.include_router(auth.router)

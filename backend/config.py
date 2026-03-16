@@ -31,6 +31,11 @@ class Settings(BaseSettings):
     llm_api_key: str | None = Field(default=None, alias="LLM_API_KEY")
     llm_provider: str = Field(default="openai", alias="LLM_PROVIDER")
     llm_model: str = Field(default="gpt-4o-mini", alias="LLM_MODEL")
+    log_format: str = Field(default="json", alias="LOG_FORMAT")
+    sentry_dsn: str | None = Field(default=None, alias="SENTRY_DSN")
+    sentry_environment: str = Field(default="production", alias="SENTRY_ENVIRONMENT")
+    app_version: str = Field(default="0.1.0", alias="APP_VERSION")
+    alert_webhook_url: str | None = Field(default=None, alias="ALERT_WEBHOOK_URL")
     allowed_origins_raw: str = Field(
         default="http://localhost:3000,http://127.0.0.1:3000",
         alias="ALLOWED_ORIGINS",
@@ -75,6 +80,14 @@ class Settings(BaseSettings):
             stripped = value.strip()
             return stripped or None
         return str(value).strip() or None
+
+    @field_validator("log_format", mode="before")
+    @classmethod
+    def _normalize_log_format(cls, value: Any) -> str:
+        normalized = str(value).strip().lower() if value is not None else "json"
+        if normalized not in {"json", "text"}:
+            raise ValueError("LOG_FORMAT must be either 'json' or 'text'.")
+        return normalized
 
     @property
     def allowed_origins(self) -> list[str]:

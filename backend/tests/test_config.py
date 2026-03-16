@@ -36,3 +36,29 @@ def test_missing_required_env_fails_fast(monkeypatch: pytest.MonkeyPatch) -> Non
         _load_config_module()
 
     assert "JWT_SECRET" in str(exc_info.value)
+
+
+def test_log_format_defaults_to_json(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_required_env(monkeypatch)
+    monkeypatch.delenv("LOG_FORMAT", raising=False)
+
+    config = _load_config_module()
+    assert config.settings.log_format == "json"
+
+
+def test_log_format_accepts_text_case_insensitive(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_required_env(monkeypatch)
+    monkeypatch.setenv("LOG_FORMAT", "TeXt")
+
+    config = _load_config_module()
+    assert config.settings.log_format == "text"
+
+
+def test_log_format_rejects_invalid_values(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_required_env(monkeypatch)
+    monkeypatch.setenv("LOG_FORMAT", "xml")
+
+    with pytest.raises(Exception) as exc_info:
+        _load_config_module()
+
+    assert "LOG_FORMAT" in str(exc_info.value)

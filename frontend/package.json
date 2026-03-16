@@ -10,6 +10,7 @@
     "audit:design-tokens": "node --experimental-strip-types scripts/design-system/extract-style-tokens.ts"
   },
   "dependencies": {
+    "@sentry/nextjs": "^10.43.0",
     "ag-grid-community": "^35.1.0",
     "ag-grid-react": "^35.1.0",
     "d3": "^7.9.0",
