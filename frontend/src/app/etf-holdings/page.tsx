@@ -1,5 +1,14 @@
 "use client";
 
+import {
+  Badge,
+  Button,
+  Card,
+  PageHeader,
+  PageShell,
+  Select,
+  Table,
+} from "@/components/ui";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
@@ -121,20 +130,16 @@ function formatDelta(diff: number | null): string {
 
 // ---- change badge ----
 
-const CHANGE_STYLES: Record<ChangeType, string> = {
-  added: "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300",
-  removed: "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300",
-  increased: "bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300",
-  decreased: "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300",
-  unchanged: "bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-400",
+const CHANGE_BADGE_VARIANT: Record<ChangeType, "gain" | "loss" | "neutral"> = {
+  added: "gain",
+  removed: "loss",
+  increased: "gain",
+  decreased: "loss",
+  unchanged: "neutral",
 };
 
 function ChangeBadge({ change }: { change: ChangeType }) {
-  return (
-    <span className={`rounded px-1.5 py-0.5 text-xs font-medium ${CHANGE_STYLES[change]}`}>
-      {change}
-    </span>
-  );
+  return <Badge variant={CHANGE_BADGE_VARIANT[change]}>{change}</Badge>;
 }
 
 // ---- page ----
@@ -256,17 +261,11 @@ function EtfHoldingsPageContent() {
     compareResult?.data.filter((r) => compareFilter === "all" || r.change === compareFilter) ?? [];
 
   return (
-    <main className="min-h-screen px-4 py-8 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-7xl">
-        <h1 className="mb-8 text-3xl font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-4xl">
-          ETF Holdings
-        </h1>
+    <PageShell variant="detail">
+      <PageHeader title="ETF Holdings" subtitle="Daily snapshots from fund providers" />
 
-        {/* Controls */}
-        <section
-          className="rounded-lg border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/50 sm:p-6"
-          aria-label="Controls"
-        >
+      {/* Controls */}
+      <Card aria-label="Controls" className="p-4 sm:p-6">
           <div className="flex flex-wrap items-center gap-4 gap-y-3">
             {/* ETF selector */}
             <div className="flex items-center gap-2">
@@ -276,7 +275,7 @@ function EtfHoldingsPageContent() {
               >
                 ETF:
               </label>
-              <select
+              <Select
                 id="etf-select"
                 value={selectedEtf}
                 onChange={(e) => {
@@ -284,7 +283,7 @@ function EtfHoldingsPageContent() {
                   setCompareMode(false);
                   setCompareResult(null);
                 }}
-                className="min-w-[280px] rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-blue-400 dark:focus:ring-blue-400"
+                className="min-w-[280px]"
                 aria-label="Select ETF"
               >
                 {ETF_OPTIONS.map((etf) => (
@@ -292,35 +291,29 @@ function EtfHoldingsPageContent() {
                     {etf.symbol} – {etf.name}
                   </option>
                 ))}
-              </select>
+              </Select>
             </div>
 
             {/* Mode toggle */}
-            <div className="ml-auto flex rounded-md border border-slate-300 dark:border-slate-600 overflow-hidden">
-              <button
-                type="button"
+            <div className="ml-auto flex gap-0 overflow-hidden rounded-lg border border-[var(--ds-border-default)]">
+              <Button
+                variant={!compareMode ? "primary" : "secondary"}
+                size="sm"
                 onClick={() => setCompareMode(false)}
-                className={`px-3 py-2 text-sm font-medium transition-colors ${
-                  !compareMode
-                    ? "bg-blue-600 text-white"
-                    : "bg-white text-slate-700 hover:bg-slate-50 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                }`}
+                className="rounded-none border-0"
               >
                 Holdings
-              </button>
-              <button
-                type="button"
+              </Button>
+              <Button
+                variant={compareMode ? "primary" : "secondary"}
+                size="sm"
                 onClick={() => setCompareMode(true)}
                 disabled={availableDates.length < 2}
-                className={`px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                  compareMode
-                    ? "bg-blue-600 text-white"
-                    : "bg-white text-slate-700 hover:bg-slate-50 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
-                }`}
                 title={availableDates.length < 2 ? "Need at least 2 snapshots to compare" : undefined}
+                className="rounded-none border-0"
               >
                 Compare
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -333,12 +326,12 @@ function EtfHoldingsPageContent() {
               >
                 Date:
               </label>
-              <select
+              <Select
                 id="snapshot-date-select"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
                 disabled={availableDates.length === 0}
-                className="min-w-[170px] rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-blue-400 dark:focus:ring-blue-400"
+                className="min-w-[170px]"
                 aria-label="Select snapshot date"
               >
                 {availableDates.length === 0 ? (
@@ -350,7 +343,7 @@ function EtfHoldingsPageContent() {
                     </option>
                   ))
                 )}
-              </select>
+              </Select>
             </div>
           )}
 
@@ -364,18 +357,18 @@ function EtfHoldingsPageContent() {
                 >
                   From:
                 </label>
-                <select
+                <Select
                   id="date-a-select"
                   value={compareDateA}
                   onChange={(e) => setCompareDateA(e.target.value)}
-                  className="min-w-[170px] rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-blue-400 dark:focus:ring-blue-400"
+                  className="min-w-[170px]"
                 >
                   {availableDates.map((d) => (
                     <option key={d} value={d}>
                       {d}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               <span className="text-slate-500 dark:text-slate-400">→</span>
               <div className="flex items-center gap-2">
@@ -385,37 +378,36 @@ function EtfHoldingsPageContent() {
                 >
                   To:
                 </label>
-                <select
+                <Select
                   id="date-b-select"
                   value={compareDateB}
                   onChange={(e) => setCompareDateB(e.target.value)}
-                  className="min-w-[170px] rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100 dark:focus:border-blue-400 dark:focus:ring-blue-400"
+                  className="min-w-[170px]"
                 >
                   {availableDates.map((d) => (
                     <option key={d} value={d}>
                       {d}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
-              <button
-                type="button"
+              <Button
+                variant="primary"
+                size="md"
                 onClick={runCompare}
                 disabled={!compareDateA || !compareDateB || compareDateA === compareDateB || compareLoading}
-                className="rounded-md bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                loading={compareLoading}
+                loadingLabel="Comparing…"
               >
-                {compareLoading ? "Comparing…" : "Compare"}
-              </button>
+                Compare
+              </Button>
             </div>
           )}
-        </section>
+        </Card>
 
         {/* Holdings view */}
         {!compareMode && (
-          <section
-            className="mt-6 rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/50"
-            aria-label="Holdings"
-          >
+          <Card className="mt-6" aria-label="Holdings">
             {loading && (
               <div className="p-8 text-center text-slate-500 dark:text-slate-400">
                 Loading holdings…
@@ -424,83 +416,57 @@ function EtfHoldingsPageContent() {
             {error && (
               <div className="p-6 text-red-600 dark:text-red-400">
                 {error}
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => fetchHoldings(selectedEtf)}
-                  className="ml-2 underline focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="ml-2"
                 >
                   Retry
-                </button>
+                </Button>
               </div>
             )}
             {!loading && !error && holdings && (
               <>
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[800px] border-collapse text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-100/80 dark:border-slate-600 dark:bg-slate-700/50">
-                        <th className="px-4 py-3 text-left font-semibold text-slate-700 dark:text-slate-300">
-                          Symbol
-                        </th>
-                        <th className="px-4 py-3 text-left font-semibold text-slate-700 dark:text-slate-300">
-                          Company
-                        </th>
-                        <th className="px-4 py-3 text-left font-semibold text-slate-700 dark:text-slate-300">
-                          Sector
-                        </th>
-                        <th className="px-4 py-3 text-right font-semibold text-slate-700 dark:text-slate-300">
-                          Shares
-                        </th>
-                        <th className="px-4 py-3 text-right font-semibold text-slate-700 dark:text-slate-300">
-                          Weight %
-                        </th>
-                        <th className="px-4 py-3 text-right font-semibold text-slate-700 dark:text-slate-300">
-                          Market Value
-                        </th>
-                        <th className="px-4 py-3 text-right font-semibold text-slate-700 dark:text-slate-300">
-                          Last
-                        </th>
-                        <th className="px-4 py-3 text-right font-semibold text-slate-700 dark:text-slate-300">
-                          CY
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                <Table hoverable className="min-w-[800px]">
+                  <Table.Table>
+                    <Table.Head>
+                      <Table.Row>
+                        <Table.HeaderCell>Symbol</Table.HeaderCell>
+                        <Table.HeaderCell>Company</Table.HeaderCell>
+                        <Table.HeaderCell>Sector</Table.HeaderCell>
+                        <Table.HeaderCell className="text-right">Shares</Table.HeaderCell>
+                        <Table.HeaderCell className="text-right">Weight %</Table.HeaderCell>
+                        <Table.HeaderCell className="text-right">Market Value</Table.HeaderCell>
+                        <Table.HeaderCell className="text-right">Last</Table.HeaderCell>
+                        <Table.HeaderCell className="text-right">CY</Table.HeaderCell>
+                      </Table.Row>
+                    </Table.Head>
+                    <Table.Body>
                       {holdings.data.length === 0 ? (
-                        <tr>
-                          <td
-                            colSpan={8}
-                            className="px-4 py-8 text-center text-slate-500 dark:text-slate-400"
-                          >
-                            No holdings for this ETF on the snapshot date.
-                          </td>
-                        </tr>
+                        <Table.EmptyRow
+                          message="No holdings for this ETF on the snapshot date."
+                          colSpan={8}
+                        />
                       ) : (
                         holdings.data.map((row) => (
-                          <tr
-                            key={row.symbol}
-                            className="border-b border-slate-200 dark:border-slate-600 hover:bg-slate-100/50 dark:hover:bg-slate-700/30"
-                          >
-                            <td className="px-4 py-2">
+                          <Table.Row key={row.symbol}>
+                            <Table.Cell>
                               <Link
                                 href={`/security/${row.symbol}`}
-                                className="font-mono font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                                className="font-mono font-semibold text-[var(--ds-text-accent)] hover:underline"
                               >
                                 {row.symbol}
                               </Link>
-                            </td>
-                            <td className="max-w-[200px] truncate px-4 py-2 text-slate-700 dark:text-slate-300">
+                            </Table.Cell>
+                            <Table.Cell className="max-w-[200px] truncate">
                               {row.company_name || "—"}
-                            </td>
-                            <td className="px-4 py-2">
-                              <span className="rounded bg-slate-200 px-1.5 py-0.5 text-xs dark:bg-slate-600">
-                                {row.sector || "—"}
-                              </span>
-                            </td>
-                            <td className="px-4 py-2 text-right tabular-nums">
-                              <span className="text-slate-700 dark:text-slate-300">
-                                {formatShares(row.shares)}
-                              </span>
+                            </Table.Cell>
+                            <Table.Cell>
+                              <Badge variant="category">{row.sector || "—"}</Badge>
+                            </Table.Cell>
+                            <Table.Cell className="text-right tabular-nums">
+                              <span>{formatShares(row.shares)}</span>
                               {(() => {
                                 const { direction, diff } = getSharesDelta(row.shares, row.shares_prev);
                                 if (direction === "none" || direction === "same") return null;
@@ -508,8 +474,8 @@ function EtfHoldingsPageContent() {
                                   <span
                                     className={`ml-1.5 text-xs font-medium ${
                                       direction === "up"
-                                        ? "text-emerald-600 dark:text-emerald-400"
-                                        : "text-red-600 dark:text-red-400"
+                                        ? "text-[var(--ds-financial-gain)]"
+                                        : "text-[var(--ds-financial-loss)]"
                                     }`}
                                     title={`Previous: ${formatShares(row.shares_prev)}`}
                                   >
@@ -517,25 +483,25 @@ function EtfHoldingsPageContent() {
                                   </span>
                                 );
                               })()}
-                            </td>
-                            <td className="px-4 py-2 text-right tabular-nums text-slate-700 dark:text-slate-300">
+                            </Table.Cell>
+                            <Table.Cell className="text-right tabular-nums">
                               {formatPct(row.weight_pct)}
-                            </td>
-                            <td className="px-4 py-2 text-right tabular-nums text-slate-700 dark:text-slate-300">
+                            </Table.Cell>
+                            <Table.Cell className="text-right tabular-nums">
                               {formatMarketValue(row.market_value)}
-                            </td>
-                            <td className="px-4 py-2 text-right tabular-nums text-slate-700 dark:text-slate-300">
+                            </Table.Cell>
+                            <Table.Cell className="text-right tabular-nums">
                               {formatPrice(row.last)}
-                            </td>
-                            <td className="px-4 py-2 text-right tabular-nums text-slate-700 dark:text-slate-300">
+                            </Table.Cell>
+                            <Table.Cell className="text-right tabular-nums">
                               {formatPct(row.cy)}
-                            </td>
-                          </tr>
+                            </Table.Cell>
+                          </Table.Row>
                         ))
                       )}
-                    </tbody>
-                  </table>
-                </div>
+                    </Table.Body>
+                  </Table.Table>
+                </Table>
                 {holdings.data.length > 0 && (
                   <div className="border-t border-slate-200 px-4 py-3 dark:border-slate-600">
                     <p className="text-sm text-slate-600 dark:text-slate-400">
@@ -558,15 +524,12 @@ function EtfHoldingsPageContent() {
                 )}
               </>
             )}
-          </section>
+          </Card>
         )}
 
         {/* Compare view */}
         {compareMode && (
-          <section
-            className="mt-6 rounded-lg border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800/50"
-            aria-label="Comparison"
-          >
+          <Card className="mt-6" aria-label="Comparison">
             {!compareResult && !compareLoading && !compareError && (
               <div className="p-8 text-center text-slate-500 dark:text-slate-400">
                 Select two dates and click <strong>Compare</strong> to see what changed.
@@ -580,13 +543,9 @@ function EtfHoldingsPageContent() {
             {compareError && (
               <div className="p-6 text-red-600 dark:text-red-400">
                 {compareError}
-                <button
-                  type="button"
-                  onClick={runCompare}
-                  className="ml-2 underline focus:outline-none focus:ring-2 focus:ring-blue-500"
-                >
+                <Button variant="secondary" size="sm" onClick={runCompare} className="ml-2">
                   Retry
-                </button>
+                </Button>
               </div>
             )}
             {compareResult && !compareLoading && (
@@ -624,101 +583,87 @@ function EtfHoldingsPageContent() {
                 </div>
 
                 {/* Comparison table */}
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[700px] border-collapse text-sm">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-100/80 dark:border-slate-600 dark:bg-slate-700/50">
-                        <th className="px-4 py-3 text-left font-semibold text-slate-700 dark:text-slate-300">
-                          Symbol
-                        </th>
-                        <th className="px-4 py-3 text-left font-semibold text-slate-700 dark:text-slate-300">
-                          Company
-                        </th>
-                        <th className="px-4 py-3 text-left font-semibold text-slate-700 dark:text-slate-300">
-                          Change
-                        </th>
-                        <th className="px-4 py-3 text-right font-semibold text-slate-700 dark:text-slate-300">
+                <Table hoverable className="min-w-[700px]">
+                  <Table.Table>
+                    <Table.Head>
+                      <Table.Row>
+                        <Table.HeaderCell>Symbol</Table.HeaderCell>
+                        <Table.HeaderCell>Company</Table.HeaderCell>
+                        <Table.HeaderCell>Change</Table.HeaderCell>
+                        <Table.HeaderCell className="text-right">
                           Shares ({compareResult.date_a})
-                        </th>
-                        <th className="px-4 py-3 text-right font-semibold text-slate-700 dark:text-slate-300">
+                        </Table.HeaderCell>
+                        <Table.HeaderCell className="text-right">
                           Shares ({compareResult.date_b})
-                        </th>
-                        <th className="px-4 py-3 text-right font-semibold text-slate-700 dark:text-slate-300">
-                          Delta
-                        </th>
-                        <th className="px-4 py-3 text-right font-semibold text-slate-700 dark:text-slate-300">
-                          Weight %
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
+                        </Table.HeaderCell>
+                        <Table.HeaderCell className="text-right">Delta</Table.HeaderCell>
+                        <Table.HeaderCell className="text-right">Weight %</Table.HeaderCell>
+                      </Table.Row>
+                    </Table.Head>
+                    <Table.Body>
                       {filteredCompareRows.length === 0 ? (
-                        <tr>
-                          <td
-                            colSpan={7}
-                            className="px-4 py-8 text-center text-slate-500 dark:text-slate-400"
-                          >
-                            No holdings match the selected filter.
-                          </td>
-                        </tr>
+                        <Table.EmptyRow
+                          message="No holdings match the selected filter."
+                          colSpan={7}
+                        />
                       ) : (
                         filteredCompareRows.map((row) => (
-                          <tr
+                          <Table.Row
                             key={`${row.symbol}-${row.change}`}
-                            className={`border-b border-slate-200 dark:border-slate-600 hover:bg-slate-100/50 dark:hover:bg-slate-700/30 ${
+                            className={
                               row.change === "added"
                                 ? "bg-emerald-50/40 dark:bg-emerald-900/10"
                                 : row.change === "removed"
                                 ? "bg-red-50/40 dark:bg-red-900/10"
                                 : ""
-                            }`}
+                            }
                           >
-                            <td className="px-4 py-2">
+                            <Table.Cell>
                               <Link
                                 href={`/security/${row.symbol}`}
-                                className="font-mono font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                                className="font-mono font-semibold text-[var(--ds-text-accent)] hover:underline"
                               >
                                 {row.symbol}
                               </Link>
-                            </td>
-                            <td className="max-w-[200px] truncate px-4 py-2 text-slate-700 dark:text-slate-300">
+                            </Table.Cell>
+                            <Table.Cell className="max-w-[200px] truncate">
                               {row.company_name || "—"}
-                            </td>
-                            <td className="px-4 py-2">
+                            </Table.Cell>
+                            <Table.Cell>
                               <ChangeBadge change={row.change} />
-                            </td>
-                            <td className="px-4 py-2 text-right tabular-nums text-slate-600 dark:text-slate-400">
+                            </Table.Cell>
+                            <Table.Cell className="text-right tabular-nums">
                               {row.shares_a !== null ? formatShares(row.shares_a) : "—"}
-                            </td>
-                            <td className="px-4 py-2 text-right tabular-nums text-slate-700 dark:text-slate-300">
+                            </Table.Cell>
+                            <Table.Cell className="text-right tabular-nums">
                               {row.shares_b !== null ? formatShares(row.shares_b) : "—"}
-                            </td>
-                            <td className="px-4 py-2 text-right tabular-nums font-medium">
+                            </Table.Cell>
+                            <Table.Cell className="text-right tabular-nums font-medium">
                               {row.shares_delta !== null ? (
                                 <span
                                   className={
                                     row.shares_delta > 0
-                                      ? "text-emerald-600 dark:text-emerald-400"
+                                      ? "text-[var(--ds-financial-gain)]"
                                       : row.shares_delta < 0
-                                      ? "text-red-600 dark:text-red-400"
-                                      : "text-slate-500 dark:text-slate-400"
+                                      ? "text-[var(--ds-financial-loss)]"
+                                      : "text-[var(--ds-text-muted)]"
                                   }
                                 >
                                   {formatDelta(row.shares_delta)}
                                 </span>
                               ) : (
-                                <span className="text-slate-400 dark:text-slate-500">—</span>
+                                <span className="text-[var(--ds-text-muted)]">—</span>
                               )}
-                            </td>
-                            <td className="px-4 py-2 text-right tabular-nums text-slate-700 dark:text-slate-300">
+                            </Table.Cell>
+                            <Table.Cell className="text-right tabular-nums">
                               {formatPct(row.weight_pct_b)}
-                            </td>
-                          </tr>
+                            </Table.Cell>
+                          </Table.Row>
                         ))
                       )}
-                    </tbody>
-                  </table>
-                </div>
+                    </Table.Body>
+                  </Table.Table>
+                </Table>
                 <div className="border-t border-slate-200 px-4 py-3 dark:border-slate-600">
                   <p className="text-xs text-slate-500 dark:text-slate-500">
                     Showing {filteredCompareRows.length} of {compareResult.data.length} holdings
@@ -727,10 +672,9 @@ function EtfHoldingsPageContent() {
                 </div>
               </>
             )}
-          </section>
+          </Card>
         )}
-      </div>
-    </main>
+    </PageShell>
   );
 }
 

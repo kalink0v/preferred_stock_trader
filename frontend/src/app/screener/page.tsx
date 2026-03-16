@@ -1,5 +1,13 @@
 "use client";
 
+import {
+  Badge,
+  Button,
+  Card,
+  Input,
+  PageHeader,
+  PageShell,
+} from "@/components/ui";
 import Link from "next/link";
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -1494,43 +1502,40 @@ function ScreenerPageContent() {
   };
 
   if (loading && securities.length === 0)
-    return <main className="p-6 text-slate-300">Loading...</main>;
+    return <PageShell variant="full-width"><div className="p-6 text-slate-300">Loading...</div></PageShell>;
   if (error)
-    return <main className="p-6 text-red-400">Error: {error}</main>;
+    return <PageShell variant="full-width"><div className="p-6 text-red-400">Error: {error}</div></PageShell>;
 
   return (
-    <main className="p-6">
-      <h1 className="mb-6 text-2xl font-bold">Screener</h1>
+    <PageShell variant="full-width">
+      <PageHeader title="Screener" />
       {groupPrefilters.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-sky-800 bg-sky-950/30 px-4 py-3 text-sm text-sky-100">
+        <Card className="mb-4 flex flex-wrap items-center gap-3 border-sky-800 bg-sky-950/30 px-4 py-3 text-sm text-sky-100">
           <span className="font-medium">Applied group filter:</span>
           {groupPrefilters.map((prefilter) => (
-            <span
-              key={`${prefilter.key}:${prefilter.value}`}
-              className="rounded border border-sky-700 bg-sky-900/40 px-2 py-1 text-xs"
-            >
+            <Badge key={`${prefilter.key}:${prefilter.value}`} variant="status" className="rounded border-sky-700 bg-sky-900/40 px-2 py-1 text-xs">
               {prefilter.label}: {prefilter.value}
-            </span>
+            </Badge>
           ))}
           <Link href="/screener" className="text-sky-300 underline hover:text-sky-200">
             Clear
           </Link>
-        </div>
+        </Card>
       )}
       <div className="mb-4 flex flex-wrap items-center gap-4">
-        <input
+        <Input
           type="search"
           placeholder="Search by symbol or company name..."
           value={searchInput}
           onChange={(e) => handleSearchInput(e.target.value)}
-          className="w-full max-w-md rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-slate-200 placeholder-slate-500 focus:border-slate-500 focus:outline-none focus:ring-1 focus:ring-slate-500"
+          className="max-w-md"
           aria-label="Search securities by symbol or company name"
         />
         <div className="relative">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="md"
             onClick={() => setPresetDropdownOpen((o) => !o)}
-            className="flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm text-slate-200 hover:bg-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-500"
             aria-expanded={presetDropdownOpen}
             aria-haspopup="listbox"
           >
@@ -1541,7 +1546,7 @@ function ScreenerPageContent() {
                 : PRESETS.find((p) => p.id === presetId)?.label ?? "Overview"}
             </span>
             <span className="text-slate-400">▾</span>
-          </button>
+          </Button>
           {presetDropdownOpen && (
             <>
               <div
@@ -1575,25 +1580,25 @@ function ScreenerPageContent() {
             </>
           )}
         </div>
-        <button
-          type="button"
+        <Button
+          variant="secondary"
+          size="md"
           onClick={handleSaveScreener}
-          className="rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm text-slate-200 hover:bg-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-500"
           title="Save current filters, columns, and sort"
         >
           Save Screener
-        </button>
+        </Button>
         <div className="relative">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="md"
             onClick={() => setLoadDropdownOpen((o) => !o)}
-            className="flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm text-slate-200 hover:bg-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-500"
             aria-expanded={loadDropdownOpen}
             aria-haspopup="listbox"
           >
             <span>Load Saved</span>
             <span className="text-slate-400">▾</span>
-          </button>
+          </Button>
           {loadDropdownOpen && (
             <>
               <div
@@ -1634,15 +1639,15 @@ function ScreenerPageContent() {
           )}
         </div>
         <div className="relative">
-          <button
-            type="button"
+          <Button
+            variant="secondary"
+            size="md"
             onClick={() => setColumnPanelOpen((o) => !o)}
-            className="rounded-lg border border-slate-600 bg-slate-800 px-4 py-2 text-sm text-slate-200 hover:bg-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-500"
             aria-expanded={columnPanelOpen}
             aria-haspopup="true"
           >
             Columns
-          </button>
+          </Button>
           {columnPanelOpen && (
             <>
               <div
@@ -1723,32 +1728,34 @@ function ScreenerPageContent() {
           {Math.min(page * limit, total)} of {total}
         </span>
         <div className="flex gap-2">
-          <button
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={page <= 1 || loading}
-            className="rounded px-3 py-1 text-slate-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Previous
-          </button>
+          </Button>
           <span className="px-2 py-1">
             Page {page} of {pages}
           </span>
-          <button
+          <Button
+            variant="ghost"
+            size="sm"
             onClick={() => setPage((p) => Math.min(pages, p + 1))}
             disabled={page >= pages || loading}
-            className="rounded px-3 py-1 text-slate-300 hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
             Next
-          </button>
+          </Button>
         </div>
       </div>
-    </main>
+    </PageShell>
   );
 }
 
 export default function ScreenerPage() {
   return (
-    <Suspense fallback={<main className="p-6 text-slate-300">Loading screener...</main>}>
+    <Suspense fallback={<PageShell variant="full-width"><div className="p-6 text-slate-300">Loading screener...</div></PageShell>}>
       <ScreenerPageContent />
     </Suspense>
   );

@@ -1,5 +1,13 @@
 "use client";
 
+import {
+  Badge,
+  Button,
+  Card,
+  PageHeader,
+  PageShell,
+  Table,
+} from "@/components/ui";
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { apiGet } from "@/lib/apiClient";
@@ -80,9 +88,9 @@ function formatEps(eps: number | null): string {
 }
 
 function formatSurprise(s: number | null): { text: string; cls: string } {
-  if (s == null) return { text: "—", cls: "text-slate-600" };
+  if (s == null) return { text: "—", cls: "text-[var(--ds-text-muted)]" };
   const text = `${s > 0 ? "+" : ""}${s.toFixed(1)}%`;
-  const cls = s > 0 ? "text-emerald-400" : s < 0 ? "text-red-400" : "text-slate-400";
+  const cls = s > 0 ? "text-[var(--ds-financial-gain)]" : s < 0 ? "text-[var(--ds-financial-loss)]" : "text-[var(--ds-text-muted)]";
   return { text, cls };
 }
 
@@ -144,71 +152,63 @@ function DividendDaySection({
   const days = daysFromToday(dateStr, todayStr);
 
   return (
-    <div className="rounded-lg overflow-hidden border border-slate-700/60">
+    <Card className="overflow-hidden">
       <button
         onClick={() => setOpen((o) => !o)}
-        className={`w-full flex items-center justify-between px-4 py-2.5 text-left transition-colors ${TIER_HEADER_BG[tier]}`}
+        className={`flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors ${TIER_HEADER_BG[tier]}`}
       >
         <div className="flex items-center gap-3">
-          <span className={`font-semibold text-sm ${TIER_DATE_COLOR[tier]}`}>
+          <span className={`text-sm font-semibold ${TIER_DATE_COLOR[tier]}`}>
             {formatDateLabel(dateStr)}
           </span>
-          {tier === "today" && (
-            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400 bg-amber-400/15 px-1.5 py-0.5 rounded">
-              Today
-            </span>
-          )}
-          {tier === "tomorrow" && (
-            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-300/80 bg-amber-400/10 px-1.5 py-0.5 rounded">
-              Tomorrow
-            </span>
-          )}
+          {tier === "today" && <Badge variant="status" className="text-[10px]">Today</Badge>}
+          {tier === "tomorrow" && <Badge variant="status" className="text-[10px]">Tomorrow</Badge>}
           {tier === "soon" && (
-            <span className="text-[10px] font-medium text-amber-400/70 bg-amber-400/8 px-1.5 py-0.5 rounded">
-              In {days} days
-            </span>
+            <Badge variant="category" className="text-[10px]">In {days} days</Badge>
           )}
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-xs text-slate-500">{events.length} securities</span>
-          <span className={`text-slate-400 text-sm transition-transform duration-200 ${open ? "rotate-180" : ""}`}>▾</span>
+          <span className="text-xs text-[var(--ds-text-muted)]">{events.length} securities</span>
+          <span className={`text-sm transition-transform duration-200 text-[var(--ds-text-muted)] ${open ? "rotate-180" : ""}`}>▾</span>
         </div>
       </button>
 
       {open && (
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-slate-700/60 bg-slate-800/80 text-xs text-slate-500 uppercase tracking-wide">
-                <th className="px-4 py-1.5 text-left font-medium">Symbol</th>
-                <th className="px-4 py-1.5 text-right font-medium">Amount</th>
-                <th className="px-4 py-1.5 text-right font-medium">CY</th>
-                <th className="px-4 py-1.5 text-left font-medium">Pay Date</th>
-                <th className="px-4 py-1.5 text-left font-medium">Frequency</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-700/40">
+        <Table density="compact" hoverable>
+          <Table.Table>
+            <Table.Head>
+              <Table.Row>
+                <Table.HeaderCell>Symbol</Table.HeaderCell>
+                <Table.HeaderCell className="text-right">Amount</Table.HeaderCell>
+                <Table.HeaderCell className="text-right">CY</Table.HeaderCell>
+                <Table.HeaderCell>Pay Date</Table.HeaderCell>
+                <Table.HeaderCell>Frequency</Table.HeaderCell>
+              </Table.Row>
+            </Table.Head>
+            <Table.Body>
               {events.map((ev) => (
-                <tr
-                  key={ev.symbol}
-                  className={`transition-colors hover:bg-slate-700/30 ${tier === "past" ? "opacity-70" : ""}`}
-                >
-                  <td className="px-4 py-1.5">
-                    <Link href={`/security/${ev.symbol}`} className="font-medium text-sky-400 hover:text-sky-300 transition-colors">
+                <Table.Row key={ev.symbol} className={tier === "past" ? "opacity-70" : ""}>
+                  <Table.Cell>
+                    <Link
+                      href={`/security/${ev.symbol}`}
+                      className="font-medium text-[var(--ds-text-accent)] transition-colors hover:underline"
+                    >
                       {ev.symbol}
                     </Link>
-                  </td>
-                  <td className="px-4 py-1.5 text-right text-slate-300 tabular-nums">{formatAmount(ev.amount)}</td>
-                  <td className="px-4 py-1.5 text-right text-emerald-400 tabular-nums font-medium">{formatCy(ev.cy)}</td>
-                  <td className="px-4 py-1.5 text-slate-400 text-xs tabular-nums">{formatPayDate(ev.payment_date)}</td>
-                  <td className="px-4 py-1.5 text-slate-500 text-xs">{ev.frequency ?? "—"}</td>
-                </tr>
+                  </Table.Cell>
+                  <Table.Cell className="text-right tabular-nums">{formatAmount(ev.amount)}</Table.Cell>
+                  <Table.Cell className="text-right tabular-nums font-medium text-[var(--ds-financial-gain)]">
+                    {formatCy(ev.cy)}
+                  </Table.Cell>
+                  <Table.Cell className="text-xs tabular-nums">{formatPayDate(ev.payment_date)}</Table.Cell>
+                  <Table.Cell className="text-xs">{ev.frequency ?? "—"}</Table.Cell>
+                </Table.Row>
               ))}
-            </tbody>
-          </table>
-        </div>
+            </Table.Body>
+          </Table.Table>
+        </Table>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -235,94 +235,84 @@ function EarningsDaySection({
   const totalIssuers = events.length;
 
   return (
-    <div className="rounded-lg overflow-hidden border border-slate-700/60">
+    <Card className="overflow-hidden">
       <button
         onClick={() => setOpen((o) => !o)}
-        className={`w-full flex items-center justify-between px-4 py-2.5 text-left transition-colors ${TIER_HEADER_BG[tier]}`}
+        className={`flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors ${TIER_HEADER_BG[tier]}`}
       >
         <div className="flex items-center gap-3">
-          <span className={`font-semibold text-sm ${TIER_DATE_COLOR[tier]}`}>
+          <span className={`text-sm font-semibold ${TIER_DATE_COLOR[tier]}`}>
             {formatDateLabel(dateStr)}
           </span>
-          {tier === "today" && (
-            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-400 bg-amber-400/15 px-1.5 py-0.5 rounded">
-              Today
-            </span>
-          )}
-          {tier === "tomorrow" && (
-            <span className="text-[10px] font-bold uppercase tracking-widest text-amber-300/80 bg-amber-400/10 px-1.5 py-0.5 rounded">
-              Tomorrow
-            </span>
-          )}
+          {tier === "today" && <Badge variant="status" className="text-[10px]">Today</Badge>}
+          {tier === "tomorrow" && <Badge variant="status" className="text-[10px]">Tomorrow</Badge>}
           {tier === "soon" && (
-            <span className="text-[10px] font-medium text-amber-400/70 bg-amber-400/8 px-1.5 py-0.5 rounded">
-              In {days} days
-            </span>
+            <Badge variant="category" className="text-[10px]">In {days} days</Badge>
           )}
         </div>
         <div className="flex items-center gap-3">
-          <span className="text-xs text-slate-500">
+          <span className="text-xs text-[var(--ds-text-muted)]">
             {totalIssuers} {totalIssuers === 1 ? "issuer" : "issuers"}
           </span>
-          <span className={`text-slate-400 text-sm transition-transform duration-200 ${open ? "rotate-180" : ""}`}>▾</span>
+          <span className={`text-sm transition-transform duration-200 text-[var(--ds-text-muted)] ${open ? "rotate-180" : ""}`}>▾</span>
         </div>
       </button>
 
       {open && (
-        <div className="divide-y divide-slate-700/40">
+        <div className="divide-y divide-[var(--ds-border-muted)]">
           {events.map((ev) => {
             const surprise = formatSurprise(ev.eps_surprise);
             return (
               <div
                 key={ev.common_stock_symbol}
-                className={`px-4 py-3 hover:bg-slate-700/20 transition-colors ${tier === "past" ? "opacity-70" : ""}`}
+                className={`px-4 py-3 transition-colors hover:bg-[var(--ds-bg-card-elevated)] ${tier === "past" ? "opacity-70" : ""}`}
               >
                 {/* Row 1: ticker + company name + sector badge */}
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                  <span className="text-sm font-bold text-slate-100 min-w-[3.5rem]">
+                  <span className="min-w-[3.5rem] text-sm font-bold text-[var(--ds-text-primary)]">
                     {ev.common_stock_symbol}
                   </span>
                   {ev.company_name && (
-                    <span className="text-xs text-slate-300 font-medium">
+                    <span className="text-xs font-medium text-[var(--ds-text-secondary)]">
                       {ev.company_name}
                     </span>
                   )}
                   {ev.sector && (
-                    <span className="ml-auto text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded bg-sky-900/40 text-sky-300 border border-sky-700/40 whitespace-nowrap">
+                    <Badge variant="category" className="ml-auto whitespace-nowrap text-[10px]">
                       {ev.sector}
-                    </span>
+                    </Badge>
                   )}
                 </div>
 
                 {/* Row 2: GICS industry + preferred count */}
                 {(ev.gics_industry || ev.preferred_count > 0) && (
-                  <div className="flex items-center gap-3 mt-0.5">
+                  <div className="mt-0.5 flex items-center gap-3">
                     {ev.gics_industry && (
-                      <span className="text-[11px] text-slate-500">{ev.gics_industry}</span>
+                      <span className="text-[11px] text-[var(--ds-text-muted)]">{ev.gics_industry}</span>
                     )}
-                    <span className="text-[11px] text-slate-600">
+                    <span className="text-[11px] text-[var(--ds-text-muted)]">
                       {ev.preferred_count} preferred {ev.preferred_count === 1 ? "issue" : "issues"}
                     </span>
                   </div>
                 )}
 
                 {/* Row 3: EPS metrics */}
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs">
+                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
                   <div className="flex items-center gap-1.5">
-                    <span className="text-slate-500">EPS Est.</span>
-                    <span className={`font-medium tabular-nums ${ev.next_eps_estimated != null ? "text-sky-300" : "text-slate-600"}`}>
+                    <span className="text-[var(--ds-text-muted)]">EPS Est.</span>
+                    <span className={`tabular-nums font-medium ${ev.next_eps_estimated != null ? "text-[var(--ds-text-accent)]" : "text-[var(--ds-text-muted)]"}`}>
                       {formatEps(ev.next_eps_estimated)}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-slate-500">Last EPS</span>
-                    <span className={`font-medium tabular-nums ${ev.last_eps != null ? "text-slate-300" : "text-slate-600"}`}>
+                    <span className="text-[var(--ds-text-muted)]">Last EPS</span>
+                    <span className={`tabular-nums font-medium ${ev.last_eps != null ? "text-[var(--ds-text-secondary)]" : "text-[var(--ds-text-muted)]"}`}>
                       {formatEps(ev.last_eps)}
                     </span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-slate-500">Surprise</span>
-                    <span className={`font-medium tabular-nums ${surprise.cls}`}>
+                    <span className="text-[var(--ds-text-muted)]">Surprise</span>
+                    <span className={`tabular-nums font-medium ${surprise.cls}`}>
                       {surprise.text}
                     </span>
                   </div>
@@ -330,14 +320,16 @@ function EarningsDaySection({
 
                 {/* Row 4: preferred symbol badges */}
                 {ev.preferred_symbols.length > 0 && (
-                  <div className="flex flex-wrap gap-1 mt-2">
+                  <div className="mt-2 flex flex-wrap gap-1">
                     {ev.preferred_symbols.map((sym) => (
                       <Link
                         key={sym}
                         href={`/security/${sym}`}
-                        className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-violet-900/40 text-violet-300 border border-violet-700/40 hover:bg-violet-800/50 hover:text-violet-200 transition-colors"
+                        className="transition-colors"
                       >
-                        {sym}
+                        <Badge variant="ticker" className="text-[10px] hover:opacity-80">
+                          {sym}
+                        </Badge>
                       </Link>
                     ))}
                   </div>
@@ -347,7 +339,7 @@ function EarningsDaySection({
           })}
         </div>
       )}
-    </div>
+    </Card>
   );
 }
 
@@ -403,31 +395,33 @@ function MonthNav({
     (year === currentYear + 1 && month <= 6);
 
   return (
-    <div className="flex items-center justify-between mb-5">
-      <button
+    <div className="mb-5 flex items-center justify-between">
+      <Button
+        variant="ghost"
+        size="sm"
         onClick={() => canGoPrev && onChange(prev.year, prev.month)}
         disabled={!canGoPrev || loading}
         aria-label="Previous month"
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors disabled:opacity-30 disabled:cursor-not-allowed bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-100 border border-slate-700"
       >
         ◄ {shortMonthLabel(prev.year, prev.month)}
-      </button>
+      </Button>
 
       <div className="flex flex-col items-center">
-        <span className="text-base font-semibold text-slate-200">{monthLabel(year, month)}</span>
+        <span className="text-base font-semibold text-[var(--ds-text-primary)]">{monthLabel(year, month)}</span>
         {!loading && totalEvents > 0 && (
-          <span className="text-[11px] text-slate-500 mt-0.5">{totalEvents} {eventLabel}</span>
+          <span className="mt-0.5 text-[11px] text-[var(--ds-text-muted)]">{totalEvents} {eventLabel}</span>
         )}
       </div>
 
-      <button
+      <Button
+        variant="ghost"
+        size="sm"
         onClick={() => canGoNext && onChange(next.year, next.month)}
         disabled={!canGoNext || loading}
         aria-label="Next month"
-        className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors disabled:opacity-30 disabled:cursor-not-allowed bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-slate-100 border border-slate-700"
       >
         {shortMonthLabel(next.year, next.month)} ►
-      </button>
+      </Button>
     </div>
   );
 }
@@ -509,34 +503,28 @@ export default function CalendarPage() {
   const isLoading = activeTab === "dividends" ? dividendsLoading : earningsLoading;
 
   return (
-    <main className="min-h-screen px-4 py-6 sm:px-6 lg:px-8">
-      <div className="mx-auto max-w-4xl">
-        <h1 className="text-2xl font-bold text-slate-100 tracking-tight sm:text-3xl">
-          Calendar
-        </h1>
-        <p className="mt-1 text-sm text-slate-400">
-          Upcoming dividend ex-dates and parent company earnings.
-        </p>
+    <PageShell variant="detail">
+      <PageHeader
+        title="Calendar"
+        subtitle="Upcoming dividend ex-dates and parent company earnings."
+      />
 
-        {/* Tabs */}
-        <div className="mt-6 border-b border-slate-700">
-          <nav className="flex gap-1" aria-label="Calendar tabs">
-            {TABS.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-3 text-sm font-medium transition-colors border-b-2 -mb-px ${
-                  activeTab === tab.id
-                    ? "text-sky-400 border-sky-400 bg-slate-800/80"
-                    : "text-slate-400 border-transparent hover:text-slate-300 hover:bg-slate-800/40"
-                }`}
-                aria-current={activeTab === tab.id ? "page" : undefined}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </nav>
-        </div>
+      {/* Tabs */}
+      <div className="mt-6 flex gap-2 border-b border-[var(--ds-border-muted)] pb-2">
+        <nav className="flex gap-1" aria-label="Calendar tabs">
+          {TABS.map((tab) => (
+            <Button
+              key={tab.id}
+              variant={activeTab === tab.id ? "primary" : "ghost"}
+              size="sm"
+              onClick={() => setActiveTab(tab.id)}
+              aria-current={activeTab === tab.id ? "page" : undefined}
+            >
+              {tab.label}
+            </Button>
+          ))}
+        </nav>
+      </div>
 
         {/* ── Dividend Calendar tab ── */}
         {activeTab === "dividends" && (
@@ -556,12 +544,12 @@ export default function CalendarPage() {
               </div>
             )}
             {dividendsError && (
-              <div className="rounded-lg bg-red-900/20 border border-red-800/50 px-4 py-3 text-sm text-red-300">
-                Failed to load dividend calendar.
-              </div>
+              <Card className="border-[var(--ds-status-error)] bg-red-950/20 px-4 py-3">
+                <p className="text-sm text-[var(--ds-status-error)]">Failed to load dividend calendar.</p>
+              </Card>
             )}
             {!dividendsLoading && !dividendsError && sortedDividendDates.length === 0 && dividendsData && (
-              <div className="py-16 text-center text-slate-500 text-sm">
+              <div className="py-16 text-center text-sm text-[var(--ds-text-muted)]">
                 No ex-dividend dates in this month.
               </div>
             )}
@@ -600,12 +588,12 @@ export default function CalendarPage() {
               </div>
             )}
             {earningsError && (
-              <div className="rounded-lg bg-red-900/20 border border-red-800/50 px-4 py-3 text-sm text-red-300">
-                Failed to load earnings calendar.
-              </div>
+              <Card className="border-[var(--ds-status-error)] bg-red-950/20 px-4 py-3">
+                <p className="text-sm text-[var(--ds-status-error)]">Failed to load earnings calendar.</p>
+              </Card>
             )}
             {!earningsLoading && !earningsError && sortedEarningsDates.length === 0 && earningsData && (
-              <div className="py-16 text-center text-slate-500 text-sm">
+              <div className="py-16 text-center text-sm text-[var(--ds-text-muted)]">
                 No earnings report dates in this month.
               </div>
             )}
@@ -626,12 +614,11 @@ export default function CalendarPage() {
           </div>
         )}
 
-        <p className="mt-8 text-xs text-slate-500">
-          <Link href="/" className="text-sky-400 hover:text-sky-300 transition-colors">
+        <p className="mt-8 text-xs text-[var(--ds-text-muted)]">
+          <Link href="/" className="text-[var(--ds-text-accent)] transition-colors hover:underline">
             ← Back to Home
           </Link>
         </p>
-      </div>
-    </main>
+    </PageShell>
   );
 }

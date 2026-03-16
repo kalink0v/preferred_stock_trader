@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  Card,
+  PageHeader,
+  PageShell,
+  Select,
+  Table,
+} from "@/components/ui";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiGet } from "@/lib/apiClient";
@@ -139,132 +146,158 @@ export default function GroupsPage() {
   }
 
   return (
-    <main className="mx-auto max-w-7xl px-4 py-6">
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold text-slate-100">Groups</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          Aggregate preferred-stock metrics by classification, rating bucket, or benchmark.
-        </p>
-      </div>
+    <PageShell variant="detail">
+      <PageHeader
+        title="Groups"
+        subtitle="Aggregate preferred-stock metrics by classification, rating bucket, or benchmark."
+      />
 
-      <section className="mb-6 rounded-xl border border-slate-700 bg-slate-900 px-4 py-4">
+      <Card className="mb-6 p-4">
         <div className="grid gap-4 md:grid-cols-[220px_1fr] md:items-end">
           <label className="flex flex-col gap-1">
-            <span className="text-xs font-medium uppercase tracking-wide text-slate-500">
+            <span className="text-xs font-medium uppercase tracking-wide text-[var(--ds-text-muted)]">
               Group by
             </span>
-            <select
+            <Select
               value={groupBy}
               onChange={(event) => onDimensionChange(event.target.value as GroupDimension)}
-              className="rounded-md border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              className="w-full"
             >
               {GROUP_DIMENSIONS.map((dimension) => (
                 <option key={dimension.value} value={dimension.value}>
                   {dimension.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
 
-          <p className="text-sm text-slate-500">
+          <p className="text-sm text-[var(--ds-text-muted)]">
             Click a row to open the screener filtered to that group.
           </p>
         </div>
-      </section>
+      </Card>
 
       {loading && (
-        <section className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5">
+        <Card className="p-6">
           <div className="animate-pulse space-y-3">
             {Array.from({ length: 8 }).map((_, idx) => (
-              <div key={idx} className="h-10 rounded bg-slate-800" />
+              <div key={idx} className="h-10 rounded bg-[var(--ds-bg-card-elevated)]" />
             ))}
           </div>
-        </section>
+        </Card>
       )}
 
       {!loading && error && (
-        <section className="rounded-xl border border-red-700 bg-red-950/30 px-6 py-5">
-          <p className="text-sm text-red-300">Failed to load groups: {error}</p>
-        </section>
+        <Card className="border-[var(--ds-status-error)] bg-red-950/30 p-6">
+          <p className="text-sm text-[var(--ds-status-error)]">Failed to load groups: {error}</p>
+        </Card>
       )}
 
       {!loading && !error && (
-        <section className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5">
+        <Card className="p-6">
           <div className="mb-4 flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-sm font-semibold text-slate-300">Groups Table</h2>
-              <p className="mt-0.5 text-xs text-slate-500">
+              <h2 className="text-sm font-semibold text-[var(--ds-text-primary)]">Groups Table</h2>
+              <p className="mt-0.5 text-xs text-[var(--ds-text-muted)]">
                 {sortedRows.length} groups loaded for {GROUP_DIMENSIONS.find((item) => item.value === groupBy)?.label}.
               </p>
             </div>
           </div>
 
           {sortedRows.length === 0 ? (
-            <p className="text-sm text-slate-500">No grouped data found for the selected dimension.</p>
+            <p className="text-sm text-[var(--ds-text-muted)]">No grouped data found for the selected dimension.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[860px] text-sm">
-                <thead>
-                  <tr className="border-b border-slate-700 text-xs text-slate-500">
-                    <th className="pb-2 pr-4 text-left font-medium">
-                      <button type="button" onClick={() => onSort("group_value")} className="hover:text-slate-300">
+            <Table hoverable className="min-w-[860px]">
+              <Table.Table>
+                <Table.Head>
+                  <Table.Row>
+                    <Table.HeaderCell>
+                      <button
+                        type="button"
+                        onClick={() => onSort("group_value")}
+                        className="text-left font-medium hover:text-[var(--ds-text-primary)]"
+                      >
                         Group{formatSortIndicator(sortKey === "group_value", sortDirection)}
                       </button>
-                    </th>
-                    <th className="pb-2 pr-4 text-right font-medium">
-                      <button type="button" onClick={() => onSort("count")} className="hover:text-slate-300">
+                    </Table.HeaderCell>
+                    <Table.HeaderCell className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => onSort("count")}
+                        className="font-medium hover:text-[var(--ds-text-primary)]"
+                      >
                         Count{formatSortIndicator(sortKey === "count", sortDirection)}
                       </button>
-                    </th>
-                    <th className="pb-2 pr-4 text-right font-medium">
-                      <button type="button" onClick={() => onSort("avg_cy")} className="hover:text-slate-300">
+                    </Table.HeaderCell>
+                    <Table.HeaderCell className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => onSort("avg_cy")}
+                        className="font-medium hover:text-[var(--ds-text-primary)]"
+                      >
                         Avg CY{formatSortIndicator(sortKey === "avg_cy", sortDirection)}
                       </button>
-                    </th>
-                    <th className="pb-2 pr-4 text-right font-medium">
-                      <button type="button" onClick={() => onSort("avg_ytw")} className="hover:text-slate-300">
+                    </Table.HeaderCell>
+                    <Table.HeaderCell className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => onSort("avg_ytw")}
+                        className="font-medium hover:text-[var(--ds-text-primary)]"
+                      >
                         Avg YTW{formatSortIndicator(sortKey === "avg_ytw", sortDirection)}
                       </button>
-                    </th>
-                    <th className="pb-2 pr-4 text-right font-medium">
-                      <button type="button" onClick={() => onSort("avg_last")} className="hover:text-slate-300">
+                    </Table.HeaderCell>
+                    <Table.HeaderCell className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => onSort("avg_last")}
+                        className="font-medium hover:text-[var(--ds-text-primary)]"
+                      >
                         Avg Last Price{formatSortIndicator(sortKey === "avg_last", sortDirection)}
                       </button>
-                    </th>
-                    <th className="pb-2 pr-4 text-right font-medium">
-                      <button type="button" onClick={() => onSort("avg_par_stripped_pct")} className="hover:text-slate-300">
+                    </Table.HeaderCell>
+                    <Table.HeaderCell className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => onSort("avg_par_stripped_pct")}
+                        className="font-medium hover:text-[var(--ds-text-primary)]"
+                      >
                         Avg Par Stripped %{formatSortIndicator(sortKey === "avg_par_stripped_pct", sortDirection)}
                       </button>
-                    </th>
-                    <th className="pb-2 text-right font-medium">
-                      <button type="button" onClick={() => onSort("total_market_cap")} className="hover:text-slate-300">
+                    </Table.HeaderCell>
+                    <Table.HeaderCell className="text-right">
+                      <button
+                        type="button"
+                        onClick={() => onSort("total_market_cap")}
+                        className="font-medium hover:text-[var(--ds-text-primary)]"
+                      >
                         Total Market Cap{formatSortIndicator(sortKey === "total_market_cap", sortDirection)}
                       </button>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
+                    </Table.HeaderCell>
+                  </Table.Row>
+                </Table.Head>
+                <Table.Body>
                   {sortedRows.map((row) => (
-                    <tr
+                    <Table.Row
                       key={`${groupBy}:${row.group_value}`}
-                      className="cursor-pointer border-b border-slate-800 last:border-0 hover:bg-slate-800/40"
+                      className="cursor-pointer"
                       onClick={() => onRowClick(row)}
                     >
-                      <td className="py-3 pr-4 font-medium text-slate-100">{row.group_value}</td>
-                      <td className="py-3 pr-4 text-right text-slate-300">{row.count.toLocaleString("en-US")}</td>
-                      <td className="py-3 pr-4 text-right text-slate-300">{formatPercent(row.avg_cy)}</td>
-                      <td className="py-3 pr-4 text-right text-slate-300">{formatPercent(row.avg_ytw)}</td>
-                      <td className="py-3 pr-4 text-right text-slate-300">{formatPrice(row.avg_last)}</td>
-                      <td className="py-3 pr-4 text-right text-slate-300">{formatPercent(row.avg_par_stripped_pct)}</td>
-                      <td className="py-3 text-right text-slate-300">{formatMarketCap(row.total_market_cap)}</td>
-                    </tr>
+                      <Table.Cell className="font-medium">{row.group_value}</Table.Cell>
+                      <Table.Cell className="text-right">{row.count.toLocaleString("en-US")}</Table.Cell>
+                      <Table.Cell className="text-right">{formatPercent(row.avg_cy)}</Table.Cell>
+                      <Table.Cell className="text-right">{formatPercent(row.avg_ytw)}</Table.Cell>
+                      <Table.Cell className="text-right">{formatPrice(row.avg_last)}</Table.Cell>
+                      <Table.Cell className="text-right">{formatPercent(row.avg_par_stripped_pct)}</Table.Cell>
+                      <Table.Cell className="text-right">{formatMarketCap(row.total_market_cap)}</Table.Cell>
+                    </Table.Row>
                   ))}
-                </tbody>
-              </table>
-            </div>
+                </Table.Body>
+              </Table.Table>
+            </Table>
           )}
-        </section>
+        </Card>
       )}
-    </main>
+    </PageShell>
   );
 }
