@@ -387,7 +387,7 @@ function BenchmarkCard({ symbol }: { symbol: string }) {
   }, [symbol]);
 
   return (
-    <Card className="flex flex-col gap-2 p-4" variant="elevated">
+    <Card className="flex flex-col gap-2 p-4" variant="default">
       <div className="flex items-baseline gap-2">
         <span className="text-base font-bold text-slate-100">{symbol}</span>
         <span className="text-xs text-slate-400 truncate">
@@ -552,7 +552,7 @@ export default function HomePage() {
 
       {/* ── Row 2: Market Breadth ── */}
       <section>
-        <Card className="p-4" variant="elevated">
+        <Card className="p-4" variant="default">
           <SectionHeading heading="Market Breadth · DB Preferred Universe" className="mb-4" />
           {loading.breadth ? (
             <TableRowsSkeleton rows={4} columns={4} />

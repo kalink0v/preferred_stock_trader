@@ -688,7 +688,7 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
   const hasMarkersOnDate = popoverArticles.length > 0;
 
   return (
-    <div className="rounded-xl border border-slate-700 bg-slate-900 px-6 py-5 mb-6">
+    <div className="rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] px-6 py-5 mb-6">
       {/* Header row: range buttons + chart type toggle */}
       <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
         <div className="flex flex-wrap gap-1">

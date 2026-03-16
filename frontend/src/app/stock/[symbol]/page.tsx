@@ -158,7 +158,7 @@ function FundamentalsGrid({ data, loading }: FundamentalsGridProps) {
   ];
 
   return (
-    <Card className="p-6" variant="elevated">
+    <Card className="p-6" variant="default">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <SectionHeading heading="Fundamentals" className="grow border-b-0 pb-0" />
         {!loading && data.ceo && (
@@ -227,7 +227,7 @@ function PreferredIssuesTable({ symbol }: PreferredIssuesTableProps) {
   }, [symbol]);
 
   return (
-    <Card className="p-6" variant="elevated">
+    <Card className="p-6" variant="default">
       <SectionHeading heading="Preferred Issues & Baby Bonds" className="mb-4" />
 
       {loading && (
@@ -379,7 +379,7 @@ export default function CommonStockPage() {
         </nav>
 
         {/* Hero Section */}
-        <Card className="p-6" variant="elevated">
+        <Card className="p-6" variant="default">
           {loading ? (
             <div className="space-y-3">
               <SkeletonBlock h="h-8" w="w-32" />
