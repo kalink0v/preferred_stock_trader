@@ -11,7 +11,11 @@ function applyTheme(theme: Theme): void {
 }
 
 export default function ThemeToggle() {
-  const [theme, setTheme] = useState<Theme>("dark");
+  const [theme, setTheme] = useState<Theme>(() => {
+    if (typeof window === "undefined") return "dark";
+    const stored = localStorage.getItem("theme");
+    return stored === "light" ? "light" : "dark";
+  });
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -36,7 +40,7 @@ export default function ThemeToggle() {
     <button
       type="button"
       onClick={toggleTheme}
-      className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium text-slate-700 transition-colors hover:bg-slate-200 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+      className="rounded-md border border-[var(--ds-border-default)] px-3 py-1.5 text-xs font-medium text-[var(--ds-text-secondary)] transition-colors hover:bg-[var(--ds-bg-input)]"
       aria-label="Toggle dark and light theme"
     >
       {mounted && theme === "dark" ? "Light Mode" : "Dark Mode"}

@@ -49,8 +49,8 @@ export default function NavDropdown({ label, href, subItems, isActive }: NavDrop
         href={href}
         className={`transition-colors ${
           isActive
-            ? "font-semibold text-slate-950 underline underline-offset-4 dark:text-slate-50"
-            : "text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100"
+            ? "font-semibold text-[var(--ds-text-primary)] underline underline-offset-4"
+            : "text-[var(--ds-text-secondary)] hover:text-[var(--ds-text-primary)]"
         }`}
         aria-current={isActive ? "page" : undefined}
       >
@@ -62,7 +62,7 @@ export default function NavDropdown({ label, href, subItems, isActive }: NavDrop
           e.preventDefault();
           setOpen((o) => !o);
         }}
-        className="ml-0.5 flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+        className="ml-0.5 flex min-h-[24px] min-w-[24px] items-center justify-center rounded p-0.5 text-[var(--ds-text-muted)] hover:text-[var(--ds-text-primary)]"
         aria-expanded={open}
         aria-haspopup="true"
         aria-label={`${label} menu`}
@@ -79,7 +79,7 @@ export default function NavDropdown({ label, href, subItems, isActive }: NavDrop
       </button>
       {open && (
         <div
-          className="absolute left-0 top-full z-50 mt-1 min-w-[10rem] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-900"
+          className="absolute left-0 top-full z-50 mt-1 min-w-[10rem] overflow-hidden rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] shadow-lg"
           role="menu"
         >
           {subItems.map((sub) => {
@@ -89,10 +89,10 @@ export default function NavDropdown({ label, href, subItems, isActive }: NavDrop
                 key={sub.href}
                 href={sub.href}
                 role="menuitem"
-                className={`flex items-center gap-2 px-4 py-2.5 text-sm transition-colors hover:bg-slate-50 dark:hover:bg-slate-800 ${
+                className={`flex items-center gap-2 px-4 py-2.5 text-sm transition-colors hover:bg-[var(--ds-bg-card-elevated)] ${
                   subActive
-                    ? "font-semibold text-slate-900 dark:text-slate-100"
-                    : "text-slate-700 dark:text-slate-300"
+                    ? "font-semibold text-[var(--ds-text-primary)]"
+                    : "text-[var(--ds-text-secondary)]"
                 }`}
               >
                 {sub.label}

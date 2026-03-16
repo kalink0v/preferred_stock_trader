@@ -88,11 +88,11 @@ export default function Header() {
   }, [pathname]);
 
   return (
-    <header className="border-b border-slate-200 bg-slate-100 dark:border-slate-800 dark:bg-slate-900">
+    <header className="border-b border-[var(--ds-border-muted)] bg-[var(--ds-bg-card)]">
       <div className="flex w-full flex-col gap-2 px-6 py-3">
         {/* Row 1: Logo only */}
         <div className="shrink-0">
-          <span className="text-lg font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+          <span className="text-lg font-semibold tracking-tight text-[var(--ds-text-primary)]">
             Preferred Stock Trader
           </span>
         </div>
@@ -115,8 +115,8 @@ export default function Header() {
                     href={link.href}
                     className={`transition-colors ${
                       isLinkActive(link.href)
-                        ? "font-semibold text-slate-950 underline underline-offset-4 dark:text-slate-50"
-                        : "text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-slate-100"
+                        ? "font-semibold text-[var(--ds-text-primary)] underline underline-offset-4"
+                        : "text-[var(--ds-text-secondary)] hover:text-[var(--ds-text-primary)]"
                     }`}
                     aria-current={isLinkActive(link.href) ? "page" : undefined}
                   >
@@ -139,10 +139,10 @@ export default function Header() {
               <button
                 type="button"
                 onClick={() => setDropdownOpen((o) => !o)}
-                className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-slate-700 transition-colors hover:border-slate-400 hover:text-slate-900 dark:text-slate-200 dark:hover:border-slate-500 dark:hover:text-slate-50 ${
+                className={`flex items-center gap-1.5 rounded-full border px-3 py-1 text-[var(--ds-text-secondary)] transition-colors hover:border-[var(--ds-border-strong)] hover:text-[var(--ds-text-primary)] ${
                   dropdownOpen
-                    ? "border-slate-400 dark:border-slate-500"
-                    : "border-slate-300 dark:border-slate-700"
+                    ? "border-[var(--ds-border-strong)]"
+                    : "border-[var(--ds-border-default)]"
                 }`}
                 aria-expanded={dropdownOpen}
                 aria-haspopup="true"
@@ -159,12 +159,12 @@ export default function Header() {
                 </svg>
               </button>
               {dropdownOpen && (
-                <div className="absolute right-0 top-full z-50 mt-2 w-44 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                <div className="absolute right-0 top-full z-50 mt-2 w-44 overflow-hidden rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] shadow-lg">
                   {session?.user?.isAdmin && (
                     <>
                       <Link
                         href="/admin"
-                        className="flex items-center gap-2 px-4 py-2.5 text-sm transition-colors hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300"
+                        className="flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--ds-text-secondary)] transition-colors hover:bg-[var(--ds-bg-card-elevated)]"
                         onClick={() => setDropdownOpen(false)}
                       >
                         <svg className="h-4 w-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -172,15 +172,15 @@ export default function Header() {
                         </svg>
                         Admin
                       </Link>
-                      <div className="border-t border-slate-100 dark:border-slate-800" />
+                      <div className="border-t border-[var(--ds-border-muted)]" />
                     </>
                   )}
                   <Link
                     href="/profile"
-                    className={`flex items-center gap-2 px-4 py-2.5 text-sm transition-colors hover:bg-slate-50 dark:hover:bg-slate-800 ${
+                    className={`flex items-center gap-2 px-4 py-2.5 text-sm transition-colors hover:bg-[var(--ds-bg-card-elevated)] ${
                       isLinkActive("/profile")
-                        ? "font-semibold text-slate-900 dark:text-slate-100"
-                        : "text-slate-700 dark:text-slate-300"
+                        ? "font-semibold text-[var(--ds-text-primary)]"
+                        : "text-[var(--ds-text-secondary)]"
                     }`}
                     onClick={() => setDropdownOpen(false)}
                   >
@@ -189,11 +189,11 @@ export default function Header() {
                     </svg>
                     Profile
                   </Link>
-                  <div className="border-t border-slate-100 dark:border-slate-800" />
+                  <div className="border-t border-[var(--ds-border-muted)]" />
                   <button
                     type="button"
                     onClick={() => void signOut({ callbackUrl: "/" })}
-                    className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-slate-700 transition-colors hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-slate-800"
+                    className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-[var(--ds-text-secondary)] transition-colors hover:bg-[var(--ds-bg-card-elevated)]"
                   >
                     <svg className="h-4 w-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
@@ -207,7 +207,7 @@ export default function Header() {
             <div className="flex items-center gap-2 text-sm">
               <Link
                 href="/login"
-                className="rounded-lg border border-slate-300 px-3 py-1.5 font-medium text-slate-700 hover:border-slate-400 hover:text-slate-900 dark:border-slate-700 dark:text-slate-200 dark:hover:border-slate-500 dark:hover:text-slate-50"
+                className="rounded-lg border border-[var(--ds-border-default)] px-3 py-1.5 font-medium text-[var(--ds-text-secondary)] hover:border-[var(--ds-border-strong)] hover:text-[var(--ds-text-primary)]"
               >
                 Login
               </Link>
