@@ -102,6 +102,7 @@ export default function GlobalSearch() {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SecuritySummary[]>([]);
   const [isOpen, setIsOpen] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -112,6 +113,7 @@ export default function GlobalSearch() {
     if (q.length < 2) {
       setResults([]);
       setIsOpen(false);
+      setHasSearched(false);
       return;
     }
     setLoading(true);
@@ -122,9 +124,11 @@ export default function GlobalSearch() {
       setResults(data);
       setIsOpen(data.length > 0);
       setActiveIndex(-1);
+      setHasSearched(true);
     } catch {
       setResults([]);
       setIsOpen(false);
+      setHasSearched(true);
     } finally {
       setLoading(false);
     }
@@ -149,6 +153,7 @@ export default function GlobalSearch() {
       setQuery("");
       setIsOpen(false);
       setResults([]);
+      setHasSearched(false);
       const path =
         result.result_type === "common"
           ? `/stock/${result.symbol}`
@@ -180,6 +185,7 @@ export default function GlobalSearch() {
           setQuery("");
           setIsOpen(false);
           setResults([]);
+          setHasSearched(false);
           router.push(`/screener?search=${encodeURIComponent(q)}`);
         }
       }
@@ -190,7 +196,7 @@ export default function GlobalSearch() {
   };
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative w-full">
       <div className="relative flex items-center">
         <span className="pointer-events-none absolute left-2.5 text-slate-400">
           <svg
@@ -222,7 +228,7 @@ export default function GlobalSearch() {
           aria-autocomplete="list"
           aria-expanded={isOpen}
           aria-activedescendant={activeIndex >= 0 ? `search-option-${activeIndex}` : undefined}
-          className="h-8 w-48 rounded-lg border border-slate-300 bg-white pl-8 pr-3 text-sm text-slate-900 placeholder-slate-400 transition-all focus:w-60 focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder-slate-500 dark:focus:border-blue-400 dark:focus:ring-blue-400 lg:w-52 lg:focus:w-72"
+          className="h-8 w-full min-w-[340px] max-w-[520px] rounded-lg border border-slate-300 bg-white pl-8 pr-3 text-sm text-slate-900 placeholder-slate-400 transition-all focus:min-w-[380px] focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100 dark:placeholder-slate-500 dark:focus:border-blue-400 dark:focus:ring-blue-400"
         />
         {loading && (
           <span className="pointer-events-none absolute right-2.5 text-slate-400">
@@ -250,11 +256,18 @@ export default function GlobalSearch() {
         )}
       </div>
 
+      {hasSearched && results.length === 0 && debouncedQuery.length >= 2 && !loading && (
+        <ul className="absolute left-0 top-full z-50 mt-1 min-w-[280px] w-full max-w-[520px] rounded-lg border border-slate-200 bg-white py-2 shadow-lg dark:border-slate-700 dark:bg-slate-800">
+          <li className="px-3 py-2 text-sm text-slate-500 dark:text-slate-400">
+            No matching securities found. Press Enter to search the screener.
+          </li>
+        </ul>
+      )}
       {isOpen && results.length > 0 && (
         <ul
           role="listbox"
           aria-label="Search suggestions"
-          className="absolute left-0 top-full z-50 mt-1 max-h-72 w-72 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-800"
+          className="absolute left-0 top-full z-50 mt-1 max-h-72 min-w-[280px] w-full max-w-[520px] overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-800"
         >
           {results.map((result, index) => {
             const badge = getTypeBadge(result);
