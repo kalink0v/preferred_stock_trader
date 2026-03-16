@@ -4,7 +4,7 @@ import asyncio
 import logging
 from typing import Any
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -38,6 +38,7 @@ from routers import (
     securities,
     yield_calc,
 )
+from services.health import check_health
 
 
 configure_logging(settings.log_format)
@@ -186,8 +187,11 @@ app.include_router(yield_calc.router)
 
 
 @app.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
+async def health(response: Response) -> dict[str, object]:
+    result = await check_health()
+    if result["status"] != "healthy":
+        response.status_code = 503
+    return result
 
 
 @app.get("/api/test")
