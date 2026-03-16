@@ -1,5 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui";
+
 export type AdminTab =
   | "system-overview"
   | "data-feeds"
@@ -22,25 +24,22 @@ interface AdminTabBarProps {
 
 export default function AdminTabBar({ activeTab, onChange }: AdminTabBarProps) {
   return (
-    <div className="border-b border-slate-700">
+    <div className="border-b border-[var(--ds-border-muted)]">
       <nav className="-mb-px flex gap-1 overflow-x-auto" aria-label="Admin tabs">
         {TABS.map((tab) => {
           const isActive = tab.id === activeTab;
           return (
-            <button
+            <Button
               key={tab.id}
               type="button"
+              variant={isActive ? "primary" : "ghost"}
+              size="sm"
               onClick={() => onChange(tab.id)}
-              className={[
-                "whitespace-nowrap px-4 py-2.5 text-sm font-medium border-b-2 transition-colors",
-                isActive
-                  ? "border-sky-500 text-sky-400"
-                  : "border-transparent text-slate-400 hover:text-slate-200 hover:border-slate-500",
-              ].join(" ")}
+              className="whitespace-nowrap rounded-b-none px-4 py-2.5 text-sm font-medium"
               aria-current={isActive ? "page" : undefined}
             >
               {tab.label}
-            </button>
+            </Button>
           );
         })}
       </nav>

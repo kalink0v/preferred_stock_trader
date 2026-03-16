@@ -4,6 +4,16 @@ import { useCallback, useEffect, useState } from "react";
 import RequireAuth from "@/components/RequireAuth";
 import { apiGet, apiPut, buildAuthHeaders } from "@/lib/apiClient";
 import { useSession } from "next-auth/react";
+import {
+  PageShell,
+  PageHeader,
+  Card,
+  Button,
+  FormField,
+  Input,
+  Badge,
+  SectionHeading,
+} from "@/components/ui";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -51,26 +61,42 @@ const TIER_LABELS: Record<string, string> = {
 };
 
 function ImpactBadge({ impact }: { impact: string }) {
-  const color =
-    impact === "high"
-      ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400"
-      : impact === "medium"
-        ? "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400"
-        : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400";
+  if (impact === "high") {
+    return (
+      <Badge variant="loss" className="px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
+        {impact}
+      </Badge>
+    );
+  }
+  if (impact === "medium") {
+    return (
+      <Badge
+        variant="neutral"
+        className="!bg-amber-900/40 !text-amber-300 !border-amber-700/40 px-1.5 py-0.5 text-[10px] uppercase tracking-wide"
+      >
+        {impact}
+      </Badge>
+    );
+  }
   return (
-    <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${color}`}>
+    <Badge variant="category" className="px-1.5 py-0.5 text-[10px] uppercase tracking-wide">
       {impact}
-    </span>
+    </Badge>
   );
 }
 
 function Toast({ text, type }: { text: string; type: "success" | "error" }) {
-  const color =
-    type === "success"
-      ? "bg-green-100 text-green-800 border-green-300 dark:bg-green-900/40 dark:text-green-300 dark:border-green-800"
-      : "bg-red-100 text-red-800 border-red-300 dark:bg-red-900/40 dark:text-red-300 dark:border-red-800";
+  const isSuccess = type === "success";
   return (
-    <div className={`rounded-lg border px-4 py-3 text-sm font-medium ${color}`}>{text}</div>
+    <div
+      className={`rounded-lg border px-4 py-3 text-sm font-medium ${
+        isSuccess
+          ? "border-[var(--ds-status-success)] bg-green-950/20 text-[var(--ds-status-success)]"
+          : "border-[var(--ds-status-error)] bg-red-950/20 text-[var(--ds-status-error)]"
+      }`}
+    >
+      {text}
+    </div>
   );
 }
 
@@ -118,77 +144,65 @@ function AccountTab({
 
   return (
     <div className="space-y-8">
-      {/* Account Info (read-only) */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="mb-4 text-base font-semibold text-slate-900 dark:text-slate-100">
-          Account Info
-        </h2>
-        <div className="space-y-3">
+      <Card className="p-6">
+        <SectionHeading heading="Account Info" />
+        <div className="mt-4 space-y-3">
           <div>
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Email</p>
-            <p className="mt-1 text-sm text-slate-900 dark:text-slate-100">{profile.email}</p>
+            <p className="text-xs font-medium uppercase tracking-wide text-[var(--ds-text-muted)]">Email</p>
+            <p className="mt-1 text-sm text-[var(--ds-text-primary)]">{profile.email}</p>
           </div>
           {profile.display_name && (
             <div>
-              <p className="text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Display Name</p>
-              <p className="mt-1 text-sm text-slate-900 dark:text-slate-100">{profile.display_name}</p>
+              <p className="text-xs font-medium uppercase tracking-wide text-[var(--ds-text-muted)]">Display Name</p>
+              <p className="mt-1 text-sm text-[var(--ds-text-primary)]">{profile.display_name}</p>
             </div>
           )}
         </div>
-      </section>
+      </Card>
 
-      {/* Change Password */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="mb-4 text-base font-semibold text-slate-900 dark:text-slate-100">
-          Change Password
-        </h2>
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-              Current Password
-            </label>
-            <input
+      <Card className="p-6">
+        <SectionHeading heading="Change Password" />
+        <div className="mt-4 space-y-4">
+          <FormField id="account-current-pwd" label="Current Password">
+            <Input
+              id="account-current-pwd"
               type="password"
               value={currentPwd}
               onChange={(e) => setCurrentPwd(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-              New Password
-            </label>
-            <input
+          </FormField>
+          <FormField
+            id="account-new-pwd"
+            label="New Password"
+            helpText="Min 12 chars, uppercase, lowercase, number, special character."
+          >
+            <Input
+              id="account-new-pwd"
               type="password"
               value={newPwd}
               onChange={(e) => setNewPwd(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Min 12 chars, uppercase, lowercase, number, special character.
-            </p>
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-slate-700 dark:text-slate-300">
-              Confirm New Password
-            </label>
-            <input
+          </FormField>
+          <FormField id="account-confirm-pwd" label="Confirm New Password">
+            <Input
+              id="account-confirm-pwd"
               type="password"
               value={confirmPwd}
               onChange={(e) => setConfirmPwd(e.target.value)}
-              className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100"
             />
-          </div>
+          </FormField>
           {pwdMsg && <Toast {...pwdMsg} />}
-          <button
+          <Button
+            type="button"
+            variant="primary"
+            size="sm"
             onClick={() => void changePassword()}
             disabled={pwdLoading || !currentPwd || !newPwd || !confirmPwd}
-            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-60"
           >
             {pwdLoading ? "Changing…" : "Change Password"}
-          </button>
+          </Button>
         </div>
-      </section>
+      </Card>
     </div>
   );
 }
@@ -201,47 +215,37 @@ function BillingTab({ profile }: { profile: UserProfile }) {
 
   return (
     <div className="space-y-6">
-      <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
-        <h2 className="mb-4 text-base font-semibold text-slate-900 dark:text-slate-100">
-          Current Plan
-        </h2>
-        <div className="flex items-center gap-3">
-          <span className="rounded-full bg-blue-100 px-3 py-1 text-sm font-semibold text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">
+      <Card className="p-6">
+        <SectionHeading heading="Current Plan" />
+        <div className="mt-4 flex items-center gap-3">
+          <Badge variant="status" className="text-sm font-semibold">
             {tierLabel}
-          </span>
+          </Badge>
           {validUntil && (
-            <span className="text-sm text-slate-500 dark:text-slate-400">
+            <span className="text-sm text-[var(--ds-text-muted)]">
               Valid until {validUntil}
             </span>
           )}
         </div>
 
         {profile.stripe_customer_id_masked && (
-          <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+          <p className="mt-3 text-sm text-[var(--ds-text-muted)]">
             Customer ID: {profile.stripe_customer_id_masked}
           </p>
         )}
 
         <div className="mt-6 flex gap-3">
           {profile.subscription_tier !== "free" ? (
-            <button
-              disabled
-              title="Stripe portal coming soon"
-              className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-700 opacity-60 dark:border-slate-700 dark:text-slate-300"
-            >
+            <Button type="button" variant="secondary" size="sm" disabled title="Stripe portal coming soon">
               Manage Subscription
-            </button>
+            </Button>
           ) : (
-            <button
-              disabled
-              title="Upgrade coming soon"
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white opacity-60"
-            >
+            <Button type="button" variant="primary" size="sm" disabled title="Upgrade coming soon">
               Upgrade Plan
-            </button>
+            </Button>
           )}
         </div>
-      </section>
+      </Card>
     </div>
   );
 }
@@ -291,44 +295,44 @@ function PlanTab({ profile }: { profile: UserProfile }) {
       {plans.map((plan) => {
         const isCurrent = profile.subscription_tier === plan.tier;
         return (
-          <div
+          <Card
             key={plan.tier}
-            className={`relative rounded-xl border p-5 ${
+            className={`relative p-5 ${
               isCurrent
-                ? "border-blue-500 bg-blue-50 dark:border-blue-600 dark:bg-blue-950/30"
-                : "border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                ? "border-[var(--ds-text-accent)] bg-blue-950/20 dark:bg-blue-950/30"
+                : ""
             }`}
           >
             {isCurrent && (
-              <span className="absolute right-3 top-3 rounded-full bg-blue-600 px-2 py-0.5 text-xs font-semibold text-white">
+              <Badge variant="status" className="absolute right-3 top-3 text-xs font-semibold">
                 Current Plan
-              </span>
+              </Badge>
             )}
-            <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+            <h3 className="text-base font-semibold text-[var(--ds-text-primary)]">
               {plan.name}
             </h3>
-            <p className="mt-1 text-xl font-bold text-slate-900 dark:text-slate-100">{plan.price}</p>
+            <p className="mt-1 text-xl font-bold text-[var(--ds-text-primary)]">{plan.price}</p>
             <ul className="mt-4 space-y-2">
               {plan.features.map((f) => (
-                <li key={f} className="flex items-start gap-2 text-sm text-slate-600 dark:text-slate-400">
-                  <span className="mt-0.5 text-green-500">✓</span>
+                <li key={f} className="flex items-start gap-2 text-sm text-[var(--ds-text-muted)]">
+                  <span className="mt-0.5 text-[var(--ds-status-success)]">✓</span>
                   {f}
                 </li>
               ))}
             </ul>
             {!isCurrent && (
-              <button
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                className="mt-4 w-full"
                 disabled
                 title="Stripe integration coming soon"
-                className="mt-4 w-full rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white opacity-60"
               >
-                {profile.subscription_tier === "free" ||
-                plan.tier === "pro"
-                  ? "Upgrade"
-                  : "Downgrade"}
-              </button>
+                {profile.subscription_tier === "free" || plan.tier === "pro" ? "Upgrade" : "Downgrade"}
+              </Button>
             )}
-          </div>
+          </Card>
         );
       })}
     </div>
@@ -345,19 +349,17 @@ function CategoryChip({
   onToggle: (key: string) => void;
 }) {
   return (
-    <button
+    <Button
       type="button"
+      variant={selected ? "primary" : "ghost"}
+      size="sm"
       title={cat.description}
       onClick={() => onToggle(cat.key)}
-      className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-        selected
-          ? "border-blue-500 bg-blue-50 text-blue-800 dark:border-blue-600 dark:bg-blue-950/30 dark:text-blue-300"
-          : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:border-slate-600"
-      }`}
+      className="flex items-center gap-1.5 text-xs"
     >
       {cat.label}
       <ImpactBadge impact={cat.impact} />
-    </button>
+    </Button>
   );
 }
 
@@ -430,16 +432,13 @@ function NotificationsTab({
 
   return (
     <div className="space-y-6">
-      {/* News Alerts */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <Card className="p-6">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Market-Moving News Email Alerts
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Receive emails when significant news affects your portfolio holdings.
-            </p>
+            <SectionHeading
+              heading="Market-Moving News Email Alerts"
+              subtitle="Receive emails when significant news affects your portfolio holdings."
+            />
           </div>
           <label className="relative inline-flex cursor-pointer items-center">
             <input
@@ -448,14 +447,14 @@ function NotificationsTab({
               checked={newsEnabled}
               onChange={(e) => setNewsEnabled(e.target.checked)}
             />
-            <div className="peer h-6 w-11 rounded-full bg-slate-200 after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-blue-600 peer-checked:after:translate-x-full dark:bg-slate-700" />
+            <div className="peer h-6 w-11 rounded-full bg-[var(--ds-bg-card-elevated)] after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-[var(--ds-text-accent)] peer-checked:after:translate-x-full" />
           </label>
         </div>
 
         {newsEnabled && (
           <div className="mt-5 space-y-5">
             <div>
-              <p className="mb-2 text-sm font-medium text-slate-700 dark:text-slate-300">
+              <p className="mb-2 text-sm font-medium text-[var(--ds-text-secondary)]">
                 Impact Level
               </p>
               <div className="flex flex-wrap gap-4">
@@ -464,35 +463,35 @@ function NotificationsTab({
                     type="checkbox"
                     checked={newsHigh}
                     onChange={(e) => setNewsHigh(e.target.checked)}
-                    className="rounded border-slate-300 text-blue-600 dark:border-slate-600"
+                    className="rounded border-[var(--ds-border-default)] text-[var(--ds-text-accent)]"
                   />
                   <ImpactBadge impact="high" />
-                  <span className="text-slate-700 dark:text-slate-300">HIGH impact</span>
+                  <span className="text-[var(--ds-text-secondary)]">HIGH impact</span>
                 </label>
                 <label className="flex cursor-pointer items-center gap-2 text-sm">
                   <input
                     type="checkbox"
                     checked={newsMedium}
                     onChange={(e) => setNewsMedium(e.target.checked)}
-                    className="rounded border-slate-300 text-blue-600 dark:border-slate-600"
+                    className="rounded border-[var(--ds-border-default)] text-[var(--ds-text-accent)]"
                   />
                   <ImpactBadge impact="medium" />
-                  <span className="text-slate-700 dark:text-slate-300">MEDIUM impact</span>
+                  <span className="text-[var(--ds-text-secondary)]">MEDIUM impact</span>
                 </label>
               </div>
             </div>
 
             <div>
-              <p className="mb-1 text-sm font-medium text-slate-700 dark:text-slate-300">
+              <p className="mb-1 text-sm font-medium text-[var(--ds-text-secondary)]">
                 Category Filter
               </p>
-              <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mb-3 text-xs text-[var(--ds-text-muted)]">
                 Select specific categories to receive alerts for. When none are selected, all
                 categories at the chosen impact levels are included. Hover for description.
               </p>
               {highNewsCategories.length > 0 && (
                 <div className="mb-3">
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--ds-text-muted)]">
                     High Impact
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -509,7 +508,7 @@ function NotificationsTab({
               )}
               {mediumNewsCategories.length > 0 && (
                 <div>
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--ds-text-muted)]">
                     Medium Impact
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -527,18 +526,15 @@ function NotificationsTab({
             </div>
           </div>
         )}
-      </section>
+      </Card>
 
-      {/* SEC Filing Alerts */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <Card className="p-6">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Market-Moving SEC Filing Email Alerts
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Receive emails when significant SEC filings are detected for your holdings.
-            </p>
+            <SectionHeading
+              heading="Market-Moving SEC Filing Email Alerts"
+              subtitle="Receive emails when significant SEC filings are detected for your holdings."
+            />
           </div>
           <label className="relative inline-flex cursor-pointer items-center">
             <input
@@ -547,14 +543,14 @@ function NotificationsTab({
               checked={secEnabled}
               onChange={(e) => setSecEnabled(e.target.checked)}
             />
-            <div className="peer h-6 w-11 rounded-full bg-slate-200 after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-blue-600 peer-checked:after:translate-x-full dark:bg-slate-700" />
+            <div className="peer h-6 w-11 rounded-full bg-[var(--ds-bg-card-elevated)] after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-[var(--ds-text-accent)] peer-checked:after:translate-x-full" />
           </label>
         </div>
 
         {secEnabled && (
           <div className="mt-5 space-y-5">
             <div>
-              <p className="mb-2 text-sm font-medium text-slate-700 dark:text-slate-300">
+              <p className="mb-2 text-sm font-medium text-[var(--ds-text-secondary)]">
                 Impact Level
               </p>
               <div className="flex flex-wrap gap-4">
@@ -563,35 +559,35 @@ function NotificationsTab({
                     type="checkbox"
                     checked={secHigh}
                     onChange={(e) => setSecHigh(e.target.checked)}
-                    className="rounded border-slate-300 text-blue-600 dark:border-slate-600"
+                    className="rounded border-[var(--ds-border-default)] text-[var(--ds-text-accent)]"
                   />
                   <ImpactBadge impact="high" />
-                  <span className="text-slate-700 dark:text-slate-300">HIGH impact</span>
+                  <span className="text-[var(--ds-text-secondary)]">HIGH impact</span>
                 </label>
                 <label className="flex cursor-pointer items-center gap-2 text-sm">
                   <input
                     type="checkbox"
                     checked={secMedium}
                     onChange={(e) => setSecMedium(e.target.checked)}
-                    className="rounded border-slate-300 text-blue-600 dark:border-slate-600"
+                    className="rounded border-[var(--ds-border-default)] text-[var(--ds-text-accent)]"
                   />
                   <ImpactBadge impact="medium" />
-                  <span className="text-slate-700 dark:text-slate-300">MEDIUM impact</span>
+                  <span className="text-[var(--ds-text-secondary)]">MEDIUM impact</span>
                 </label>
               </div>
             </div>
 
             <div>
-              <p className="mb-1 text-sm font-medium text-slate-700 dark:text-slate-300">
+              <p className="mb-1 text-sm font-medium text-[var(--ds-text-secondary)]">
                 Category Filter
               </p>
-              <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+              <p className="mb-3 text-xs text-[var(--ds-text-muted)]">
                 Select specific SEC filing categories to receive alerts for. When none are selected,
                 all categories at the chosen impact levels are included. Hover for description.
               </p>
               {highSecCategories.length > 0 && (
                 <div className="mb-3">
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--ds-text-muted)]">
                     High Impact
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -608,7 +604,7 @@ function NotificationsTab({
               )}
               {mediumSecCategories.length > 0 && (
                 <div>
-                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--ds-text-muted)]">
                     Medium Impact
                   </p>
                   <div className="flex flex-wrap gap-2">
@@ -626,18 +622,15 @@ function NotificationsTab({
             </div>
           </div>
         )}
-      </section>
+      </Card>
 
-      {/* Price Alerts */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 dark:border-slate-800 dark:bg-slate-900">
+      <Card className="p-6">
         <div className="flex items-center justify-between">
           <div>
-            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-              Price Threshold Email Alerts
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-              Receive emails when a security crosses your configured price threshold.
-            </p>
+            <SectionHeading
+              heading="Price Threshold Email Alerts"
+              subtitle="Receive emails when a security crosses your configured price threshold."
+            />
           </div>
           <label className="relative inline-flex cursor-pointer items-center">
             <input
@@ -646,23 +639,24 @@ function NotificationsTab({
               checked={priceEnabled}
               onChange={(e) => setPriceEnabled(e.target.checked)}
             />
-            <div className="peer h-6 w-11 rounded-full bg-slate-200 after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-blue-600 peer-checked:after:translate-x-full dark:bg-slate-700" />
+            <div className="peer h-6 w-11 rounded-full bg-[var(--ds-bg-card-elevated)] after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:bg-white after:transition-all after:content-[''] peer-checked:bg-[var(--ds-text-accent)] peer-checked:after:translate-x-full" />
           </label>
         </div>
-        <p className="mt-3 text-sm text-slate-500 dark:text-slate-400">
+        <p className="mt-3 text-sm text-[var(--ds-text-muted)]">
           Configure individual price alerts per security from the Watchlist or Security Detail page.
         </p>
-      </section>
+      </Card>
 
-      {/* Save button */}
       <div className="flex items-center gap-4">
-        <button
+        <Button
+          type="button"
+          variant="primary"
+          size="sm"
           onClick={() => void save()}
           disabled={saving}
-          className="rounded-lg bg-blue-600 px-5 py-2 text-sm font-semibold text-white hover:bg-blue-500 disabled:opacity-60"
         >
           {saving ? "Saving…" : "Save Notification Preferences"}
-        </button>
+        </Button>
         {saveMsg && <Toast {...saveMsg} />}
       </div>
     </div>
@@ -723,7 +717,7 @@ function ProfileContent() {
   if (loadingProfile) {
     return (
       <div className="flex justify-center py-20">
-        <p className="text-sm text-slate-500 dark:text-slate-400">Loading profile…</p>
+        <p className="text-sm text-[var(--ds-text-muted)]">Loading profile…</p>
       </div>
     );
   }
@@ -731,7 +725,7 @@ function ProfileContent() {
   if (profileError || !profile) {
     return (
       <div className="py-20 text-center">
-        <p className="text-sm text-red-600 dark:text-red-400">
+        <p className="text-sm text-[var(--ds-status-error)]">
           {profileError ?? "Failed to load profile."}
         </p>
       </div>
@@ -739,41 +733,31 @@ function ProfileContent() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6 px-6 py-8">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
-          Profile
-        </h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-          Manage your account, billing, and notification preferences.
-        </p>
-      </div>
+    <PageShell variant="tool" className="mx-auto max-w-4xl space-y-6">
+      <PageHeader
+        title="Profile"
+        subtitle="Manage your account, billing, and notification preferences."
+      />
 
-      {/* Tab navigation */}
-      <div className="border-b border-slate-200 dark:border-slate-800">
+      <div className="border-b border-[var(--ds-border-muted)]">
         <nav className="flex gap-1">
           {tabs.map(({ id, label }) => (
-            <button
+            <Button
               key={id}
+              type="button"
+              variant={tab === id ? "primary" : "ghost"}
+              size="sm"
               onClick={() => setTab(id)}
-              className={`border-b-2 px-4 py-2.5 text-sm font-medium transition-colors ${
-                tab === id
-                  ? "border-blue-600 text-blue-700 dark:border-blue-400 dark:text-blue-300"
-                  : "border-transparent text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200"
-              }`}
+              className="rounded-b-none px-4 py-2.5 text-sm font-medium"
             >
               {label}
-            </button>
+            </Button>
           ))}
         </nav>
       </div>
 
-      {/* Tab content */}
       {tab === "account" && (
-        <AccountTab
-          profile={profile}
-          accessToken={accessToken}
-        />
+        <AccountTab profile={profile} accessToken={accessToken} />
       )}
       {tab === "billing" && <BillingTab profile={profile} />}
       {tab === "notifications" && (
@@ -784,7 +768,7 @@ function ProfileContent() {
         />
       )}
       {tab === "plan" && <PlanTab profile={profile} />}
-    </div>
+    </PageShell>
   );
 }
 

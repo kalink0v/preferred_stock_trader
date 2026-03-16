@@ -5,6 +5,18 @@ import { useSession } from "next-auth/react";
 import RequireAdmin from "@/components/RequireAdmin";
 import { apiGet, apiPost, apiPostForm, apiPut, buildAuthHeaders } from "@/lib/apiClient";
 import AdminTabBar, { type AdminTab } from "./components/AdminTabBar";
+import {
+  PageShell,
+  PageHeader,
+  Card,
+  SectionHeading,
+  Button,
+  Input,
+  Select,
+  Textarea,
+  Badge,
+  Table,
+} from "@/components/ui";
 
 type EtfStatusEntry = {
   etf_symbol: string;
@@ -1521,58 +1533,55 @@ export default function AdminPage() {
       title="Admin Panel"
       description="Log in with an admin account to access admin tools."
     >
-      <main className="mx-auto w-full max-w-7xl p-6">
-        <div className="mb-4">
-          <h1 className="text-2xl font-bold text-slate-100">Admin Panel</h1>
-          <p className="mt-1 text-sm text-slate-400">
-            Protected data correction workspace for admin accounts.
-          </p>
-        </div>
+      <PageShell variant="tool">
+        <PageHeader
+          title="Admin Panel"
+          subtitle="Protected data correction workspace for admin accounts."
+        />
 
         <AdminTabBar activeTab={activeTab} onChange={handleTabChange} />
 
         {/* ── System Overview Tab ──────────────────────────────────────────────── */}
         <div className={`mt-6 space-y-6 ${activeTab === "system-overview" ? "" : "hidden"}`}>
-          <div className="rounded-lg border border-slate-700 bg-slate-900 p-6">
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <h2 className="mb-1 text-lg font-semibold text-slate-100">System Overview</h2>
-                <p className="text-sm text-slate-400">
-                  Monitor all scheduler jobs, run jobs manually, and adjust cron schedules.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => loadSchedulerJobs()}
-                disabled={!canUseAdminApi || schedulerLoading}
-                className="rounded bg-slate-700 px-3 py-2 text-sm font-medium text-slate-100 hover:bg-slate-600 disabled:opacity-60"
-              >
-                {schedulerLoading ? "Refreshing..." : "Refresh Jobs"}
-              </button>
-            </div>
+          <Card className="p-6">
+            <SectionHeading
+              heading="System Overview"
+              subtitle="Monitor all scheduler jobs, run jobs manually, and adjust cron schedules."
+              action={
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  onClick={() => loadSchedulerJobs()}
+                  disabled={!canUseAdminApi || schedulerLoading}
+                >
+                  {schedulerLoading ? "Refreshing..." : "Refresh Jobs"}
+                </Button>
+              }
+            />
 
-            {schedulerError ? <p className="mb-3 text-sm text-red-400">{schedulerError}</p> : null}
-            {schedulerSuccess ? <p className="mb-3 text-sm text-emerald-400">{schedulerSuccess}</p> : null}
+            {schedulerError ? <p className="mb-3 text-sm text-[var(--ds-status-error)]">{schedulerError}</p> : null}
+            {schedulerSuccess ? <p className="mb-3 text-sm text-[var(--ds-status-success)]">{schedulerSuccess}</p> : null}
 
-            <div className="overflow-x-auto rounded border border-slate-700">
-              <table className="min-w-full text-left text-sm text-slate-200">
-                <thead className="bg-slate-800 text-xs uppercase tracking-wide text-slate-400">
+            <Table density="compact" hoverable className="mt-4">
+              <Table.Table>
+                <Table.Head>
                   <tr>
-                    <th className="px-3 py-2">Job</th>
-                    <th className="px-3 py-2">Cron</th>
-                    <th className="px-3 py-2">Next Run (Local)</th>
-                    <th className="px-3 py-2">Status</th>
-                    <th className="px-3 py-2">Last Result</th>
-                    <th className="px-3 py-2">Actions</th>
+                    <Table.HeaderCell>Job</Table.HeaderCell>
+                    <Table.HeaderCell>Cron</Table.HeaderCell>
+                    <Table.HeaderCell>Next Run (Local)</Table.HeaderCell>
+                    <Table.HeaderCell>Status</Table.HeaderCell>
+                    <Table.HeaderCell>Last Result</Table.HeaderCell>
+                    <Table.HeaderCell>Actions</Table.HeaderCell>
                   </tr>
-                </thead>
-                <tbody>
+                </Table.Head>
+                <Table.Body>
                   {schedulerJobs.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-3 py-5 text-center text-slate-400">
+                    <Table.Row>
+                      <Table.Cell colSpan={6} className="py-5 text-center text-[var(--ds-text-muted)]">
                         {schedulerLoading ? "Loading scheduler jobs..." : "No scheduler jobs found."}
-                      </td>
-                    </tr>
+                      </Table.Cell>
+                    </Table.Row>
                   ) : (
                     schedulerJobs
                       .slice()
@@ -1586,49 +1595,47 @@ export default function AdminPage() {
                           : "—";
 
                         return (
-                          <tr key={job.job_id} className="border-t border-slate-800 align-top">
-                            <td className="px-3 py-3">
-                              <p className="font-medium text-slate-100">{job.job_id}</p>
-                              <p className="mt-1 text-xs text-slate-400">{job.job_name}</p>
-                            </td>
-                            <td className="px-3 py-3 font-mono text-xs text-slate-300">
+                          <Table.Row key={job.job_id} className="align-top">
+                            <Table.Cell>
+                              <p className="font-medium text-[var(--ds-text-primary)]">{job.job_id}</p>
+                              <p className="mt-1 text-xs text-[var(--ds-text-muted)]">{job.job_name}</p>
+                            </Table.Cell>
+                            <Table.Cell className="font-mono text-xs">
                               {job.cron_expression ?? "n/a"}
-                            </td>
-                            <td className="px-3 py-3 text-slate-300">{nextRunLocal}</td>
-                            <td className="px-3 py-3">
-                              <span
-                                className={[
-                                  "inline-flex rounded px-2 py-0.5 text-xs font-medium",
-                                  job.status === "active"
-                                    ? "bg-emerald-900/40 text-emerald-300"
-                                    : "bg-amber-900/40 text-amber-300",
-                                ].join(" ")}
+                            </Table.Cell>
+                            <Table.Cell>{nextRunLocal}</Table.Cell>
+                            <Table.Cell>
+                              <Badge
+                                variant={job.status === "active" ? "gain" : "neutral"}
+                                className={job.status !== "active" ? "!bg-amber-900/40 !text-amber-300 !border-amber-700/40" : ""}
                               >
                                 {job.status}
-                              </span>
-                            </td>
-                            <td className="px-3 py-3 text-xs text-slate-400">
+                              </Badge>
+                            </Table.Cell>
+                            <Table.Cell className="text-xs text-[var(--ds-text-muted)]">
                               {latestEntry ? (
                                 <div className="space-y-1">
                                   <p>
-                                    <span className="font-semibold text-slate-300">{latestEntry.status.toUpperCase()}</span>{" "}
+                                    <span className="font-semibold text-[var(--ds-text-secondary)]">{latestEntry.status.toUpperCase()}</span>{" "}
                                     {new Date(latestEntry.timestamp).toLocaleString()}
                                   </p>
                                   {latestEntry.error_message ? (
-                                    <p className="max-w-[28ch] truncate text-red-300">{latestEntry.error_message}</p>
+                                    <p className="max-w-[28ch] truncate text-[var(--ds-status-error)]">{latestEntry.error_message}</p>
                                   ) : null}
                                 </div>
                               ) : (
                                 "No runs logged yet"
                               )}
-                            </td>
-                            <td className="px-3 py-3">
+                            </Table.Cell>
+                            <Table.Cell>
                               <div className="flex flex-wrap gap-2">
-                                <button
+                                <Button
                                   type="button"
+                                  variant="secondary"
+                                  size="sm"
                                   onClick={() => runSchedulerAction(job.job_id, job.status === "paused" ? "resume" : "pause")}
                                   disabled={!canUseAdminApi || Boolean(runningAction)}
-                                  className="rounded bg-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-100 hover:bg-slate-600 disabled:opacity-60"
+                                  className="text-xs"
                                 >
                                   {runningAction === "pause"
                                     ? "Pausing..."
@@ -1637,89 +1644,94 @@ export default function AdminPage() {
                                       : job.status === "paused"
                                         ? "Resume"
                                         : "Pause"}
-                                </button>
-                                <button
+                                </Button>
+                                <Button
                                   type="button"
+                                  variant="primary"
+                                  size="sm"
                                   onClick={() => runSchedulerAction(job.job_id, "trigger")}
                                   disabled={!canUseAdminApi || Boolean(runningAction)}
-                                  className="rounded bg-indigo-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-indigo-600 disabled:opacity-60"
+                                  className="text-xs"
                                 >
                                   {runningAction === "trigger" ? "Triggering..." : "Run Now"}
-                                </button>
-                                <button
+                                </Button>
+                                <Button
                                   type="button"
+                                  variant="primary"
+                                  size="sm"
                                   onClick={() => openScheduleEditor(job)}
                                   disabled={!canUseAdminApi || Boolean(runningAction)}
-                                  className="rounded bg-sky-700 px-2.5 py-1.5 text-xs font-medium text-white hover:bg-sky-600 disabled:opacity-60"
+                                  className="text-xs"
                                 >
                                   Edit Schedule
-                                </button>
+                                </Button>
                               </div>
-                            </td>
-                          </tr>
+                            </Table.Cell>
+                          </Table.Row>
                         );
                       })
                   )}
-                </tbody>
-              </table>
-            </div>
-            <p className="mt-3 text-xs text-slate-500">
+                </Table.Body>
+              </Table.Table>
+            </Table>
+            <p className="mt-3 text-xs text-[var(--ds-text-muted)]">
               Cron format: minute hour day month day_of_week (example: <span className="font-mono">*/5 * * * *</span>)
             </p>
-          </div>
+          </Card>
         </div>
 
         {scheduleEditorJobId ? (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4">
-            <div className="w-full max-w-xl rounded-lg border border-slate-700 bg-slate-900 p-5 shadow-lg">
-              <h3 className="text-lg font-semibold text-slate-100">Edit Job Schedule</h3>
-              <p className="mt-1 text-sm text-slate-400">
-                Job: <span className="font-mono text-slate-200">{scheduleEditorJobId}</span>
+            <Card className="w-full max-w-xl p-5 shadow-lg">
+              <h3 className="text-lg font-semibold text-[var(--ds-text-primary)]">Edit Job Schedule</h3>
+              <p className="mt-1 text-sm text-[var(--ds-text-muted)]">
+                Job: <span className="font-mono text-[var(--ds-text-secondary)]">{scheduleEditorJobId}</span>
               </p>
 
               <label className="mt-4 block">
-                <span className="mb-1 block text-sm text-slate-300">Cron Expression</span>
-                <input
+                <span className="mb-1 block text-sm text-[var(--ds-text-secondary)]">Cron Expression</span>
+                <Input
                   type="text"
                   value={scheduleEditorValue}
                   onChange={(e) => setScheduleEditorValue(e.target.value)}
-                  className="w-full rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
                   placeholder="*/5 * * * *"
                 />
               </label>
-              <p className="mt-2 text-xs text-slate-500">
+              <p className="mt-2 text-xs text-[var(--ds-text-muted)]">
                 Use 5 fields: minute hour day month day_of_week
               </p>
               {scheduleEditorError ? (
-                <p className="mt-3 text-sm text-red-400">{scheduleEditorError}</p>
+                <p className="mt-3 text-sm text-[var(--ds-status-error)]">{scheduleEditorError}</p>
               ) : null}
 
               <div className="mt-4 flex justify-end gap-2">
-                <button
+                <Button
                   type="button"
+                  variant="secondary"
+                  size="sm"
                   onClick={() => {
                     setScheduleEditorJobId(null);
                     setScheduleEditorValue("");
                     setScheduleEditorError(null);
                   }}
-                  className="rounded bg-slate-700 px-3 py-2 text-sm font-medium text-slate-100 hover:bg-slate-600"
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button
                   type="button"
+                  variant="primary"
+                  size="sm"
                   onClick={saveScheduleUpdate}
                   disabled={!scheduleEditorValue.trim() || schedulerActionByJob[scheduleEditorJobId] === "schedule"}
-                  className="rounded bg-emerald-700 px-3 py-2 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-60"
                 >
                   {schedulerActionByJob[scheduleEditorJobId] === "schedule" ? "Saving..." : "Save Schedule"}
-                </button>
+                </Button>
               </div>
-            </div>
+            </Card>
           </div>
         ) : null}
 
-        <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
+        <Card className={`p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <div className="mb-3 flex items-center justify-between">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">New Security Entry</h2>
@@ -1834,9 +1846,9 @@ export default function AdminPage() {
             Is Tax Deductible
           </label>
         </div>
-      </section>
+      </Card>
 
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <h2 className="mb-3 text-lg font-semibold text-slate-100">Load Security</h2>
         <div className="flex flex-wrap items-end gap-3">
           <label className="min-w-[240px]">
@@ -1882,12 +1894,12 @@ export default function AdminPage() {
             <span className="text-sm text-slate-300">Active: {activeSymbol}</span>
           ) : null}
         </div>
-      </section>
+      </Card>
 
       {error ? <p className="text-sm text-red-400">{error}</p> : null}
       {success ? <p className="text-sm text-green-400">{success}</p> : null}
 
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Data Quality Dashboard</h2>
@@ -1973,9 +1985,9 @@ export default function AdminPage() {
         ) : (
           <p className="text-sm text-slate-500">Checking admin access…</p>
         )}
-      </section>
+      </Card>
 
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-slate-100">Security Field Corrections</h2>
           <button
@@ -2062,10 +2074,10 @@ export default function AdminPage() {
             Is Tax Deductible
           </label>
         </div>
-      </section>
+      </Card>
 
       {/* ── ETF Holdings ──────────────────────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">ETF Holdings Data</h2>
@@ -2172,10 +2184,10 @@ export default function AdminPage() {
         ) : (
           <p className="text-sm text-slate-500">Checking admin access…</p>
         )}
-      </section>
+      </Card>
 
       {/* ── News Fetch ─────────────────────────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">News Fetch</h2>
@@ -2238,10 +2250,10 @@ export default function AdminPage() {
             ) : null}
           </div>
         ) : null}
-      </section>
+      </Card>
 
       {/* ── News Reset Noise ─────────────────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Reset Misclassified News</h2>
@@ -2279,10 +2291,10 @@ export default function AdminPage() {
             </dl>
           </div>
         ) : null}
-      </section>
+      </Card>
 
       {/* ── 39.48: News Classification Stats ────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">News Classification Stats</h2>
@@ -2339,10 +2351,10 @@ export default function AdminPage() {
             )}
           </div>
         )}
-      </section>
+      </Card>
 
       {/* ── 39.49: Manual Override & Reclassify ──────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4">
           <h2 className="text-lg font-semibold text-slate-100">Manual Classification Override</h2>
           <p className="mt-0.5 text-xs text-slate-400">
@@ -2421,10 +2433,10 @@ export default function AdminPage() {
             {reclassifyResult && <p className="text-xs text-emerald-400">{reclassifyResult}</p>}
           </div>
         </div>
-      </section>
+      </Card>
 
       {/* ── 39.50: Classification Audit Log ──────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Classification Audit Log</h2>
@@ -2555,10 +2567,10 @@ export default function AdminPage() {
             </div>
           </div>
         )}
-      </section>
+      </Card>
 
       {/* ── SEC Filing Classification ──────────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification</h2>
@@ -2639,10 +2651,10 @@ export default function AdminPage() {
             ) : null}
           </div>
         ) : null}
-      </section>
+      </Card>
 
       {/* ── SEC Filing Classification Stats ─────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification Stats</h2>
@@ -2707,10 +2719,10 @@ export default function AdminPage() {
             )}
           </div>
         )}
-      </section>
+      </Card>
 
       {/* ── SEC Filing Manual Override & Reclassify ──────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4">
           <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification Override</h2>
           <p className="mt-0.5 text-xs text-slate-400">
@@ -2756,10 +2768,10 @@ export default function AdminPage() {
             {secReclassifyResult && <p className="text-xs text-emerald-400">{secReclassifyResult}</p>}
           </div>
         </div>
-      </section>
+      </Card>
 
       {/* ── SEC Filing Classification Audit Log ──────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification Audit Log</h2>
@@ -2881,10 +2893,10 @@ export default function AdminPage() {
             </div>
           </div>
         )}
-      </section>
+      </Card>
 
       {/* ── News Publisher Audit ───────────────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">News Publisher Audit</h2>
@@ -2959,9 +2971,9 @@ export default function AdminPage() {
         ) : (
           <p className="text-sm text-slate-500">Checking admin access…</p>
         )}
-      </section>
+      </Card>
 
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-semibold text-slate-100">Credit Ratings</h2>
           <button
@@ -3001,9 +3013,9 @@ export default function AdminPage() {
             </label>
           ))}
         </div>
-      </section>
+      </Card>
 
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Bulk Ratings CSV Upload</h2>
@@ -3068,10 +3080,10 @@ export default function AdminPage() {
             ) : null}
           </div>
         ) : null}
-      </section>
+      </Card>
 
       {/* ── Prices Fetch ────────────────────────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Prices Fetch</h2>
@@ -3105,10 +3117,10 @@ export default function AdminPage() {
             </dl>
           </div>
         ) : null}
-      </section>
+      </Card>
 
       {/* ── Dividends Fetch ──────────────────────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Dividends Fetch</h2>
@@ -3143,10 +3155,10 @@ export default function AdminPage() {
             </dl>
           </div>
         ) : null}
-      </section>
+      </Card>
 
       {/* ── Dividends Backfill ───────────────────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Dividends Backfill</h2>
@@ -3181,10 +3193,10 @@ export default function AdminPage() {
             </dl>
           </div>
         ) : null}
-      </section>
+      </Card>
 
       {/* ── Price History Backfill ───────────────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Price History Backfill</h2>
@@ -3241,10 +3253,10 @@ export default function AdminPage() {
             </dl>
           </div>
         ) : null}
-      </section>
+      </Card>
 
       {/* ── Benchmarks Fetch ────────────────────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Benchmark Rates Fetch</h2>
@@ -3285,10 +3297,10 @@ export default function AdminPage() {
             ) : null}
           </div>
         ) : null}
-      </section>
+      </Card>
 
       {/* ── News Scout ──────────────────────────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">News Publisher Scout</h2>
@@ -3322,10 +3334,10 @@ export default function AdminPage() {
             </dl>
           </div>
         ) : null}
-      </section>
+      </Card>
 
       {/* ── Earnings Fetch ───────────────────────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">Earnings Fetch</h2>
@@ -3357,10 +3369,10 @@ export default function AdminPage() {
             </dl>
           </div>
         ) : null}
-      </section>
+      </Card>
 
       {/* ── CY Calculations ─────────────────────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-lg font-semibold text-slate-100">CY Calculations</h2>
@@ -3405,10 +3417,10 @@ export default function AdminPage() {
             </dl>
           </div>
         ) : null}
-      </section>
+      </Card>
 
       {/* ── Activity Log ─────────────────────────────────────────────────────── */}
-      <section className={`rounded-lg border border-slate-700 bg-slate-900 p-4 ${activeTab === "activity-log" ? "" : "hidden"}`}>
+      <Card className={`p-4 ${activeTab === "activity-log" ? "" : "hidden"}`}>
         {/* Header */}
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -3603,8 +3615,8 @@ export default function AdminPage() {
             </div>
           </>
         )}
-      </section>
-      </main>
+      </Card>
+      </PageShell>
     </RequireAdmin>
   );
 }
