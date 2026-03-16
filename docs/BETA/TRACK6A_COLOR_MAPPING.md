@@ -6,27 +6,27 @@ This mapping defines the approved semantic color usage for Track 6A foundations.
 
 | Semantic role | Token | Primary usage | Light behavior | Dark behavior |
 | --- | --- | --- | --- | --- |
-| Page background | `--ds-bg-page` | Full-page wrappers | Very light neutral | Deep slate-neutral |
-| Card surface | `--ds-bg-card` | Standard cards, panels, table containers | White / near-white | Dark slate panel |
-| Elevated card surface | `--ds-bg-card-elevated` | Priority cards, overlays, callout panels | Slight contrast from card | Brighter than base dark card |
-| Input background | `--ds-bg-input` | Inputs, selects, textarea fields | White | Slightly elevated dark field |
+| Page background | `--ds-bg-page` | Full-page wrappers | Very light neutral | Slate-950 (blue-tinted dark) |
+| Card surface | `--ds-bg-card` | Standard cards, panels, table containers | White / near-white | Slate-900 |
+| Elevated card surface | `--ds-bg-card-elevated` | Priority cards, overlays, callout panels | Slight contrast from card | Slate-800 |
+| Input background | `--ds-bg-input` | Inputs, selects, textarea fields | White | Slate-800 |
 
 ## Text Tokens
 
 | Semantic role | Token | Primary usage | Light behavior | Dark behavior |
 | --- | --- | --- | --- | --- |
-| Primary text | `--ds-text-primary` | Headings, key values | Deep neutral | Near-white |
-| Secondary text | `--ds-text-secondary` | Body copy, labels | Mid neutral | Soft gray |
-| Muted text | `--ds-text-muted` | Captions, helper text, metadata | Light gray | Muted slate |
-| Accent text | `--ds-text-accent` | Links, active emphasis | Blue accent | Brighter blue accent |
+| Primary text | `--ds-text-primary` | Headings, key values | Deep neutral | Slate-100 (near-white) |
+| Secondary text | `--ds-text-secondary` | Body copy, labels | Mid neutral | Slate-300 |
+| Muted text | `--ds-text-muted` | Captions, helper text, metadata | Light gray | Slate-500 |
+| Accent text | `--ds-text-accent` | Links, active emphasis | Blue accent | Sky-400 |
 
 ## Border Tokens
 
 | Semantic role | Token | Primary usage | Light behavior | Dark behavior |
 | --- | --- | --- | --- | --- |
-| Default border | `--ds-border-default` | Standard card/control outlines | Light neutral line | Medium dark line |
-| Muted border | `--ds-border-muted` | Subtle separators/dividers | Very light divider | Subtle dark divider |
-| Strong border | `--ds-border-strong` | Interactive/active emphasis | Higher contrast edge | Brighter contrast edge |
+| Default border | `--ds-border-default` | Standard card/control outlines | Light neutral line | Slate-600 |
+| Muted border | `--ds-border-muted` | Subtle separators/dividers | Very light divider | Slate-700 |
+| Strong border | `--ds-border-strong` | Interactive/active emphasis | Higher contrast edge | Slate-500 |
 
 ## Status Tokens
 
@@ -43,7 +43,7 @@ This mapping defines the approved semantic color usage for Track 6A foundations.
 | --- | --- | --- | --- | --- |
 | Gain | `--ds-financial-gain` | Positive price/performance deltas | Green | Lighter green for dark mode |
 | Loss | `--ds-financial-loss` | Negative price/performance deltas | Red | Lighter red for dark mode |
-| Neutral | `--ds-financial-neutral` | Flat/no-change values | Neutral gray | Lighter neutral gray |
+| Neutral | `--ds-financial-neutral` | Flat/no-change values | Neutral gray | Slate-400 |
 
 ## Approved Utility Usage Patterns
 
