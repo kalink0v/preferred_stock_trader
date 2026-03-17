@@ -433,14 +433,14 @@ function NotificationsTab({
   return (
     <div className="space-y-6">
       <Card className="p-6">
-        <div className="flex items-center justify-between">
-          <div>
+        <div className="flex min-h-[44px] items-center justify-between gap-4">
+          <div className="min-w-0 flex-1">
             <SectionHeading
               heading="Market-Moving News Email Alerts"
               subtitle="Receive emails when significant news affects your portfolio holdings."
             />
           </div>
-          <label className="relative inline-flex cursor-pointer items-center">
+          <label className="relative inline-flex shrink-0 cursor-pointer items-center">
             <input
               type="checkbox"
               className="peer sr-only"
@@ -529,14 +529,14 @@ function NotificationsTab({
       </Card>
 
       <Card className="p-6">
-        <div className="flex items-center justify-between">
-          <div>
+        <div className="flex min-h-[44px] items-center justify-between gap-4">
+          <div className="min-w-0 flex-1">
             <SectionHeading
               heading="Market-Moving SEC Filing Email Alerts"
               subtitle="Receive emails when significant SEC filings are detected for your holdings."
             />
           </div>
-          <label className="relative inline-flex cursor-pointer items-center">
+          <label className="relative inline-flex shrink-0 cursor-pointer items-center">
             <input
               type="checkbox"
               className="peer sr-only"
@@ -625,14 +625,14 @@ function NotificationsTab({
       </Card>
 
       <Card className="p-6">
-        <div className="flex items-center justify-between">
-          <div>
+        <div className="flex min-h-[44px] items-center justify-between gap-4">
+          <div className="min-w-0 flex-1">
             <SectionHeading
               heading="Price Threshold Email Alerts"
               subtitle="Receive emails when a security crosses your configured price threshold."
             />
           </div>
-          <label className="relative inline-flex cursor-pointer items-center">
+          <label className="relative inline-flex shrink-0 cursor-pointer items-center">
             <input
               type="checkbox"
               className="peer sr-only"
@@ -740,7 +740,7 @@ function ProfileContent() {
       />
 
       <div className="border-b border-[var(--ds-border-muted)]">
-        <nav className="flex gap-1">
+        <nav className="flex flex-wrap gap-1">
           {tabs.map(({ id, label }) => (
             <Button
               key={id}
@@ -748,7 +748,7 @@ function ProfileContent() {
               variant={tab === id ? "primary" : "ghost"}
               size="sm"
               onClick={() => setTab(id)}
-              className="rounded-b-none px-4 py-2.5 text-sm font-medium"
+              className="rounded-b-none px-4 py-2.5 text-sm font-medium min-h-[44px]"
             >
               {label}
             </Button>
