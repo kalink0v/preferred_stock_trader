@@ -21,6 +21,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from jobs.classify_news import classify_unprocessed_news
+from jobs.scrape_ipo_listings import scrape_ipo_listings
 from jobs.classify_sec_filings import classify_recent_sec_filings
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
 from jobs.fetch_earnings import fetch_and_store_earnings
@@ -51,6 +52,7 @@ _JOB_TIMEOUTS: dict[str, float] = {
     "etf_holdings_fetch": 600.0,
     "job_log_purge": 60.0,
     "freshness_monitor": 30.0,
+    "ipo_scrape": 600.0,
 }
 
 
@@ -60,6 +62,13 @@ def _has_fmp_api_key() -> bool:
 
 def _has_llm_api_key() -> bool:
     return bool((settings.llm_api_key or "").strip())
+
+
+def _has_qol_credentials() -> bool:
+    return bool(
+        (settings.qol_username or "").strip()
+        and (settings.qol_password or "").strip()
+    )
 
 
 def _is_market_hours(now_et: datetime) -> bool:
@@ -575,6 +584,62 @@ async def run_scheduled_news_scout() -> None:
     )
 
 
+async def run_scheduled_scrape_ipo_listings() -> None:
+    """Scrape QOL IPO list and ingest new preferred/income securities."""
+    if not _has_qol_credentials():
+        logger.info(
+            "Skipping scheduled IPO scrape: QOL_USERNAME/QOL_PASSWORD not configured."
+        )
+        await job_log.record(
+            "ipo_scrape", "scheduled", "skipped", {"reason": "no QOL credentials"}
+        )
+        return
+
+    t0 = _time.monotonic()
+    try:
+        result = await _with_timeout(scrape_ipo_listings(), "ipo_scrape")
+    except asyncio.TimeoutError:
+        await job_log.record(
+            "ipo_scrape", "scheduled", "error", {}, error_message="Job timed out"
+        )
+        return
+    except Exception as exc:
+        await job_log.record(
+            "ipo_scrape", "scheduled", "error", {}, error_message=str(exc)
+        )
+        raise
+    duration_ms = int((_time.monotonic() - t0) * 1000)
+    logger.info(
+        "Scheduled IPO scrape completed: found=%d new=%d inserted=%d skipped=%d errors=%d",
+        result.tickers_found,
+        result.new_tickers,
+        result.inserted,
+        result.skipped,
+        len(result.errors),
+    )
+    if result.errors:
+        logger.warning(
+            "Scheduled IPO scrape had %d errors (sample=%s)",
+            len(result.errors),
+            result.errors[:3],
+        )
+    await job_log.record(
+        "ipo_scrape",
+        "scheduled",
+        "error" if result.errors else "ok",
+        {
+            "tickers_found": result.tickers_found,
+            "new_tickers": result.new_tickers,
+            "inserted": result.inserted,
+            "skipped": result.skipped,
+            "errors": len(result.errors),
+            "new_symbols": result.new_symbols,
+        },
+        duration_ms=duration_ms,
+        error_message=result.errors[0] if result.errors else None,
+    )
+
+
 async def _run_job_log_purge() -> None:
     """
     Daily purge: remove job log entries older than 30 days.
@@ -668,6 +733,7 @@ def start_scheduler() -> None:
 
     _scheduler = AsyncIOScheduler(timezone=EASTERN_TZ)
     has_fmp_key = _has_fmp_api_key()
+    has_qol = _has_qol_credentials()
 
     # ETF holdings daily: Mon-Fri at 6:00 AM ET. Use admin panel for manual runs.
     _scheduler.add_job(
@@ -679,6 +745,18 @@ def start_scheduler() -> None:
         max_instances=1,
         misfire_grace_time=600,
     )
+
+    # QOL IPO scraper: Mon-Fri at 8:00 AM ET. Only runs if QOL credentials configured.
+    if _has_qol_credentials():
+        _scheduler.add_job(
+            run_scheduled_scrape_ipo_listings,
+            trigger=CronTrigger(day_of_week="mon-fri", hour=8, minute=0, timezone=EASTERN_TZ),
+            id="scrape_ipo_listings_daily",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=600,
+        )
 
     if has_fmp_key:
         _scheduler.add_job(
@@ -800,12 +878,14 @@ def start_scheduler() -> None:
         "classify_sec_filings_30min at :15/:45 Mon-Fri 6AM-6PM ET. "
     ) if has_fmp_key else "(FMP jobs disabled — no FMP_API_KEY) "
     llm_job = "classify_news_5min every 5 min at :03 (offset +3 min). " if _has_llm_api_key() else "(LLM classify disabled — no LLM_API_KEY) "
+    qol_job = "scrape_ipo_listings_daily at 08:00 AM ET weekdays. " if has_qol else "(QOL IPO scraper disabled — no QOL credentials) "
     logger.info(
-        "APScheduler started: %s%s(fetch_etf_holdings_daily at 06:00 AM ET weekdays, "
+        "APScheduler started: %s%s%s(fetch_etf_holdings_daily at 06:00 AM ET weekdays, "
         "purge_job_logs_daily at 02:00 AM, freshness_monitor_market every 15 min "
         "Mon-Fri 9AM-4PM ET, freshness_monitor_hourly at :00 hourly.)",
         fmp_jobs,
         llm_job,
+        qol_job,
     )
 
 

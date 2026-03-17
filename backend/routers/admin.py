@@ -390,7 +390,8 @@ async def update_security(
         setattr(security, field_name, field_value)
 
     await db.flush()
-    return await get_security_for_admin(symbol=security.symbol, db=db)
+    credit_rating = await _get_credit_rating(db, security.id)
+    return _build_admin_security_response(security, credit_rating)
 
 
 @router.post("/securities", response_model=AdminSecurityResponse, status_code=status.HTTP_201_CREATED)
@@ -440,7 +441,8 @@ async def update_credit_ratings(
         setattr(credit_rating, field_name, field_value)
 
     await db.flush()
-    return await get_security_for_admin(symbol=security.symbol, db=db)
+    credit_rating = await _get_credit_rating(db, security.id)
+    return _build_admin_security_response(security, credit_rating)
 
 
 @router.post("/credit-ratings/bulk", response_model=BulkCreditRatingsUploadResponse)
@@ -2296,6 +2298,107 @@ async def trigger_earnings_fetch(
         )
     finally:
         _earnings_fetch_running = False
+
+
+# ---------------------------------------------------------------------------
+# IPO Scraper — manual trigger + status for QOL IPO ingestion
+# ---------------------------------------------------------------------------
+
+from jobs.scrape_ipo_listings import scrape_ipo_listings as _scrape_ipo_listings  # noqa: E402
+
+_ipo_scraper_running: bool = False
+
+
+class IPOScrapeResponse(BaseModel):
+    tickers_found: int
+    new_tickers: int
+    inserted: int
+    skipped: int
+    errors: list[str]
+    new_symbols: list[str]
+    message: str
+
+
+class IPOScraperStatusResponse(BaseModel):
+    is_running: bool
+    has_credentials: bool
+    last_run: dict | None = None
+
+
+@router.post("/ipo-scraper/run", response_model=IPOScrapeResponse)
+async def trigger_ipo_scraper(
+    _: None = Depends(require_admin),
+) -> IPOScrapeResponse:
+    """
+    Manually trigger the QOL IPO scraper: fetch the IPO list, scrape new
+    security detail pages, and insert new records. Blocks until complete.
+    Returns 409 if already running, 503 if QOL credentials are not configured.
+    """
+    global _ipo_scraper_running
+    if _ipo_scraper_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="IPO scraper is already running.",
+        )
+    if not (settings.qol_username or "").strip() or not (settings.qol_password or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="QOL credentials (QOL_USERNAME / QOL_PASSWORD) are not configured.",
+        )
+    _ipo_scraper_running = True
+    t0 = _time.monotonic()
+    try:
+        result = await _scrape_ipo_listings()
+        await job_log.record(
+            "ipo_scrape", "manual",
+            "error" if result.errors else "ok",
+            {
+                "tickers_found": result.tickers_found,
+                "new_tickers": result.new_tickers,
+                "inserted": result.inserted,
+                "skipped": result.skipped,
+                "errors": len(result.errors),
+                "new_symbols": result.new_symbols,
+            },
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            error_message=result.errors[0] if result.errors else None,
+        )
+        parts = [f"Found {result.tickers_found} tickers on IPO list"]
+        if result.inserted:
+            parts.append(f"inserted {result.inserted} new securities")
+        else:
+            parts.append("no new securities to insert")
+        if result.errors:
+            parts.append(f"{len(result.errors)} errors")
+        return IPOScrapeResponse(
+            tickers_found=result.tickers_found,
+            new_tickers=result.new_tickers,
+            inserted=result.inserted,
+            skipped=result.skipped,
+            errors=result.errors,
+            new_symbols=result.new_symbols,
+            message=" | ".join(parts),
+        )
+    finally:
+        _ipo_scraper_running = False
+
+
+@router.get("/ipo-scraper/status", response_model=IPOScraperStatusResponse)
+async def get_ipo_scraper_status(
+    _: None = Depends(require_admin),
+) -> IPOScraperStatusResponse:
+    """Return running status and last job log entry for the IPO scraper."""
+    has_creds = bool(
+        (settings.qol_username or "").strip()
+        and (settings.qol_password or "").strip()
+    )
+    entries = await job_log.entries(job_name="ipo_scrape", limit=1)
+    last_run = entries[0] if entries else None
+    return IPOScraperStatusResponse(
+        is_running=_ipo_scraper_running,
+        has_credentials=has_creds,
+        last_run=last_run,
+    )
 
 
 # ---------------------------------------------------------------------------

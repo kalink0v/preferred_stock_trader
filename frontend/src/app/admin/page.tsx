@@ -165,6 +165,16 @@ type EarningsFetchResponse = {
   message: string;
 };
 
+type IPOScrapeResponse = {
+  tickers_found: number;
+  new_tickers: number;
+  inserted: number;
+  skipped: number;
+  errors: string[];
+  new_symbols: string[];
+  message: string;
+};
+
 type JobLogEntry = {
   id: number;
   job_name: string;
@@ -624,6 +634,10 @@ export default function AdminPage() {
   const [earningsFetchRunning, setEarningsFetchRunning] = useState(false);
   const [earningsFetchResult, setEarningsFetchResult] = useState<EarningsFetchResponse | null>(null);
   const [earningsFetchError, setEarningsFetchError] = useState<string | null>(null);
+
+  const [ipoScrapeRunning, setIpoScrapeRunning] = useState(false);
+  const [ipoScrapeResult, setIpoScrapeResult] = useState<IPOScrapeResponse | null>(null);
+  const [ipoScrapeError, setIpoScrapeError] = useState<string | null>(null);
 
   // Activity Log section
   const [jobLog, setJobLog] = useState<JobLogEntry[] | null>(null);
@@ -1242,6 +1256,26 @@ export default function AdminPage() {
       setEarningsFetchError(err instanceof Error ? err.message : "Earnings fetch failed.");
     } finally {
       setEarningsFetchRunning(false);
+    }
+  };
+
+  const runIpoScrape = async () => {
+    if (!authHeaders) { setIpoScrapeError("Your admin session is not ready."); return; }
+    setIpoScrapeError(null);
+    setIpoScrapeResult(null);
+    setIpoScrapeRunning(true);
+    try {
+      const data = await apiPost<IPOScrapeResponse, void>(
+        "/api/admin/ipo-scraper/run",
+        undefined,
+        { headers: authHeaders }
+      );
+      setIpoScrapeResult(data);
+      loadJobLog();
+    } catch (err) {
+      setIpoScrapeError(err instanceof Error ? err.message : "IPO scrape failed.");
+    } finally {
+      setIpoScrapeRunning(false);
     }
   };
 
@@ -3369,6 +3403,53 @@ export default function AdminPage() {
               <div><dt className="text-slate-500">EPS backfilled</dt><dd className="text-sky-400">{earningsFetchResult.eps_backfilled}</dd></div>
               <div><dt className="text-slate-500">Errors</dt><dd className={earningsFetchResult.error_count > 0 ? "text-red-400" : "text-slate-400"}>{earningsFetchResult.error_count}</dd></div>
             </dl>
+          </div>
+        ) : null}
+      </Card>
+
+      {/* ── IPO Scanner ──────────────────────────────────────────────────────── */}
+      <Card className={`p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">IPO Scanner</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Scrape the QuantumOnline IPO list for new preferred and income securities, then
+              fetch detail pages and insert new records into{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">securities</code> +{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">credit_ratings</code>.
+              Requires QOL_USERNAME / QOL_PASSWORD. Same as the scheduled job (Mon–Fri 8:00 AM ET).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runIpoScrape}
+            disabled={!canUseAdminApi || ipoScrapeRunning}
+            className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {ipoScrapeRunning ? "Running…" : "Run IPO Scanner"}
+          </button>
+        </div>
+        {ipoScrapeError ? <p className="mb-3 text-sm text-red-400">{ipoScrapeError}</p> : null}
+        {ipoScrapeResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">{ipoScrapeResult.message}</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+              <div><dt className="text-slate-500">Tickers found</dt><dd className="text-slate-200">{ipoScrapeResult.tickers_found}</dd></div>
+              <div><dt className="text-slate-500">New tickers</dt><dd className="text-slate-200">{ipoScrapeResult.new_tickers}</dd></div>
+              <div><dt className="text-slate-500">Inserted</dt><dd className="text-emerald-400">{ipoScrapeResult.inserted}</dd></div>
+              <div><dt className="text-slate-500">Skipped</dt><dd className="text-slate-400">{ipoScrapeResult.skipped}</dd></div>
+              <div><dt className="text-slate-500">Errors</dt><dd className={ipoScrapeResult.errors.length > 0 ? "text-red-400" : "text-slate-400"}>{ipoScrapeResult.errors.length}</dd></div>
+            </dl>
+            {ipoScrapeResult.new_symbols.length > 0 ? (
+              <div className="mt-3">
+                <p className="mb-1 text-xs text-slate-400">New securities inserted:</p>
+                <div className="flex flex-wrap gap-1">
+                  {ipoScrapeResult.new_symbols.map((sym) => (
+                    <span key={sym} className="rounded bg-emerald-900/50 px-2 py-0.5 text-xs font-mono text-emerald-300">{sym}</span>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </Card>

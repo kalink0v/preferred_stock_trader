@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     fred_api_key: str = Field(..., alias="FRED_API_KEY")
     redis_url: str = Field(..., alias="REDIS_URL")
 
+    qol_username: str | None = Field(default=None, alias="QOL_USERNAME")
+    qol_password: str | None = Field(default=None, alias="QOL_PASSWORD")
+
     llm_api_key: str | None = Field(default=None, alias="LLM_API_KEY")
     llm_provider: str = Field(default="openai", alias="LLM_PROVIDER")
     llm_model: str = Field(default="gpt-4o-mini", alias="LLM_MODEL")
