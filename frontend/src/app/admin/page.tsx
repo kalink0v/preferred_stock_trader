@@ -1563,6 +1563,7 @@ export default function AdminPage() {
             {schedulerError ? <p className="mb-3 text-sm text-[var(--ds-status-error)]">{schedulerError}</p> : null}
             {schedulerSuccess ? <p className="mb-3 text-sm text-[var(--ds-status-success)]">{schedulerSuccess}</p> : null}
 
+            <div className="overflow-x-auto">
             <Table density="compact" hoverable className="mt-4">
               <Table.Table>
                 <Table.Head>
@@ -1674,6 +1675,7 @@ export default function AdminPage() {
                 </Table.Body>
               </Table.Table>
             </Table>
+            </div>
             <p className="mt-3 text-xs text-[var(--ds-text-muted)]">
               Cron format: minute hour day month day_of_week (example: <span className="font-mono">*/5 * * * *</span>)
             </p>
@@ -1739,7 +1741,7 @@ export default function AdminPage() {
               Add a newly listed preferred stock or baby bond, then continue editing it below.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => {
@@ -1921,7 +1923,7 @@ export default function AdminPage() {
 
         {dataQuality ? (
           <>
-            <div className="mb-4 grid grid-cols-2 gap-3 md:grid-cols-4">
+            <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4">
               {[
                 ["Total Securities", dataQuality.total_securities, "text-slate-100"],
                 ["Missing Prices", dataQuality.missing_prices, "text-amber-300"],
@@ -2090,7 +2092,7 @@ export default function AdminPage() {
               </span>
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => loadEtfStatus()}
@@ -2365,7 +2367,7 @@ export default function AdminPage() {
           {/* Override panel */}
           <div className="space-y-3">
             <p className="text-xs font-semibold text-slate-300 uppercase tracking-wide">Set Impact Level</p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <input
                 type="number"
                 placeholder="Article ID"
@@ -2412,7 +2414,7 @@ export default function AdminPage() {
           <div className="space-y-3">
             <p className="text-xs font-semibold text-slate-300 uppercase tracking-wide">Re-queue for LLM</p>
             <p className="text-xs text-slate-500">Resets impact_level to NULL so the article is picked up on the next classification run (~5 min).</p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <input
                 type="number"
                 placeholder="Article ID"
@@ -2732,7 +2734,7 @@ export default function AdminPage() {
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
           <div className="space-y-3">
             <p className="text-xs font-semibold text-slate-300 uppercase tracking-wide">Set Impact Level</p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <input type="number" placeholder="Filing ID" value={secOverrideFilingId} onChange={(e) => setSecOverrideFilingId(e.target.value)}
                 className="w-28 rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm text-slate-200 placeholder-slate-500" />
               <select value={secOverrideLevel} onChange={(e) => setSecOverrideLevel(e.target.value)}
@@ -2756,7 +2758,7 @@ export default function AdminPage() {
           <div className="space-y-3">
             <p className="text-xs font-semibold text-slate-300 uppercase tracking-wide">Re-queue for Classification</p>
             <p className="text-xs text-slate-500">Deletes the classification row so it is re-fetched and re-classified on the next scheduled run (~30 min).</p>
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <input type="number" placeholder="Filing ID" value={secReclassifyId} onChange={(e) => setSecReclassifyId(e.target.value)}
                 className="w-28 rounded border border-slate-600 bg-slate-800 px-2 py-1.5 text-sm text-slate-200 placeholder-slate-500" />
               <button type="button" onClick={runSecReclassify} disabled={!canUseAdminApi || secReclassifyRunning || !secReclassifyId}
@@ -3429,7 +3431,7 @@ export default function AdminPage() {
               Persistent log of all scheduled and manually-triggered job runs. Survives server restarts. 30-day rolling window.
             </p>
           </div>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => { setJobLogPage(0); loadJobLog(0); }}
@@ -3451,7 +3453,7 @@ export default function AdminPage() {
 
         {/* Stats Summary */}
         {jobLogStats && (
-          <div className="mb-4 grid grid-cols-3 gap-3">
+          <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="rounded-md bg-emerald-950/40 border border-emerald-800/40 px-3 py-2 text-center">
               <div className="text-xl font-bold text-emerald-400">{jobLogStats.totals.ok}</div>
               <div className="text-xs text-slate-400 mt-0.5">OK</div>
