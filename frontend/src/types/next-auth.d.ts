@@ -7,6 +7,7 @@ declare module "next-auth" {
       id: string;
       displayName?: string | null;
       subscriptionTier?: string;
+      subscriptionValidUntil?: string | null;
       isAdmin?: boolean;
     } & DefaultSession["user"];
   }
@@ -15,6 +16,7 @@ declare module "next-auth" {
     accessToken?: string;
     displayName?: string | null;
     subscriptionTier?: string;
+    subscriptionValidUntil?: string | null;
     isAdmin?: boolean;
   }
 }
@@ -24,6 +26,7 @@ declare module "next-auth/jwt" {
     accessToken?: string;
     displayName?: string | null;
     subscriptionTier?: string;
+    subscriptionValidUntil?: string | null;
     isAdmin?: boolean;
   }
 }

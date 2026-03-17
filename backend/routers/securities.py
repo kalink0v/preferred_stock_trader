@@ -18,6 +18,7 @@ from pydantic import BaseModel
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from auth import get_optional_current_user
 from database import get_db
 from models.calculated_metric import CalculatedMetric
 from models.credit_rating import CreditRating
@@ -531,6 +532,7 @@ async def get_securities(
     filter_model_json: str | None = Query(
         None, alias="filter", description="AG Grid filter model JSON"
     ),
+    current_user=Depends(get_optional_current_user),
 ) -> PaginatedSecuritiesResponse:
     """
     Return paginated securities from the database.
@@ -539,6 +541,16 @@ async def get_securities(
     Step 10.2: Join prices for Last, Change% columns.
     Step 10.7: Server-side filtering via filter param.
     """
+    if current_user is None:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+
+    is_pro = (
+        hasattr(current_user, "effective_tier")
+        and current_user.effective_tier == "pro"
+    )
+    if not is_pro:
+        limit = min(limit, 50)
+        response.headers["X-Tier-Limited"] = "true"
     parsed_filter_model: dict | None = None
     if filter_model_json and filter_model_json.strip():
         try:

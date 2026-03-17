@@ -18,6 +18,7 @@ from database import get_db
 from models.sec_filing_classification import SecFilingClassification
 from models.security import Security
 from services.fmp_service import FMPSECFiling, FMPService, FMPServiceError
+from auth import require_tier
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/edgar", tags=["edgar"])
@@ -181,6 +182,7 @@ async def get_filings(
     type: str | None = Query(None, description="Optional filing form type, e.g. 8-K or 10-K."),
     limit: int = Query(20, ge=1, le=100, description="Maximum number of filings to return."),
     db: AsyncSession = Depends(get_db),
+    _user=Depends(require_tier("pro")),
 ) -> FilingSearchResponse:
     response.headers["Cache-Control"] = "max-age=60, stale-while-revalidate=30"
 

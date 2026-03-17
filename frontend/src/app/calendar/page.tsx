@@ -11,6 +11,8 @@ import {
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { apiGet } from "@/lib/apiClient";
+import { useSubscription } from "@/hooks/useSubscription";
+import PaywallOverlay from "@/components/PaywallOverlay";
 
 const TABS = [
   { id: "dividends" as const, label: "Dividend Calendar" },
@@ -594,6 +596,7 @@ function CalendarGrid({
 // ---------------------------------------------------------------------------
 
 export default function CalendarPage() {
+  const { isPro } = useSubscription();
   const [activeTab, setActiveTab] = useState<"dividends" | "earnings">("dividends");
 
   const today = useMemo(() => {
@@ -653,6 +656,14 @@ export default function CalendarPage() {
   }, [earningsData]);
 
   const isLoading = activeTab === "dividends" ? dividendsLoading : earningsLoading;
+
+  if (!isPro) {
+    return (
+      <PageShell variant="detail">
+        <PaywallOverlay reason="free-tier" featureName="Calendar" />
+      </PageShell>
+    );
+  }
 
   return (
     <PageShell variant="detail">

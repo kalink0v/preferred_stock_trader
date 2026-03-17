@@ -12,7 +12,7 @@ from pydantic import BaseModel
 from sqlalchemy import case, func, literal, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from auth import get_current_user
+from auth import get_current_user, require_tier
 from database import get_db
 from models.calculated_metric import CalculatedMetric
 from models.etf_holding import EtfHolding
@@ -72,7 +72,7 @@ async def get_etf_holdings(
     sort: str = Query("weight_pct", description="Column to sort by"),
     order: str = Query("desc", description="asc or desc"),
     db: AsyncSession = Depends(get_db),
-    _current_user: User = Depends(get_current_user),
+    _current_user: User = Depends(require_tier("pro")),
 ) -> HoldingsResponse:
     """Holdings list for a specific ETF on a given date. Powers the ETF Holdings page."""
     normalized = _normalize_etf(etf_symbol)
@@ -243,7 +243,7 @@ async def get_etf_holdings(
 async def get_etf_holdings_dates(
     etf_symbol: str,
     db: AsyncSession = Depends(get_db),
-    _current_user: User = Depends(get_current_user),
+    _current_user: User = Depends(require_tier("pro")),
 ) -> DatesResponse:
     """List available snapshot dates for an ETF (for the date picker)."""
     normalized = _normalize_etf(etf_symbol)
@@ -294,7 +294,7 @@ async def compare_etf_holdings(
     date_a: date = Query(..., description="Earlier snapshot date (YYYY-MM-DD)"),
     date_b: date = Query(..., description="Later snapshot date (YYYY-MM-DD)"),
     db: AsyncSession = Depends(get_db),
-    _current_user: User = Depends(get_current_user),
+    _current_user: User = Depends(require_tier("pro")),
 ) -> CompareResponse:
     """Compare ETF holdings between two snapshot dates.
 

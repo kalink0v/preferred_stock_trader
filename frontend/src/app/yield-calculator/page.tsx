@@ -17,6 +17,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useSession } from "next-auth/react";
 import RequireAuth from "@/components/RequireAuth";
 import { apiGet, apiPost, buildAuthHeaders } from "@/lib/apiClient";
+import { useSubscription } from "@/hooks/useSubscription";
+import PaywallOverlay from "@/components/PaywallOverlay";
 
 type SecuritySummary = {
   symbol: string;
@@ -1019,6 +1021,16 @@ function YieldCalculatorPageContent() {
 }
 
 export default function YieldCalculatorPage() {
+  const { isPro } = useSubscription();
+
+  if (!isPro) {
+    return (
+      <PageShell variant="detail">
+        <PaywallOverlay reason="free-tier" featureName="Yield Calculator" />
+      </PageShell>
+    );
+  }
+
   return (
     <RequireAuth
       redirectPath="/yield-calculator"

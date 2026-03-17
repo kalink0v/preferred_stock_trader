@@ -14,6 +14,8 @@ import {
   Badge,
   Table,
 } from "@/components/ui";
+import { useSubscription } from "@/hooks/useSubscription";
+import PaywallOverlay from "@/components/PaywallOverlay";
 
 type FilingItem = {
   symbol: string;
@@ -372,6 +374,16 @@ function SecFilingsPageContent() {
 }
 
 export default function SecFilingsPage() {
+  const { isPro } = useSubscription();
+
+  if (!isPro) {
+    return (
+      <PageShell variant="detail">
+        <PaywallOverlay reason="free-tier" featureName="SEC Filings" />
+      </PageShell>
+    );
+  }
+
   return (
     <Suspense
       fallback={

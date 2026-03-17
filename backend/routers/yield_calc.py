@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from auth import get_current_user
+from auth import get_current_user, require_tier
 from calculations.yield_calculator import (
     YieldCalculatorCashFlow,
     YieldCalculatorInput,
@@ -109,7 +109,7 @@ async def _fetch_latest_benchmark_rates(db: AsyncSession) -> dict[str, float]:
 async def calculate_yield(
     body: YieldCalculatorRequest,
     db: AsyncSession = Depends(get_db),
-    _current_user: User = Depends(get_current_user),
+    _current_user: User = Depends(require_tier("pro")),
 ) -> YieldCalculatorResponse:
     latest_benchmarks = await _fetch_latest_benchmark_rates(db)
     calc = calculate_yield_metrics(

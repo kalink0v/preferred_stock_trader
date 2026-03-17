@@ -20,7 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from auth import get_current_user
+from auth import get_current_user, require_tier
 from database import get_db
 from models.calculated_metric import CalculatedMetric
 from models.dividend import Dividend
@@ -471,7 +471,7 @@ async def _build_portfolio_detail(
 @router.get("", response_model=list[PortfolioSummaryResponse])
 async def list_portfolios(
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_tier("pro")),
 ) -> list[PortfolioSummaryResponse]:
     """List portfolio cards for the authenticated user."""
     result = await db.execute(
@@ -494,7 +494,7 @@ async def list_portfolios(
 async def create_portfolio(
     payload: PortfolioCreateRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_tier("pro")),
 ) -> PortfolioCreateResponse:
     """Create a new portfolio for the current user."""
     name = payload.name.strip()
@@ -521,7 +521,7 @@ async def create_portfolio(
 async def get_portfolio(
     portfolio_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_tier("pro")),
 ) -> PortfolioDetailResponse:
     """Get detail for one owned portfolio."""
     portfolio = await _get_owned_portfolio(db, portfolio_id, current_user.id)
@@ -533,7 +533,7 @@ async def add_portfolio_holding(
     portfolio_id: int,
     payload: HoldingCreateRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_tier("pro")),
 ) -> PortfolioHoldingResponse:
     """Add a new holding to an owned portfolio."""
     portfolio = await _get_owned_portfolio(db, portfolio_id, current_user.id)
@@ -581,7 +581,7 @@ async def update_portfolio_holding(
     holding_id: int,
     payload: HoldingUpdateRequest,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_tier("pro")),
 ) -> PortfolioHoldingResponse:
     """Update shares, cost basis, or notes for an existing holding."""
     portfolio = await _get_owned_portfolio(db, portfolio_id, current_user.id)
@@ -604,7 +604,7 @@ async def delete_portfolio_holding(
     portfolio_id: int,
     holding_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_tier("pro")),
 ) -> Response:
     """Remove a holding from an owned portfolio."""
     portfolio = await _get_owned_portfolio(db, portfolio_id, current_user.id)
@@ -618,7 +618,7 @@ async def delete_portfolio_holding(
 async def delete_portfolio(
     portfolio_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_tier("pro")),
 ) -> Response:
     """Delete an owned portfolio and all of its holdings."""
     portfolio = await _get_owned_portfolio(db, portfolio_id, current_user.id)
@@ -631,7 +631,7 @@ async def delete_portfolio(
 async def export_portfolio_csv(
     portfolio_id: int,
     db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_tier("pro")),
 ) -> Response:
     """Export the portfolio holdings table as CSV."""
     portfolio = await _get_owned_portfolio(db, portfolio_id, current_user.id)

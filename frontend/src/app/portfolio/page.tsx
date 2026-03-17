@@ -18,6 +18,8 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useSession } from "next-auth/react";
+import { useSubscription } from "@/hooks/useSubscription";
+import PaywallOverlay from "@/components/PaywallOverlay";
 import RequireAuth from "@/components/RequireAuth";
 import {
   apiDelete,
@@ -1103,8 +1105,17 @@ function PortfolioWorkspace({ accessToken }: { accessToken: string }) {
 }
 
 export default function PortfolioPage() {
+  const { isPro } = useSubscription();
   const { data: session } = useSession();
   const accessToken = session?.accessToken;
+
+  if (!isPro) {
+    return (
+      <PageShell variant="detail">
+        <PaywallOverlay reason="free-tier" featureName="Portfolio" />
+      </PageShell>
+    );
+  }
 
   return (
     <RequireAuth

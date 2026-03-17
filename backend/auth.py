@@ -4,6 +4,7 @@ Authentication helpers and FastAPI auth dependencies.
 
 from __future__ import annotations
 
+import os
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -106,3 +107,28 @@ async def get_optional_current_user(
 ) -> User | None:
     """Return the current user when a bearer token is provided."""
     return await _resolve_user_from_credentials(db, credentials)
+
+
+_TIER_RANK: dict[str, int] = {"free": 1, "pro": 2}
+
+
+def require_tier(minimum_tier: str = "pro"):
+    """Return a FastAPI dependency that enforces a minimum subscription tier.
+
+    When STRIPE_SECRET_KEY is absent (e.g. local dev without Stripe configured)
+    all authenticated users are treated as pro so development is unimpeded.
+    """
+
+    async def dependency(user: User = Depends(get_current_user)) -> User:
+        if not os.environ.get("STRIPE_SECRET_KEY"):
+            return user
+
+        effective = user.effective_tier
+        if _TIER_RANK.get(effective, 0) < _TIER_RANK.get(minimum_tier, 0):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Subscription required",
+            )
+        return user
+
+    return dependency

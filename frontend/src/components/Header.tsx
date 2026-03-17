@@ -8,6 +8,7 @@ import ThemeToggle from "@/components/ThemeToggle";
 import GlobalSearch from "@/components/GlobalSearch";
 import NavDropdown from "@/components/NavDropdown";
 import MobileMenu from "@/components/MobileMenu";
+import { useSubscription } from "@/hooks/useSubscription";
 
 export type NavSubItem = { href: string; label: string };
 export type NavItem = {
@@ -15,6 +16,7 @@ export type NavItem = {
   label: string;
   subItems?: NavSubItem[];
   adminOnly?: boolean;
+  requiredTier?: "pro";
 };
 
 export const NAV_CONFIG: NavItem[] = [
@@ -28,13 +30,14 @@ export const NAV_CONFIG: NavItem[] = [
       { href: "/groups", label: "Groups" },
     ],
   },
-  { href: "/etf-holdings", label: "ETF Holdings" },
-  { href: "/news", label: "News" },
-  { href: "/sec-filings", label: "SEC Filings" },
-  { href: "/calendar", label: "Calendar" },
+  { href: "/etf-holdings", label: "ETF Holdings", requiredTier: "pro" },
+  { href: "/news", label: "News", requiredTier: "pro" },
+  { href: "/sec-filings", label: "SEC Filings", requiredTier: "pro" },
+  { href: "/calendar", label: "Calendar", requiredTier: "pro" },
   {
     href: "/portfolio",
     label: "Portfolio",
+    requiredTier: "pro",
     subItems: [
       { href: "/portfolio", label: "Portfolio" },
       { href: "/yield-calculator", label: "Yield Calculator" },
@@ -42,9 +45,28 @@ export const NAV_CONFIG: NavItem[] = [
   },
 ];
 
+function LockIconSmall() {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 16 16"
+      fill="currentColor"
+      className="h-3 w-3 shrink-0"
+      aria-hidden="true"
+    >
+      <path
+        fillRule="evenodd"
+        d="M8 1a3.5 3.5 0 00-3.5 3.5V6H4a2 2 0 00-2 2v4.5A2 2 0 004 14.5h8a2 2 0 002-2V8a2 2 0 00-2-2h-.5V4.5A3.5 3.5 0 008 1zm2.5 5V4.5a2.5 2.5 0 00-5 0V6h5z"
+        clipRule="evenodd"
+      />
+    </svg>
+  );
+}
+
 export default function Header() {
   const pathname = usePathname();
   const { data: session, status } = useSession();
+  const { isPro, isAuthenticated } = useSubscription();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -117,9 +139,25 @@ export default function Header() {
             {/* Nav zone */}
             <nav aria-label="Primary navigation" className="flex shrink-0 items-center gap-x-5 text-sm">
               <ul className="flex items-center gap-x-5">
-                {visibleLinks.map((link) => (
+                {visibleLinks.map((link) => {
+                  const isLocked = isAuthenticated && !isPro && link.requiredTier === "pro";
+                  return (
                   <li key={link.href}>
-                    {link.subItems ? (
+                    {isLocked ? (
+                      <span
+                        className="group relative flex cursor-not-allowed items-center gap-1 opacity-50"
+                        title="Pro feature — Upgrade to unlock"
+                      >
+                        <LockIconSmall />
+                        <span className="text-[var(--ds-text-secondary)]">{link.label}</span>
+                        <span className="pointer-events-none absolute left-1/2 top-full z-50 mt-1 hidden -translate-x-1/2 whitespace-nowrap rounded-lg border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] px-3 py-1.5 text-xs text-[var(--ds-text-secondary)] shadow-lg group-hover:block">
+                          Pro feature —{" "}
+                          <a href="/pricing" className="text-blue-400 hover:underline" onClick={(e) => e.stopPropagation()}>
+                            View pricing
+                          </a>
+                        </span>
+                      </span>
+                    ) : link.subItems ? (
                       <NavDropdown
                         label={link.label}
                         href={link.href}
@@ -140,7 +178,8 @@ export default function Header() {
                       </Link>
                     )}
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             </nav>
             {/* Search zone */}

@@ -18,6 +18,8 @@ import type { CellClassParams, GridApi, RowClassParams } from "ag-grid-community
 import { apiGet } from "@/lib/apiClient";
 import "ag-grid-community/styles/ag-grid.css";
 import "ag-grid-community/styles/ag-theme-quartz.css";
+import { useSubscription } from "@/hooks/useSubscription";
+import ScreenerPaywallBanner from "@/components/ScreenerPaywallBanner";
 
 // Step 10.9: 5 preset column views (using available columns; more columns added in later milestones)
 const PRESETS = [
@@ -1317,6 +1319,7 @@ function buildSecuritiesUrl(
 function ScreenerPageContent() {
   const searchParams = useSearchParams();
   const searchParamsKey = searchParams.toString();
+  const { isPro } = useSubscription();
   const [securities, setSecurities] = useState<Security[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1730,7 +1733,7 @@ function ScreenerPageContent() {
           <AgGridReact<Security>
             theme="legacy"
             columnDefs={COLUMN_DEFS}
-            rowData={securities}
+            rowData={isPro ? securities : securities.slice(0, 50)}
             rowHeight={44}
             rowClassRules={{
               "bg-red-950/20": (params: RowClassParams<Security>) =>
@@ -1754,6 +1757,7 @@ function ScreenerPageContent() {
           />
         </div>
       </AgGridProvider>
+      {!isPro && <ScreenerPaywallBanner />}
       <p className="mt-3 text-sm text-slate-400">
         <span className="font-semibold text-red-400">Red symbol/row</span> means the ticker was not
         updated in the latest FMP fetch cycle and may show stale price data.

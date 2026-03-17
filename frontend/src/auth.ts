@@ -10,6 +10,7 @@ type BackendLoginResponse = {
     email: string;
     display_name: string | null;
     subscription_tier: string;
+    subscription_valid_until: string | null;
     is_admin: boolean;
   };
 };
@@ -71,6 +72,7 @@ export const authOptions: NextAuthOptions = {
           name: getUserLabel(data.user),
           displayName: data.user.display_name,
           subscriptionTier: data.user.subscription_tier,
+          subscriptionValidUntil: data.user.subscription_valid_until ?? null,
           isAdmin: data.user.is_admin,
           accessToken: data.access_token,
         };
@@ -85,6 +87,7 @@ export const authOptions: NextAuthOptions = {
         token.name = user.name ?? token.name;
         token.displayName = user.displayName ?? null;
         token.subscriptionTier = user.subscriptionTier ?? "free";
+        token.subscriptionValidUntil = user.subscriptionValidUntil ?? null;
         token.isAdmin = Boolean(user.isAdmin);
         token.accessToken = user.accessToken;
       }
@@ -99,6 +102,7 @@ export const authOptions: NextAuthOptions = {
         name: token.name ?? session.user?.name ?? token.email ?? "",
         displayName: token.displayName ?? null,
         subscriptionTier: token.subscriptionTier ?? "free",
+        subscriptionValidUntil: token.subscriptionValidUntil ?? null,
         isAdmin: Boolean(token.isAdmin),
       };
       session.accessToken = token.accessToken;

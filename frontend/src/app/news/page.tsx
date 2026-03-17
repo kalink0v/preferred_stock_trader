@@ -12,6 +12,8 @@ import {
   Button,
   EmptyState,
 } from "@/components/ui";
+import { useSubscription } from "@/hooks/useSubscription";
+import PaywallOverlay from "@/components/PaywallOverlay";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1028,6 +1030,16 @@ function NewsPageContent() {
 }
 
 export default function NewsPage() {
+  const { isPro } = useSubscription();
+
+  if (!isPro) {
+    return (
+      <PageShell variant="dashboard">
+        <PaywallOverlay reason="free-tier" featureName="News" />
+      </PageShell>
+    );
+  }
+
   return (
     <Suspense
       fallback={

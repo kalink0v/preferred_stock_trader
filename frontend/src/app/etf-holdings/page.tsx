@@ -14,6 +14,8 @@ import Link from "next/link";
 import { useSession } from "next-auth/react";
 import RequireAuth from "@/components/RequireAuth";
 import { apiGet, buildAuthHeaders } from "@/lib/apiClient";
+import { useSubscription } from "@/hooks/useSubscription";
+import PaywallOverlay from "@/components/PaywallOverlay";
 
 // 14 tracked preferred-stock ETFs (DATA_DICTIONARY.md §7)
 const ETF_OPTIONS: { symbol: string; name: string }[] = [
@@ -683,6 +685,16 @@ function EtfHoldingsPageContent() {
 }
 
 export default function EtfHoldingsPage() {
+  const { isPro } = useSubscription();
+
+  if (!isPro) {
+    return (
+      <PageShell variant="detail">
+        <PaywallOverlay reason="free-tier" featureName="ETF Holdings" />
+      </PageShell>
+    );
+  }
+
   return (
     <RequireAuth
       redirectPath="/etf-holdings"

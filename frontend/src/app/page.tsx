@@ -13,6 +13,7 @@ import {
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
+import { useSubscription } from "@/hooks/useSubscription";
 import WelcomeBanner from "@/components/WelcomeBanner";
 import LandingPage from "@/components/LandingPage";
 
@@ -468,6 +469,7 @@ function BreadthBar({
 
 export default function HomePage() {
   const { status } = useSession();
+  const { isPro } = useSubscription();
   const [breadth, setBreadth] = useState<Breadth | null>(null);
   const [gainers, setGainers] = useState<TopMover[]>([]);
   const [losers, setLosers] = useState<TopMover[]>([]);
@@ -1036,8 +1038,36 @@ export default function HomePage() {
       {/* ── Row 6: Market-Moving Alerts + Latest News ── */}
       <section>
         <SectionHeading heading="News" className="mb-3" />
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_2fr]">
-
+        {!isPro ? (
+          <div className="relative overflow-hidden rounded-xl border border-[var(--ds-border-default)]">
+            <div className="pointer-events-none select-none blur-sm" aria-hidden="true">
+              <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-[1fr_2fr]">
+                <div className="space-y-3">
+                  {[1, 2, 3].map((i) => (
+                    <div key={i} className="h-16 rounded-lg bg-[var(--ds-bg-card-elevated)]" />
+                  ))}
+                </div>
+                <div className="space-y-3">
+                  {[1, 2, 3, 4].map((i) => (
+                    <div key={i} className="h-12 rounded-lg bg-[var(--ds-bg-card-elevated)]" />
+                  ))}
+                </div>
+              </div>
+            </div>
+            <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[var(--ds-bg-page)]/70">
+              <p className="text-sm font-medium text-[var(--ds-text-primary)]">
+                News is a Pro feature
+              </p>
+              <Link
+                href="/pricing"
+                className="text-xs font-medium text-blue-400 hover:text-blue-300 underline"
+              >
+                Upgrade to Pro to unlock →
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_2fr]">
           {/* 39.33 — Market-Moving Alerts widget */}
           <div className="rounded-xl border border-[color-mix(in_oklab,var(--ds-status-error)_30%,transparent)] bg-[var(--ds-bg-card-elevated)]/60 overflow-hidden flex flex-col">
             <div className="px-4 py-3 border-b border-[color-mix(in_oklab,var(--ds-status-error)_30%,transparent)] bg-[color-mix(in_oklab,var(--ds-status-error)_8%,transparent)] flex items-center justify-between shrink-0">
@@ -1209,6 +1239,7 @@ export default function HomePage() {
           </div>
 
         </div>
+        )}
       </section>
       </div>
     </PageShell>

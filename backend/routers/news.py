@@ -38,6 +38,7 @@ from models.news_article import NewsArticle
 from models.sec_filing_classification import SecFilingClassification
 from models.security import Security
 from services.news_classifier import ALL_SECTIONS, SECTION_OTHER
+from auth import require_tier
 
 logger = logging.getLogger(__name__)
 
@@ -231,6 +232,7 @@ async def get_market_moving_news(
     limit: int = Query(_DEFAULT_LIMIT, ge=1, le=_MAX_LIMIT),
     symbol: str | None = Query(None, description="Filter by preferred or common-stock ticker."),
     db: AsyncSession = Depends(get_db),
+    _user=Depends(require_tier("pro")),
 ) -> NewsPageResponse:
     """
     Returns only high and medium impact articles, most recent first.
@@ -313,6 +315,7 @@ async def get_chart_markers(
     from_date: str | None = Query(None, description="ISO date (YYYY-MM-DD) lower bound (inclusive)."),
     to_date: str | None = Query(None, description="ISO date (YYYY-MM-DD) upper bound (inclusive)."),
     db: AsyncSession = Depends(get_db),
+    _user=Depends(require_tier("pro")),
 ) -> ChartMarkersResponse:
     """
     Returns high-impact event markers for the given symbol formatted for
@@ -490,6 +493,7 @@ async def get_news(
         description="Shortcut for impact=high,medium. Returns only market-moving articles.",
     ),
     db: AsyncSession = Depends(get_db),
+    _user=Depends(require_tier("pro")),
 ) -> NewsPageResponse:
     """
     Paginated list of news articles served from the news_articles table.

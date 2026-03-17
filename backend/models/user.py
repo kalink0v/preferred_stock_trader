@@ -5,13 +5,15 @@ Step 8.9: user accounts for authentication and subscription management.
 M40: added notification preference columns.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import Boolean, DateTime, String, func, text
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database import Base
+
+GRACE_PERIOD_DAYS = 3
 
 
 class User(Base):
@@ -83,3 +85,22 @@ class User(Base):
     notify_price_enabled: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default=text("false")
     )
+
+    @property
+    def effective_tier(self) -> str:
+        """Return the active subscription tier, accounting for a grace period.
+
+        If the subscription expired more than GRACE_PERIOD_DAYS ago the user is
+        treated as free, otherwise the stored tier is returned unchanged.
+        """
+        if self.subscription_tier != "pro":
+            return self.subscription_tier
+        if self.subscription_valid_until is None:
+            return "pro"
+        now = datetime.now(timezone.utc)
+        expires = self.subscription_valid_until
+        if expires.tzinfo is None:
+            expires = expires.replace(tzinfo=timezone.utc)
+        if now > expires + timedelta(days=GRACE_PERIOD_DAYS):
+            return "free"
+        return "pro"
