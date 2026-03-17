@@ -38,6 +38,9 @@ bcrypt
 PyJWT>=2.8.0
 slowapi>=0.1.9
 
+# Billing
+stripe>=8.0.0
+
 # Yahoo Finance fallback for symbols FMP cannot provide
 yahooquery
 sentry-sdk[fastapi]>=2.0.0

@@ -26,6 +26,7 @@ from rate_limit import limiter
 from routers import (
     admin,
     auth,
+    billing,
     calculations,
     comments,
     dashboard,
@@ -173,6 +174,7 @@ app.add_middleware(RequestIDMiddleware)
 
 app.include_router(dashboard.router)   # must come before securities to avoid {symbol} wildcard swallowing static paths
 app.include_router(auth.router)
+app.include_router(billing.router)
 app.include_router(securities.router)
 app.include_router(comments.router)
 app.include_router(calculations.router)

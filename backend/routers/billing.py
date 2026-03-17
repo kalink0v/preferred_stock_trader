@@ -1,0 +1,298 @@
+"""
+Billing API router.
+
+Track 7: Stripe integration endpoints.
+  POST /api/billing/create-checkout-session — start a Stripe Checkout flow
+  GET  /api/billing/portal-session          — open the Stripe Customer Portal
+  POST /api/billing/webhook                 — receive and process Stripe webhook events
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from datetime import datetime, timezone
+
+import stripe
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from auth import get_current_user
+from database import get_db
+from models.user import User
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/api/billing", tags=["billing"])
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _get_stripe_client() -> stripe.StripeClient:
+    secret_key = os.environ.get("STRIPE_SECRET_KEY", "")
+    if not secret_key:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Billing is not configured.",
+        )
+    return stripe.StripeClient(secret_key)
+
+
+def _get_frontend_url() -> str:
+    return os.environ.get("FRONTEND_URL", "http://localhost:3000")
+
+
+def _ts_to_datetime(ts: int | None) -> datetime | None:
+    if ts is None:
+        return None
+    return datetime.fromtimestamp(ts, tz=timezone.utc)
+
+
+# ---------------------------------------------------------------------------
+# Response schemas
+# ---------------------------------------------------------------------------
+
+class CheckoutSessionResponse(BaseModel):
+    checkout_url: str
+
+
+class PortalSessionResponse(BaseModel):
+    portal_url: str
+
+
+# ---------------------------------------------------------------------------
+# POST /api/billing/create-checkout-session
+# ---------------------------------------------------------------------------
+
+@router.post(
+    "/create-checkout-session",
+    response_model=CheckoutSessionResponse,
+    summary="Create a Stripe Checkout session for the Pro subscription",
+)
+async def create_checkout_session(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> CheckoutSessionResponse:
+    sc = _get_stripe_client()
+    price_id = os.environ.get("STRIPE_PRO_PRICE_ID", "")
+    if not price_id:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Stripe price ID is not configured.",
+        )
+
+    frontend_url = _get_frontend_url()
+
+    # Create or reuse the Stripe customer for this user.
+    customer_id = current_user.stripe_customer_id
+    if not customer_id:
+        customer = sc.customers.create(
+            params={
+                "email": current_user.email,
+                "metadata": {"user_id": str(current_user.id)},
+            }
+        )
+        customer_id = customer.id
+        current_user.stripe_customer_id = customer_id
+        db.add(current_user)
+        await db.commit()
+
+    session = sc.checkout.sessions.create(
+        params={
+            "mode": "subscription",
+            "customer": customer_id,
+            "line_items": [{"price": price_id, "quantity": 1}],
+            "subscription_data": {"trial_period_days": 7},
+            "allow_promotion_codes": True,
+            "success_url": f"{frontend_url}/pricing?success=true",
+            "cancel_url": f"{frontend_url}/pricing?canceled=true",
+        }
+    )
+
+    return CheckoutSessionResponse(checkout_url=session.url or "")
+
+
+# ---------------------------------------------------------------------------
+# GET /api/billing/portal-session
+# ---------------------------------------------------------------------------
+
+@router.get(
+    "/portal-session",
+    response_model=PortalSessionResponse,
+    summary="Create a Stripe Customer Portal session",
+)
+async def portal_session(
+    current_user: User = Depends(get_current_user),
+) -> PortalSessionResponse:
+    if not current_user.stripe_customer_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="No billing account found for this user.",
+        )
+
+    sc = _get_stripe_client()
+    frontend_url = _get_frontend_url()
+
+    session = sc.billing_portal.sessions.create(
+        params={
+            "customer": current_user.stripe_customer_id,
+            "return_url": f"{frontend_url}/profile",
+        }
+    )
+
+    return PortalSessionResponse(portal_url=session.url)
+
+
+# ---------------------------------------------------------------------------
+# POST /api/billing/webhook
+# ---------------------------------------------------------------------------
+
+@router.post(
+    "/webhook",
+    status_code=status.HTTP_200_OK,
+    summary="Stripe webhook receiver",
+)
+async def stripe_webhook(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    stripe_signature: str | None = Header(default=None, alias="stripe-signature"),
+) -> dict[str, str]:
+    webhook_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+    if not webhook_secret:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Webhook secret not configured.",
+        )
+
+    payload = await request.body()
+
+    try:
+        event = stripe.Webhook.construct_event(
+            payload, stripe_signature or "", webhook_secret
+        )
+    except stripe.error.SignatureVerificationError as exc:
+        logger.warning("Stripe webhook signature verification failed: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid webhook signature.",
+        ) from exc
+    except Exception as exc:
+        logger.warning("Stripe webhook parse error: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Webhook payload error.",
+        ) from exc
+
+    event_type: str = event["type"]
+    data_object = event["data"]["object"]
+
+    if event_type == "checkout.session.completed":
+        await _handle_checkout_completed(db, data_object)
+
+    elif event_type in ("customer.subscription.updated", "invoice.paid"):
+        await _handle_subscription_updated(db, data_object)
+
+    elif event_type == "customer.subscription.deleted":
+        await _handle_subscription_deleted(db, data_object)
+
+    elif event_type == "invoice.payment_failed":
+        # Do NOT downgrade — grace period handled by effective_tier property.
+        logger.info(
+            "invoice.payment_failed for customer %s — grace period in effect",
+            data_object.get("customer"),
+        )
+
+    else:
+        logger.debug("Unhandled Stripe event type: %s", event_type)
+
+    return {"status": "ok"}
+
+
+# ---------------------------------------------------------------------------
+# Webhook sub-handlers
+# ---------------------------------------------------------------------------
+
+async def _lookup_user_by_customer(
+    db: AsyncSession, customer_id: str
+) -> User | None:
+    result = await db.execute(
+        select(User).where(User.stripe_customer_id == customer_id)
+    )
+    return result.scalar_one_or_none()
+
+
+async def _handle_checkout_completed(db: AsyncSession, session_obj: dict) -> None:
+    customer_id: str | None = session_obj.get("customer")
+    subscription_id: str | None = session_obj.get("subscription")
+
+    if not customer_id:
+        return
+
+    user = await _lookup_user_by_customer(db, customer_id)
+    if not user:
+        logger.warning("checkout.session.completed: no user for customer %s", customer_id)
+        return
+
+    # Retrieve the subscription to get current_period_end.
+    valid_until: datetime | None = None
+    if subscription_id:
+        secret_key = os.environ.get("STRIPE_SECRET_KEY", "")
+        sc = stripe.StripeClient(secret_key)
+        try:
+            sub = sc.subscriptions.retrieve(subscription_id)
+            valid_until = _ts_to_datetime(sub.get("current_period_end"))
+        except Exception as exc:
+            logger.warning("Could not retrieve subscription %s: %s", subscription_id, exc)
+
+    user.subscription_tier = "pro"
+    user.stripe_subscription_id = subscription_id
+    user.subscription_valid_until = valid_until
+    db.add(user)
+    await db.commit()
+    logger.info("User %d upgraded to pro via checkout", user.id)
+
+
+async def _handle_subscription_updated(db: AsyncSession, obj: dict) -> None:
+    customer_id: str | None = obj.get("customer")
+    if not customer_id:
+        return
+
+    user = await _lookup_user_by_customer(db, customer_id)
+    if not user:
+        return
+
+    sub_status: str = obj.get("status", "")
+    period_end: int | None = obj.get("current_period_end")
+    valid_until = _ts_to_datetime(period_end)
+
+    if sub_status in ("active", "trialing"):
+        user.subscription_tier = "pro"
+    else:
+        user.subscription_tier = "free"
+
+    user.subscription_valid_until = valid_until
+    db.add(user)
+    await db.commit()
+    logger.info(
+        "User %d subscription updated: status=%s valid_until=%s",
+        user.id, sub_status, valid_until,
+    )
+
+
+async def _handle_subscription_deleted(db: AsyncSession, obj: dict) -> None:
+    customer_id: str | None = obj.get("customer")
+    if not customer_id:
+        return
+
+    user = await _lookup_user_by_customer(db, customer_id)
+    if not user:
+        return
+
+    user.subscription_tier = "free"
+    user.stripe_subscription_id = None
+    db.add(user)
+    await db.commit()
+    logger.info("User %d downgraded to free (subscription deleted)", user.id)
