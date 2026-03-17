@@ -543,7 +543,7 @@ function PortfolioWorkspace({ accessToken }: { accessToken: string }) {
                 />
               </Card>
             ) : (
-              <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                 {portfolios.map((portfolio) => (
                   <Card
                     key={portfolio.id}
@@ -648,7 +648,7 @@ function PortfolioWorkspace({ accessToken }: { accessToken: string }) {
             ) : (
               <>
                 <Card className="p-5">
-                  <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-6">
+                  <div className="grid gap-4 grid-cols-2 sm:grid-cols-3 md:grid-cols-3 xl:grid-cols-6">
                     <StatDisplay label="Total Value" value={formatMoney(selectedPortfolio.total_value)} />
                     <StatDisplay label="Total Cost" value={formatMoney(selectedPortfolio.total_cost)} />
                     <div className="grid gap-1.5">
@@ -700,6 +700,7 @@ function PortfolioWorkspace({ accessToken }: { accessToken: string }) {
                       />
                     </div>
                   ) : (
+                    <div className="overflow-x-auto">
                     <Table className="mt-6" hoverable>
                       <Table.Table>
                         <Table.Head>
@@ -800,6 +801,7 @@ function PortfolioWorkspace({ accessToken }: { accessToken: string }) {
                         </tfoot>
                       </Table.Table>
                     </Table>
+                    </div>
                   )}
                 </Card>
 
@@ -826,6 +828,7 @@ function PortfolioWorkspace({ accessToken }: { accessToken: string }) {
                       />
                     </div>
                   ) : (
+                    <div className="overflow-x-auto">
                     <Table className="mt-6" hoverable>
                       <Table.Table>
                         <Table.Head>
@@ -881,6 +884,7 @@ function PortfolioWorkspace({ accessToken }: { accessToken: string }) {
                         </Table.Body>
                       </Table.Table>
                     </Table>
+                    </div>
                   )}
                 </Card>
               </>
