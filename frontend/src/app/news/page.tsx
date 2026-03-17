@@ -211,7 +211,7 @@ function WhyFlaggedTooltip({
       </button>
 
       {open && (
-        <div className="absolute z-50 left-0 top-full mt-1.5 w-72 rounded-lg border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] shadow-xl text-xs p-3 space-y-2">
+        <div className="absolute z-50 left-0 top-full mt-1.5 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] shadow-xl text-xs p-3 space-y-2">
           <div className="absolute -top-1.5 left-3 w-3 h-3 bg-[var(--ds-bg-card)] border-l border-t border-[var(--ds-border-default)] rotate-45" />
 
           <div className="flex items-center gap-1.5">
@@ -806,7 +806,7 @@ function OverviewGrid({
         <h2 className="mb-3 text-xs font-semibold uppercase tracking-widest text-[var(--ds-text-muted)]">
           Publisher Sections
         </h2>
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <SectionCard
             section={SECTIONS[1]}
             state={states[1]}
@@ -822,7 +822,7 @@ function OverviewGrid({
 
       {/* Row 2: Market Analysis + YouTube */}
       <section>
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <SectionCard
             section={SECTIONS[3]}
             state={states[3]}
@@ -838,7 +838,7 @@ function OverviewGrid({
 
       {/* Row 3: All News + Market-Moving side by side */}
       <section>
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <SectionCard
             section={SECTIONS[0]}
             state={states[0]}
@@ -945,7 +945,7 @@ function NewsPageContent() {
                 value={symbolFilter}
                 onChange={(e) => setSymbolFilter(e.target.value.toUpperCase())}
                 placeholder="Filter by symbol…"
-                className="w-44 rounded border border-[var(--ds-border-default)] bg-[var(--ds-bg-input)] px-3 py-1.5 text-xs text-[var(--ds-text-primary)] placeholder:text-[var(--ds-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--ds-text-accent)] uppercase"
+                className="w-full sm:w-44 rounded border border-[var(--ds-border-default)] bg-[var(--ds-bg-input)] px-3 py-1.5 text-xs text-[var(--ds-text-primary)] placeholder:text-[var(--ds-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--ds-text-accent)] uppercase"
               />
               {symbolFilter && (
                 <button
