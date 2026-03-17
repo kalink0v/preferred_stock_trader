@@ -467,9 +467,11 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
       document.documentElement.classList.contains("dark") ||
       window.matchMedia("(prefers-color-scheme: dark)").matches;
 
+    const chartHeight = containerRef.current.clientWidth < 640 ? 220 : containerRef.current.clientWidth < 1024 ? 280 : 320;
+
     const chart = createChart(containerRef.current, {
       width: containerRef.current.clientWidth,
-      height: 380,
+      height: chartHeight,
       layout: {
         background: { color: isDark ? "#0f172a" : "#ffffff" },
         textColor: isDark ? "#94a3b8" : "#374151",
@@ -568,7 +570,8 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
     // Resize observer
     const observer = new ResizeObserver(() => {
       if (containerRef.current && chartRef.current) {
-        chartRef.current.applyOptions({ width: containerRef.current.clientWidth });
+        const newHeight = containerRef.current.clientWidth < 640 ? 220 : containerRef.current.clientWidth < 1024 ? 280 : 320;
+        chartRef.current.applyOptions({ width: containerRef.current.clientWidth, height: newHeight });
       }
     });
     observer.observe(containerRef.current);
@@ -813,16 +816,16 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
           </div>
         )}
         {error && !loading && (
-          <div className="h-[380px] flex items-center justify-center text-red-400 text-sm">
+          <div className="h-[220px] sm:h-[280px] lg:h-[320px] flex items-center justify-center text-red-400 text-sm">
             Failed to load chart data: {error}
           </div>
         )}
         {!error && candleCount === 0 && !loading && (
-          <div className="h-[380px] flex items-center justify-center text-slate-500 text-sm">
+          <div className="h-[220px] sm:h-[280px] lg:h-[320px] flex items-center justify-center text-slate-500 text-sm">
             No price history available for this range.
           </div>
         )}
-        <div ref={containerRef} className="w-full" style={{ height: 380 }} />
+        <div ref={containerRef} className="w-full" style={{ height: 320 }} />
 
         {/* Marker popover (39.30) — only show when clicked date has marker articles */}
         {hasMarkersOnDate && popoverDate && (

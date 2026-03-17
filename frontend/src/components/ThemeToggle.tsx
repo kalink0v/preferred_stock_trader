@@ -40,7 +40,7 @@ export default function ThemeToggle() {
     <button
       type="button"
       onClick={toggleTheme}
-      className="rounded-md border border-[var(--ds-border-default)] px-3 py-1.5 text-xs font-medium text-[var(--ds-text-secondary)] transition-colors hover:bg-[var(--ds-bg-input)]"
+      className="flex min-h-[44px] items-center rounded-md border border-[var(--ds-border-default)] px-3 text-xs font-medium text-[var(--ds-text-secondary)] transition-colors hover:bg-[var(--ds-bg-input)]"
       aria-label="Toggle dark and light theme"
     >
       {mounted && theme === "dark" ? "Light Mode" : "Dark Mode"}

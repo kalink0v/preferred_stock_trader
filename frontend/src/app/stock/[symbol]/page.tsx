@@ -176,7 +176,7 @@ function FundamentalsGrid({ data, loading }: FundamentalsGridProps) {
           </a>
         )}
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-x-4 gap-y-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-x-4 gap-y-4">
         {items.map(({ label, value }) => (
           loading ? (
             <div key={label} className="flex flex-col gap-1">
@@ -263,7 +263,7 @@ function PreferredIssuesTable({ symbol }: PreferredIssuesTableProps) {
       )}
 
       {!loading && !error && issues.length > 0 && (
-        <div>
+        <div className="overflow-x-auto">
           <Table density="compact" striped hoverable className="rounded-none border-0">
             <Table.Table>
               <Table.Head>

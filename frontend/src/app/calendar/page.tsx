@@ -183,6 +183,7 @@ function DividendDaySection({
       </button>
 
       {open && (
+        <div className="overflow-x-auto">
         <Table density="compact" hoverable>
           <Table.Table>
             <Table.Head>
@@ -216,6 +217,7 @@ function DividendDaySection({
             </Table.Body>
           </Table.Table>
         </Table>
+        </div>
       )}
     </Card>
   );
@@ -661,7 +663,7 @@ export default function CalendarPage() {
 
       {/* Tabs */}
       <div className="mt-6 flex gap-2 border-b border-[var(--ds-border-muted)] pb-2">
-        <nav className="flex gap-1" aria-label="Calendar tabs">
+        <nav className="flex flex-wrap gap-1" aria-label="Calendar tabs">
           {TABS.map((tab) => (
             <Button
               key={tab.id}

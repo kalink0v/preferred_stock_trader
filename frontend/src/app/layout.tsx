@@ -20,6 +20,7 @@ const geistMono = localFont({
 export const metadata: Metadata = {
   title: "Preferred Stock Trader",
   description: "Preferred stock analytics and screening platform.",
+  viewport: "width=device-width, initial-scale=1",
 };
 
 export default function RootLayout({
@@ -48,7 +49,7 @@ export default function RootLayout({
         />
       </head>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} min-h-screen bg-[var(--ds-bg-page)] text-[var(--ds-text-primary)] transition-colors`}
+        className={`${geistSans.variable} ${geistMono.variable} min-h-screen overflow-x-hidden bg-[var(--ds-bg-page)] text-[var(--ds-text-primary)] transition-colors`}
       >
         <AuthProvider>
           <div className="flex min-h-screen flex-col">

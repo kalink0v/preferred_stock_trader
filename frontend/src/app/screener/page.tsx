@@ -509,6 +509,7 @@ const COLUMN_DEFS = [
         headerName: "Symbol",
         flex: 1,
         minWidth: 90,
+        pinned: "left" as const,
         cellClass: (p: CellClassParams<Security>) =>
           p.data?.price_stale ? "text-[var(--ds-status-error)] font-semibold" : "font-semibold",
         cellRenderer: SymbolCellRenderer,
@@ -1558,7 +1559,7 @@ function ScreenerPageContent() {
           </Link>
         </Card>
       )}
-      <div className="mb-4 flex flex-wrap items-center gap-4">
+      <div className="mb-4 flex flex-wrap items-center gap-2">
         <Input
           type="search"
           placeholder="Search by symbol or company name..."
@@ -1691,7 +1692,7 @@ function ScreenerPageContent() {
                 aria-hidden="true"
                 onClick={() => setColumnPanelOpen(false)}
               />
-              <div className="absolute right-0 top-full z-20 mt-1 max-h-80 w-56 overflow-y-auto rounded-lg border border-slate-600 bg-slate-800 p-3 shadow-lg">
+              <div className="absolute left-0 top-full z-20 mt-1 max-h-80 w-56 overflow-y-auto rounded-lg border border-slate-600 bg-slate-800 p-3 shadow-lg md:left-auto md:right-0">
                 <p className="mb-2 text-xs font-semibold uppercase text-slate-400">
                   Show / Hide columns
                 </p>

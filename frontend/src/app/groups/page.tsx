@@ -207,6 +207,7 @@ export default function GroupsPage() {
           {sortedRows.length === 0 ? (
             <p className="text-sm text-[var(--ds-text-muted)]">No grouped data found for the selected dimension.</p>
           ) : (
+            <div className="overflow-x-auto">
             <Table hoverable className="min-w-[860px]">
               <Table.Table>
                 <Table.Head>
@@ -215,7 +216,7 @@ export default function GroupsPage() {
                       <button
                         type="button"
                         onClick={() => onSort("group_value")}
-                        className="text-left font-medium hover:text-[var(--ds-text-primary)]"
+                        className="text-left font-medium hover:text-[var(--ds-text-primary)] py-2.5"
                       >
                         Group{formatSortIndicator(sortKey === "group_value", sortDirection)}
                       </button>
@@ -224,7 +225,7 @@ export default function GroupsPage() {
                       <button
                         type="button"
                         onClick={() => onSort("count")}
-                        className="font-medium hover:text-[var(--ds-text-primary)]"
+                        className="font-medium hover:text-[var(--ds-text-primary)] py-2.5"
                       >
                         Count{formatSortIndicator(sortKey === "count", sortDirection)}
                       </button>
@@ -233,7 +234,7 @@ export default function GroupsPage() {
                       <button
                         type="button"
                         onClick={() => onSort("avg_cy")}
-                        className="font-medium hover:text-[var(--ds-text-primary)]"
+                        className="font-medium hover:text-[var(--ds-text-primary)] py-2.5"
                       >
                         Avg CY{formatSortIndicator(sortKey === "avg_cy", sortDirection)}
                       </button>
@@ -242,7 +243,7 @@ export default function GroupsPage() {
                       <button
                         type="button"
                         onClick={() => onSort("avg_ytw")}
-                        className="font-medium hover:text-[var(--ds-text-primary)]"
+                        className="font-medium hover:text-[var(--ds-text-primary)] py-2.5"
                       >
                         Avg YTW{formatSortIndicator(sortKey === "avg_ytw", sortDirection)}
                       </button>
@@ -251,7 +252,7 @@ export default function GroupsPage() {
                       <button
                         type="button"
                         onClick={() => onSort("avg_last")}
-                        className="font-medium hover:text-[var(--ds-text-primary)]"
+                        className="font-medium hover:text-[var(--ds-text-primary)] py-2.5"
                       >
                         Avg Last Price{formatSortIndicator(sortKey === "avg_last", sortDirection)}
                       </button>
@@ -260,7 +261,7 @@ export default function GroupsPage() {
                       <button
                         type="button"
                         onClick={() => onSort("avg_par_stripped_pct")}
-                        className="font-medium hover:text-[var(--ds-text-primary)]"
+                        className="font-medium hover:text-[var(--ds-text-primary)] py-2.5"
                       >
                         Avg Par Stripped %{formatSortIndicator(sortKey === "avg_par_stripped_pct", sortDirection)}
                       </button>
@@ -269,7 +270,7 @@ export default function GroupsPage() {
                       <button
                         type="button"
                         onClick={() => onSort("total_market_cap")}
-                        className="font-medium hover:text-[var(--ds-text-primary)]"
+                        className="font-medium hover:text-[var(--ds-text-primary)] py-2.5"
                       >
                         Total Market Cap{formatSortIndicator(sortKey === "total_market_cap", sortDirection)}
                       </button>
@@ -295,6 +296,7 @@ export default function GroupsPage() {
                 </Table.Body>
               </Table.Table>
             </Table>
+            </div>
           )}
         </Card>
       )}

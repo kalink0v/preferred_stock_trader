@@ -17,7 +17,7 @@ const BUTTON_VARIANT_CLASS: Record<DsButtonVariant, string> = {
 };
 
 const BUTTON_SIZE_CLASS: Record<DsButtonSize, string> = {
-  sm: "h-8 px-3 text-sm",
+  sm: "min-h-[44px] px-3 text-sm",
   md: "h-10 px-4 text-sm",
   lg: "h-12 px-5 text-base",
 };

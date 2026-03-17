@@ -313,7 +313,7 @@ function HeroSection({ sec }: { sec: SecurityDetail }) {
       </div>
 
       {/* Fundamentals grid: 3-col sm, 4-col md */}
-      <div className="mt-4 grid grid-cols-3 gap-x-4 gap-y-1.5 border-t border-[var(--ds-border-muted)] pt-4 sm:grid-cols-3 md:grid-cols-4 [&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-medium">
+      <div className="mt-4 grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-[var(--ds-border-muted)] pt-4 sm:grid-cols-3 md:grid-cols-4 [&_.ds-caption]:text-xs [&_.ds-data]:text-sm [&_.ds-data]:font-medium">
         <StatDisplay label="Par" value={sec.par != null ? `$${fmt2(sec.par)}` : "—"} />
         <StatDisplay label="Coupon" value={fmtPct(sec.coupon)} />
         <StatDisplay label="Annual Amount" value={sec.annual_amount != null ? `$${fmt2(sec.annual_amount)}` : "—"} />
@@ -639,6 +639,7 @@ function EtfExposureTable({ sec }: { sec: SecurityDetail }) {
         className="mb-4"
         action={<span className="text-xs font-normal text-[var(--ds-text-muted)]">({rows.length} ETF{rows.length !== 1 ? "s" : ""})</span>}
       />
+      <div className="overflow-x-auto">
       <Table density="compact" hoverable className="rounded-none border-0">
         <Table.Table>
           <Table.Head>
@@ -665,6 +666,7 @@ function EtfExposureTable({ sec }: { sec: SecurityDetail }) {
           </Table.Body>
         </Table.Table>
       </Table>
+      </div>
     </Card>
   );
 }
@@ -732,7 +734,7 @@ function RelatedSecuritiesSection({ sec }: { sec: SecurityDetail }) {
         }
       />
 
-      <div className="min-h-0 max-h-[400px] overflow-y-auto">
+      <div className="min-h-0 max-h-[400px] overflow-x-auto overflow-y-auto">
         {loading && <div className="h-24 animate-pulse rounded bg-[var(--ds-bg-card-elevated)]" />}
         {error && <p className="text-sm text-[var(--ds-status-error)]">Failed to load: {error}</p>}
         {!loading && !error && related.length === 0 && (
@@ -1877,7 +1879,7 @@ export default function SecurityDetailPage() {
             screenerHref="/screener"
           />
           {/* Row 1: Hero + Related */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_minmax(360px,0.65fr)]">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_minmax(0,0.65fr)]">
             <HeroSection sec={data} />
             <RelatedSecuritiesSection sec={data} />
           </div>
@@ -1886,7 +1888,7 @@ export default function SecurityDetailPage() {
           <PriceChart symbol={data.symbol} />
 
           {/* Row 3: News + SEC Filings */}
-          <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <NewsSection sec={data} />
             <SecFilingsSection sec={data} />
           </div>

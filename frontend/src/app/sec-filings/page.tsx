@@ -100,7 +100,7 @@ function ImpactBadge({ filing }: ImpactBadgeProps) {
         </Badge>
       </button>
       {showTooltip && (
-        <div className="absolute left-0 top-full z-50 mt-1 w-72 rounded-lg border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] p-3 shadow-xl text-xs">
+        <div className="absolute left-0 top-full z-50 mt-1 w-64 max-w-[calc(100vw-2rem)] rounded-lg border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] p-3 shadow-xl text-xs">
           {filing.impact_reason && (
             <p className="mb-2 text-[var(--ds-text-secondary)] leading-relaxed">
               {filing.impact_reason}
@@ -310,6 +310,7 @@ function SecFilingsPageContent() {
               No filings found for the current search.
             </p>
           ) : (
+            <div className="overflow-x-auto">
             <Table density="default" hoverable>
               <Table.Table>
                 <Table.Head>
@@ -362,6 +363,7 @@ function SecFilingsPageContent() {
                 </Table.Body>
               </Table.Table>
             </Table>
+            </div>
           )}
         </Card>
       )}

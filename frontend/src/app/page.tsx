@@ -443,7 +443,7 @@ function BreadthBar({
 
   return (
     <div className="flex items-center gap-3">
-      <span className="w-48 shrink-0 text-sm text-[var(--ds-text-secondary)]">{label}</span>
+      <span className="min-w-0 flex-1 truncate text-sm text-[var(--ds-text-secondary)] sm:w-48 sm:flex-none">{label}</span>
       <div className="flex flex-1 h-4 rounded overflow-hidden">
         <div
           className="bg-[var(--ds-financial-gain)] transition-all"
@@ -455,7 +455,7 @@ function BreadthBar({
           style={{ width: `${rightPct}%` }}
         />
       </div>
-      <span className="w-36 shrink-0 text-right text-xs text-[var(--ds-text-secondary)]">
+      <span className="shrink-0 text-right text-xs text-[var(--ds-text-secondary)] sm:w-36">
         <span className="text-[var(--ds-financial-gain)]">{left.toLocaleString()} {leftLabel}</span>
         {" / "}
         <span className="text-[var(--ds-financial-loss)]">{right.toLocaleString()} {rightLabel}</span>
@@ -615,7 +615,7 @@ export default function HomePage() {
       {/* ── Row 3: Top Movers ── */}
       <section>
         <SectionHeading heading="Top Movers · DB Preferred Universe" className="mb-3" />
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           {/* Top Gainers */}
           <Card
             className="h-full"
@@ -636,6 +636,7 @@ export default function HomePage() {
             ) : gainers.length === 0 ? (
               <p className="p-3 text-sm text-[var(--ds-text-muted)]">No data</p>
             ) : (
+              <div className="overflow-x-auto">
               <Table density="compact" hoverable className="rounded-none border-0">
                 <Table.Table>
                   <Table.Head>
@@ -671,6 +672,7 @@ export default function HomePage() {
                   </Table.Body>
                 </Table.Table>
               </Table>
+              </div>
             )}
           </Card>
 
@@ -694,6 +696,7 @@ export default function HomePage() {
             ) : losers.length === 0 ? (
               <p className="p-3 text-sm text-[var(--ds-text-muted)]">No data</p>
             ) : (
+              <div className="overflow-x-auto">
               <Table density="compact" hoverable className="rounded-none border-0">
                 <Table.Table>
                   <Table.Head>
@@ -729,6 +732,7 @@ export default function HomePage() {
                   </Table.Body>
                 </Table.Table>
               </Table>
+              </div>
             )}
           </Card>
 
@@ -752,6 +756,7 @@ export default function HomePage() {
             ) : unusualVol.length === 0 ? (
               <p className="p-3 text-sm text-[var(--ds-text-muted)]">No data</p>
             ) : (
+              <div className="overflow-x-auto">
               <Table density="compact" hoverable className="rounded-none border-0">
                 <Table.Table>
                   <Table.Head>
@@ -787,6 +792,7 @@ export default function HomePage() {
                   </Table.Body>
                 </Table.Table>
               </Table>
+              </div>
             )}
           </Card>
         </div>
@@ -795,7 +801,7 @@ export default function HomePage() {
       {/* ── Row 4: Upcoming Events ── */}
       <section>
         <SectionHeading heading="Upcoming Events · DB Preferred Universe" className="mb-3" />
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {/* Nearest Ex-Dividend */}
           <Card
             header={<h3 className="text-sm font-semibold text-[var(--ds-text-primary)]">📅 Nearest Ex-Dividend</h3>}
@@ -812,6 +818,7 @@ export default function HomePage() {
             ) : exDiv.length === 0 ? (
               <p className="p-3 text-sm text-[var(--ds-text-muted)]">No upcoming ex-dividend dates</p>
             ) : (
+              <div className="overflow-x-auto">
               <Table density="compact" hoverable className="rounded-none border-0">
                 <Table.Table>
                   <Table.Head>
@@ -852,6 +859,7 @@ export default function HomePage() {
                   </Table.Body>
                 </Table.Table>
               </Table>
+              </div>
             )}
           </Card>
 
@@ -871,6 +879,7 @@ export default function HomePage() {
             ) : earnings.length === 0 ? (
               <p className="p-3 text-sm text-[var(--ds-text-muted)]">No upcoming earnings</p>
             ) : (
+              <div className="overflow-x-auto">
               <Table density="compact" hoverable className="rounded-none border-0">
                 <Table.Table>
                   <Table.Head>
@@ -906,6 +915,7 @@ export default function HomePage() {
                   </Table.Body>
                 </Table.Table>
               </Table>
+              </div>
             )}
           </Card>
         </div>
@@ -914,7 +924,7 @@ export default function HomePage() {
       {/* ── Row 5: Economic Calendar + Benchmark Rates ── */}
       <section>
         <SectionHeading heading="Market Context" className="mb-3" />
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-[2fr_1fr]">
           {/* Economic Calendar */}
           <Card header={<h3 className="text-sm font-semibold text-[var(--ds-text-primary)]">🗓 Economic Calendar</h3>}>
             {loading.econ ? (
@@ -1026,7 +1036,7 @@ export default function HomePage() {
       {/* ── Row 6: Market-Moving Alerts + Latest News ── */}
       <section>
         <SectionHeading heading="News" className="mb-3" />
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_2fr]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_2fr]">
 
           {/* 39.33 — Market-Moving Alerts widget */}
           <div className="rounded-xl border border-[color-mix(in_oklab,var(--ds-status-error)_30%,transparent)] bg-[var(--ds-bg-card-elevated)]/60 overflow-hidden flex flex-col">

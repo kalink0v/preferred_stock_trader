@@ -712,7 +712,7 @@ function YieldCalculatorPageContent() {
           )}
         </Card>
 
-        <div className="grid gap-6 xl:grid-cols-[1.1fr_0.9fr]">
+        <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-[1.1fr_0.9fr]">
           <Card className="p-5">
             <h2 className="text-lg font-semibold text-[var(--ds-text-primary)]">Input Form</h2>
             <div className="mt-5 grid gap-4 md:grid-cols-2">
@@ -912,7 +912,7 @@ function YieldCalculatorPageContent() {
                 {calculationError}
               </div>
             ) : (
-              <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              <div className="mt-5 grid gap-4 sm:grid-cols-2 md:grid-cols-3">
                 {resultRows.map((row) => (
                   <StatDisplay key={row.label} label={row.label} value={row.value} />
                 ))}
@@ -953,6 +953,7 @@ function YieldCalculatorPageContent() {
             </div>
           </div>
 
+          <div className="overflow-x-auto">
           <Table className="mt-5" hoverable>
             <Table.Table>
               <Table.Head>
@@ -1010,6 +1011,7 @@ function YieldCalculatorPageContent() {
               ) : null}
             </Table.Table>
           </Table>
+          </div>
         </Card>
       </div>
     </PageShell>

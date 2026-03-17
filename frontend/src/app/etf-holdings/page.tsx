@@ -283,7 +283,7 @@ function EtfHoldingsPageContent() {
                   setCompareMode(false);
                   setCompareResult(null);
                 }}
-                className="min-w-[280px]"
+                className="w-full sm:min-w-[280px] sm:w-auto"
                 aria-label="Select ETF"
               >
                 {ETF_OPTIONS.map((etf) => (
@@ -331,7 +331,7 @@ function EtfHoldingsPageContent() {
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
                 disabled={availableDates.length === 0}
-                className="min-w-[170px]"
+                className="w-full sm:min-w-[170px] sm:w-auto"
                 aria-label="Select snapshot date"
               >
                 {availableDates.length === 0 ? (
@@ -361,7 +361,7 @@ function EtfHoldingsPageContent() {
                   id="date-a-select"
                   value={compareDateA}
                   onChange={(e) => setCompareDateA(e.target.value)}
-                  className="min-w-[170px]"
+                  className="w-full sm:min-w-[170px] sm:w-auto"
                 >
                   {availableDates.map((d) => (
                     <option key={d} value={d}>
@@ -382,7 +382,7 @@ function EtfHoldingsPageContent() {
                   id="date-b-select"
                   value={compareDateB}
                   onChange={(e) => setCompareDateB(e.target.value)}
-                  className="min-w-[170px]"
+                  className="w-full sm:min-w-[170px] sm:w-auto"
                 >
                   {availableDates.map((d) => (
                     <option key={d} value={d}>
@@ -428,6 +428,7 @@ function EtfHoldingsPageContent() {
             )}
             {!loading && !error && holdings && (
               <>
+                <div className="overflow-x-auto">
                 <Table hoverable className="min-w-[800px]">
                   <Table.Table>
                     <Table.Head>
@@ -502,6 +503,7 @@ function EtfHoldingsPageContent() {
                     </Table.Body>
                   </Table.Table>
                 </Table>
+                </div>
                 {holdings.data.length > 0 && (
                   <div className="border-t border-slate-200 px-4 py-3 dark:border-slate-600">
                     <p className="text-sm text-slate-600 dark:text-slate-400">
@@ -555,7 +557,7 @@ function EtfHoldingsPageContent() {
                   <span className="text-sm text-slate-600 dark:text-slate-400">
                     <strong>{compareResult.date_a}</strong> → <strong>{compareResult.date_b}</strong>
                   </span>
-                  <div className="ml-auto flex flex-wrap gap-2">
+                  <div className="flex flex-wrap gap-2 sm:ml-auto">
                     {(
                       [
                         { key: "all", label: `All (${compareResult.data.length})` },
@@ -583,6 +585,7 @@ function EtfHoldingsPageContent() {
                 </div>
 
                 {/* Comparison table */}
+                <div className="overflow-x-auto">
                 <Table hoverable className="min-w-[700px]">
                   <Table.Table>
                     <Table.Head>
@@ -664,6 +667,7 @@ function EtfHoldingsPageContent() {
                     </Table.Body>
                   </Table.Table>
                 </Table>
+                </div>
                 <div className="border-t border-slate-200 px-4 py-3 dark:border-slate-600">
                   <p className="text-xs text-slate-500 dark:text-slate-500">
                     Showing {filteredCompareRows.length} of {compareResult.data.length} holdings
