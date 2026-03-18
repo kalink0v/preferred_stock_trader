@@ -226,9 +226,14 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 |---|---|
 | **File** | `frontend/src/app/news/page.tsx` |
 | **Tier** | Pro (middleware auth + PaywallOverlay) |
-| **Purpose** | Full news feed with tabs for market-moving and all news. Filterable by section (Seeking Alpha, press releases, analysis, YouTube), symbol, and impact level. Paginated. |
+| **Purpose** | Full news feed with tabs for market-moving and all news. The page groups publisher coverage into color-coded section cards (SeekingAlpha, Press Releases, Market Analysis, YouTube), surfaces a prominent market-moving toggle, and keeps a dedicated symbol filter control above the section grid. Paginated. |
 
-**Key components:** `PaywallOverlay`, `Card`, `Badge`, `Button`, `EmptyState`
+**Key components:** `PaywallOverlay`, `PageHeader`, `Card`, `Badge`, `Button`, `Input`, `EmptyState`
+
+**Page structure:**
+- **Top control bar** — elevated control cluster with the Market-Moving toggle and `FILTER BY SYMBOL` input; active filters render as dismissible summary chips below.
+- **Publisher section grid** — overview cards for SeekingAlpha, Press Releases, Market Analysis, and YouTube with restored section-specific header accents (orange, blue, white, red) plus All News and Market-Moving feeds.
+- **Section detail view** — selecting a section opens a paginated full-feed card that preserves the section accent treatment and optionally shows the Market-Moving state badge.
 
 **Backend endpoints:**
 - `GET /api/news/market-moving?page=...&limit=...&symbol=...`

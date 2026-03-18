@@ -11,6 +11,7 @@ import {
   Card,
   Badge,
   Button,
+  Input,
   EmptyState,
 } from "@/components/ui";
 import { useSubscription } from "@/hooks/useSubscription";
@@ -61,8 +62,9 @@ type SectionDef = {
   slug: string | null;
   label: string;
   subtitle: string;
-  accentColor: string;
-  badgeClass: string;
+  accentTextClass: string;
+  accentDotClass: string;
+  accentSurfaceClass: string;
   badgeLabel: string;
 };
 
@@ -71,40 +73,48 @@ const SECTIONS: SectionDef[] = [
     slug: null,
     label: "All News",
     subtitle: "All publishers · latest 20",
-    accentColor: "text-slate-400",
-    badgeClass: "bg-slate-700/60 text-slate-300 border border-slate-600/40",
+    accentTextClass: "text-[var(--ds-text-secondary)]",
+    accentDotClass: "bg-[var(--ds-text-secondary)]",
+    accentSurfaceClass: "border-[var(--ds-border-default)] bg-[var(--ds-bg-card-elevated)]",
     badgeLabel: "News",
   },
   {
     slug: "seekingalpha",
     label: "SeekingAlpha",
     subtitle: "Articles · Earnings call transcripts",
-    accentColor: "text-orange-400",
-    badgeClass: "bg-orange-900/40 text-orange-300 border border-orange-700/40",
+    accentTextClass: "text-[var(--ds-status-warning)]",
+    accentDotClass: "bg-[var(--ds-status-warning)]",
+    accentSurfaceClass:
+      "border-[color-mix(in_oklab,var(--ds-status-warning)_36%,transparent)] bg-[color-mix(in_oklab,var(--ds-status-warning)_12%,transparent)]",
     badgeLabel: "SeekingAlpha",
   },
   {
     slug: "press_releases",
     label: "Press Releases",
     subtitle: "BusinessWire · PRNewswire · GlobeNewswire",
-    accentColor: "text-blue-400",
-    badgeClass: "bg-blue-900/40 text-blue-300 border border-blue-700/40",
+    accentTextClass: "text-[var(--ds-status-info)]",
+    accentDotClass: "bg-[var(--ds-status-info)]",
+    accentSurfaceClass:
+      "border-[color-mix(in_oklab,var(--ds-status-info)_36%,transparent)] bg-[color-mix(in_oklab,var(--ds-status-info)_12%,transparent)]",
     badgeLabel: "Press Release",
   },
   {
     slug: "analysis",
     label: "Market Analysis",
     subtitle: "Zacks · Barron's · Fool · Benzinga",
-    accentColor: "text-teal-400",
-    badgeClass: "bg-teal-900/40 text-teal-300 border border-teal-700/40",
+    accentTextClass: "text-[var(--ds-text-primary)]",
+    accentDotClass: "bg-[var(--ds-text-primary)]",
+    accentSurfaceClass: "border-[var(--ds-border-strong)] bg-[var(--ds-bg-card-elevated)]",
     badgeLabel: "Analysis",
   },
   {
     slug: "youtube",
     label: "YouTube",
     subtitle: "Financial video content",
-    accentColor: "text-red-400",
-    badgeClass: "bg-red-900/40 text-red-300 border border-red-700/40",
+    accentTextClass: "text-[var(--ds-status-error)]",
+    accentDotClass: "bg-[var(--ds-status-error)]",
+    accentSurfaceClass:
+      "border-[color-mix(in_oklab,var(--ds-status-error)_36%,transparent)] bg-[color-mix(in_oklab,var(--ds-status-error)_12%,transparent)]",
     badgeLabel: "YouTube",
   },
 ];
@@ -354,6 +364,116 @@ function TickerChips({ securities, max = 6 }: { securities: RelatedSecurity[]; m
 }
 
 // ---------------------------------------------------------------------------
+// Section header title treatment
+// ---------------------------------------------------------------------------
+
+function SectionTitle({ section }: { section: SectionDef }) {
+  return (
+    <div
+      className={`inline-flex max-w-full items-center gap-2 rounded-full border px-3 py-1 ${section.accentSurfaceClass}`}
+    >
+      <span className={`h-2 w-2 rounded-full ${section.accentDotClass}`} aria-hidden="true" />
+      <span
+        className={`truncate text-[11px] font-semibold uppercase tracking-[0.24em] ${section.accentTextClass}`}
+      >
+        {section.label}
+      </span>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// News controls
+// ---------------------------------------------------------------------------
+
+function NewsControls({
+  marketMoving,
+  symbolFilter,
+  appliedSymbol,
+  onToggleMarketMoving,
+  onSymbolChange,
+  onClearSymbol,
+}: {
+  marketMoving: boolean;
+  symbolFilter: string;
+  appliedSymbol: string;
+  onToggleMarketMoving: () => void;
+  onSymbolChange: (value: string) => void;
+  onClearSymbol: () => void;
+}) {
+  return (
+    <Card variant="elevated" className="px-3 py-3">
+      <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-[minmax(0,1.1fr)_minmax(280px,0.9fr)]">
+        <Button
+          type="button"
+          variant={marketMoving ? "danger" : "secondary"}
+          size="md"
+          onClick={onToggleMarketMoving}
+          title={marketMoving ? "Show all news" : "Show only market-moving news"}
+          className={
+            marketMoving
+              ? "h-auto min-h-[60px] justify-between rounded-xl border-[color-mix(in_oklab,var(--ds-status-error)_55%,transparent)] bg-[linear-gradient(135deg,color-mix(in_oklab,var(--ds-status-error)_18%,transparent),color-mix(in_oklab,var(--ds-status-error)_6%,var(--ds-bg-card-elevated)))] px-3.5 py-3 text-left text-[var(--ds-text-primary)] hover:brightness-110"
+              : "h-auto min-h-[60px] justify-between rounded-xl px-3.5 py-3 text-left"
+          }
+        >
+          <div className="flex items-start gap-2.5">
+            <span className={`pt-0.5 text-base leading-none ${marketMoving ? "animate-pulse" : ""}`}>🔥</span>
+            <div className="space-y-1">
+              <p className="text-[10px] font-semibold uppercase tracking-[0.18em]">
+                Market-Moving
+              </p>
+              <p className="text-[11px] leading-5 text-[var(--ds-text-muted)]">
+                Surface only high and medium impact articles across every section.
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full border border-current/20 bg-black/10 px-2 py-0.5 text-[9px] font-semibold uppercase tracking-[0.14em]">
+            {marketMoving ? "On" : "Off"}
+          </span>
+        </Button>
+
+        <div className="rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] px-3.5 py-3">
+          <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--ds-text-secondary)]">
+              Filter by symbol
+            </p>
+            {appliedSymbol ? (
+              <Badge variant="category" className="text-[10px]">
+                Applied: {appliedSymbol}
+              </Badge>
+            ) : null}
+          </div>
+          <div className="relative">
+            <Input
+              type="text"
+              value={symbolFilter}
+              onChange={(e) => onSymbolChange(e.target.value)}
+              placeholder="Enter ticker symbol"
+              className="h-10 pr-12 text-sm uppercase tracking-[0.08em]"
+            />
+            {symbolFilter ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onClearSymbol}
+                className="absolute right-1 top-1/2 h-7 min-h-0 -translate-y-1/2 rounded-md px-2 text-[11px]"
+                aria-label="Clear symbol filter"
+              >
+                Clear
+              </Button>
+            ) : null}
+          </div>
+          <p className="mt-1.5 text-[10px] text-[var(--ds-text-muted)]">
+            Applies to the overview grid, market-moving feed, and section detail views.
+          </p>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Single article row
 // ---------------------------------------------------------------------------
 
@@ -569,10 +689,8 @@ function SectionCard({
       className="overflow-hidden flex flex-col"
       header={
         <div className="flex items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xs font-semibold uppercase tracking-widest text-[var(--ds-text-secondary)]">
-              {section.label}
-            </h2>
+          <div className="min-w-0">
+            <SectionTitle section={section} />
             <p className="text-[10px] text-[var(--ds-text-muted)] mt-0.5">{section.subtitle}</p>
           </div>
           <div className="flex items-center gap-3">
@@ -690,20 +808,21 @@ function FullSectionView({
 
   const articles = response?.data ?? [];
 
-  const headerTitle = marketMoving
-    ? (section.slug ? `${section.label} · Market-Moving` : "Market-Moving News")
-    : section.label;
-
   return (
     <Card className="overflow-hidden p-0">
       <div className="flex items-center gap-3 border-b border-[var(--ds-border-muted)] bg-[var(--ds-bg-card-elevated)] px-4 py-3">
         <Button type="button" variant="ghost" size="sm" onClick={onBack} className="text-xs">
           ← Back
         </Button>
-        <div className="flex-1">
-          <h2 className={`text-xs font-semibold uppercase tracking-widest ${marketMoving ? "text-[var(--ds-status-error)]" : "text-[var(--ds-text-secondary)]"}`}>
-            {headerTitle}
-          </h2>
+        <div className="flex-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <SectionTitle section={section} />
+            {marketMoving ? (
+              <Badge variant="loss" className="text-[10px] uppercase tracking-[0.18em]">
+                Market-Moving
+              </Badge>
+            ) : null}
+          </div>
           <p className="text-[10px] text-[var(--ds-text-muted)]">
             {marketMoving ? "High & medium impact articles only" : section.subtitle}
           </p>
@@ -930,49 +1049,47 @@ function NewsPageContent() {
     setActiveSection(0);
   }
 
+  function clearSymbolFilter() {
+    setSymbolFilter("");
+    setAppliedSymbol("");
+  }
+
   return (
     <PageShell variant="dashboard" className="space-y-4">
       <PageHeader
         title="News"
         subtitle="Financial news for preferred stock parent companies · updated every 5 min"
-        actions={
-          <div className="flex flex-wrap items-center gap-2">
+      />
+
+      <NewsControls
+        marketMoving={marketMoving}
+        symbolFilter={symbolFilter}
+        appliedSymbol={appliedSymbol}
+        onToggleMarketMoving={toggleMarketMoving}
+        onSymbolChange={(value) => setSymbolFilter(value.toUpperCase())}
+        onClearSymbol={clearSymbolFilter}
+      />
+
+      {appliedSymbol && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge
+            variant="category"
+            className="inline-flex items-center gap-1.5 rounded-full text-[10px] uppercase tracking-[0.16em]"
+          >
+            <span>Symbol: {appliedSymbol}</span>
             <Button
               type="button"
-              variant={marketMoving ? "primary" : "secondary"}
+              variant="ghost"
               size="sm"
-              onClick={toggleMarketMoving}
-              title={marketMoving ? "Show all news" : "Show only market-moving news"}
-              className="gap-1.5 text-xs"
+              onClick={clearSymbolFilter}
+              className="h-auto min-h-0 rounded-full px-1.5 py-0 text-[10px] hover:bg-transparent"
+              aria-label="Clear symbol filter"
             >
-              <span className={marketMoving ? "animate-pulse" : ""}>🔥</span>
-              <span>Market-Moving</span>
-              {marketMoving && (
-                <span className="ml-0.5 w-1.5 h-1.5 rounded-full bg-current opacity-80" />
-              )}
+              ✕
             </Button>
-            <div className="relative">
-              <input
-                type="text"
-                value={symbolFilter}
-                onChange={(e) => setSymbolFilter(e.target.value.toUpperCase())}
-                placeholder="Filter by symbol…"
-                className="w-full sm:w-44 rounded border border-[var(--ds-border-default)] bg-[var(--ds-bg-input)] px-3 py-1.5 text-xs text-[var(--ds-text-primary)] placeholder:text-[var(--ds-text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--ds-text-accent)] uppercase"
-              />
-              {symbolFilter && (
-                <button
-                  type="button"
-                  onClick={() => setSymbolFilter("")}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--ds-text-muted)] hover:text-[var(--ds-text-primary)] text-xs"
-                  aria-label="Clear symbol filter"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-          </div>
-        }
-      />
+          </Badge>
+        </div>
+      )}
 
       {/* Section tabs */}
       <div className="flex flex-wrap gap-2">
@@ -1000,25 +1117,6 @@ function NewsPageContent() {
           </Button>
         )}
       </div>
-
-      {marketMoving && (
-        <div className="flex items-center gap-2">
-          <Badge
-            variant="loss"
-            className="inline-flex items-center gap-1.5 text-[10px] rounded-full"
-          >
-            🔥 Showing only market-moving (high &amp; medium impact) articles
-            <button
-              type="button"
-              onClick={toggleMarketMoving}
-              className="ml-1 opacity-70 hover:opacity-100 transition-opacity leading-none"
-              aria-label="Clear market-moving filter"
-            >
-              ✕
-            </button>
-          </Badge>
-        </div>
-      )}
 
       {activeSection !== null ? (
         <FullSectionView
