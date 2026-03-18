@@ -1,0 +1,256 @@
+# Billing and Tiers
+
+> Last updated: March 2026
+
+How the subscription system works, including the tier hierarchy, Stripe integration, access control, grace period logic, and session refresh pattern.
+
+---
+
+## Tier Hierarchy
+
+```
+Unauthenticated  →  Free (default on registration)  →  Pro ($29.99/mo, 7-day trial)
+```
+
+| Tier | Cost | How to reach |
+|------|------|-------------|
+| **Unauthenticated** | -- | Not logged in. Can only see public pages (landing, login, register, pricing, privacy, terms). |
+| **Free** | $0 | Register an account. Default tier for all new users. |
+| **Pro** | $29.99/mo | Subscribe via Stripe Checkout. First subscription includes a 7-day free trial. |
+
+---
+
+## Access Matrix
+
+### Pages
+
+| Page | Unauthenticated | Free | Pro | Admin |
+|------|----------------|------|-----|-------|
+| Landing (`/`) | Marketing page | Dashboard | Dashboard + news | Dashboard + news |
+| Login / Register | Yes | Redirect to `/` | Redirect to `/` | Redirect to `/` |
+| Pricing | Yes | Yes | Yes (shows current plan) | Yes |
+| Privacy / Terms | Yes | Yes | Yes | Yes |
+| Profile | -- | Yes | Yes | Yes |
+| Screener | -- | 50-row limit + banner | Full access | Full access |
+| Security detail | -- | Yes (no news/filings) | Full access | Full access |
+| Stock detail | -- | Yes | Yes | Yes |
+| Maps | -- | Yes | Yes | Yes |
+| Groups | -- | Yes | Yes | Yes |
+| News | -- | Paywall overlay | Full access | Full access |
+| SEC Filings | -- | Paywall overlay | Full access | Full access |
+| Calendar | -- | Paywall overlay | Full access | Full access |
+| ETF Holdings | -- | Paywall overlay | Full access | Full access |
+| Portfolio | -- | Paywall overlay | Full access | Full access |
+| Yield Calculator | -- | Paywall overlay | Full access | Full access |
+| Admin | -- | -- | -- | Full access |
+
+### Backend Endpoints
+
+| Endpoint group | No auth | Free | Pro | Admin |
+|---------------|---------|------|-----|-------|
+| Dashboard (`/api/securities/breadth`, etc.) | Some | Yes | Yes | Yes |
+| Auth (`/api/auth/*`) | register, login, categories | Yes | Yes | Yes |
+| Billing (`/api/billing/*`) | webhook only | Yes | Yes | Yes |
+| Securities (`/api/securities`) | search | Yes | Yes | Yes |
+| Comments | list (optional auth) | Yes | Yes | Yes |
+| Maps, Groups | Yes | Yes | Yes | Yes |
+| ETF Holdings | -- | -- | Yes | Yes |
+| Portfolios | -- | -- | Yes | Yes |
+| News | -- | -- | Yes | Yes |
+| EDGAR / SEC Filings | -- | -- | Yes | Yes |
+| Yield Calculator | -- | -- | Yes | Yes |
+| Calculations (run) | -- | Yes | Yes | Yes |
+| Admin (`/api/admin/*`) | -- | -- | -- | Yes |
+
+---
+
+## Stripe Integration
+
+### Environment Variables
+
+| Variable | Purpose |
+|----------|---------|
+| `STRIPE_SECRET_KEY` | Server-side API calls. When absent, billing is disabled and all authenticated users are treated as Pro. |
+| `STRIPE_PUBLISHABLE_KEY` | Stored in config for reference (not currently used client-side). |
+| `STRIPE_WEBHOOK_SECRET` | Validates incoming webhook signatures (`whsec_...`). |
+| `STRIPE_PRO_PRICE_ID` | The Stripe Price ID for the Pro subscription (`price_...`). |
+
+### Checkout Flow
+
+```mermaid
+sequenceDiagram
+    participant U as User (Browser)
+    participant FE as Frontend
+    participant BE as Backend
+    participant S as Stripe
+
+    U->>FE: Click "Start 7-day free trial" or "Upgrade to Pro"
+    FE->>BE: POST /api/billing/create-checkout-session
+    Note over BE: Creates Stripe Customer if needed<br/>(stores stripe_customer_id on User)
+    BE->>S: stripe.checkout.sessions.create()<br/>mode=subscription, trial=7 days,<br/>allow_promotion_codes=true
+    S-->>BE: { url: "https://checkout.stripe.com/..." }
+    BE-->>FE: { checkout_url: "..." }
+    FE->>U: window.location.href = checkout_url
+
+    U->>S: Complete payment on Stripe Checkout
+    S-->>U: Redirect to /pricing?success=true&session_id=cs_xxx
+
+    par Webhook (async)
+        S->>BE: POST /api/billing/webhook<br/>event: checkout.session.completed
+        BE->>BE: Lookup user by stripe_customer_id<br/>Set tier=pro, store subscription_id, valid_until
+    end
+
+    U->>FE: /pricing?session_id=cs_xxx
+    FE->>BE: POST /api/billing/confirm-checkout-session { session_id }
+    BE->>S: Retrieve checkout session + subscription
+    BE->>BE: Update user tier=pro, valid_until
+    BE-->>FE: { subscription_tier: "pro", subscription_valid_until: "..." }
+    FE->>FE: session.update({ subscriptionTier: "pro" })
+    Note over FE: NextAuth JWT updated —<br/>UI immediately reflects Pro
+```
+
+**Key details:**
+- The checkout session uses `subscription_data.trial_period_days = 7` for first-time subscribers.
+- `allow_promotion_codes = true` enables discount codes at checkout.
+- Success URL includes `{CHECKOUT_SESSION_ID}` template for the confirm flow.
+- Cancel URL redirects back to `/pricing?canceled=true`.
+- The Stripe Customer is created lazily on first checkout and reused for subsequent checkouts.
+
+### Customer Portal
+
+Users manage their subscription (cancel, update payment method, view invoices) via the Stripe Customer Portal:
+
+1. User clicks "Manage subscription" on `/profile`
+2. Frontend calls `GET /api/billing/portal-session`
+3. Backend creates a portal session with `return_url = /profile`
+4. Frontend redirects to the portal URL
+5. User returns to `/profile` after changes
+6. Subsequent webhook events sync any changes to the database
+
+### Webhook Events
+
+The webhook endpoint (`POST /api/billing/webhook`) validates the `stripe-signature` header and handles these events:
+
+| Event | Action |
+|-------|--------|
+| `checkout.session.completed` | Set user to Pro, store `stripe_subscription_id` and `subscription_valid_until` |
+| `customer.subscription.updated` | Sync tier based on subscription status: `active`/`trialing` → Pro, anything else → Free. Update `subscription_valid_until`. |
+| `invoice.paid` | Keep user at Pro, update `subscription_valid_until` from invoice line period end |
+| `customer.subscription.deleted` | Downgrade to Free, clear `stripe_subscription_id` and `subscription_valid_until` |
+| `invoice.payment_failed` | **No downgrade** -- logged only. Grace period handles continued access. |
+
+All other event types are logged at debug level and ignored.
+
+---
+
+## Grace Period
+
+When a Pro subscription expires (cancellation or payment failure), users are not immediately downgraded. A **3-day grace period** allows continued Pro access.
+
+### Backend Implementation (`User.effective_tier`)
+
+```python
+GRACE_PERIOD_DAYS = 3
+
+@property
+def effective_tier(self) -> str:
+    if self.subscription_tier != "pro":
+        return self.subscription_tier
+    if self.subscription_valid_until is None:
+        return "pro"
+    now = datetime.now(timezone.utc)
+    if now > self.subscription_valid_until + timedelta(days=GRACE_PERIOD_DAYS):
+        return "free"
+    return "pro"
+```
+
+The `require_tier("pro")` dependency in `auth.py` uses `user.effective_tier`, not `user.subscription_tier`.
+
+### Frontend Implementation (`useSubscription`)
+
+```typescript
+const GRACE_PERIOD_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
+
+if (effectiveTier === "pro" && validUntilRaw) {
+    const expiresAt = new Date(validUntilRaw).getTime();
+    if (Date.now() > expiresAt + GRACE_PERIOD_MS) {
+        effectiveTier = "free";
+    }
+}
+```
+
+Both sides apply the same 3-day window so the UI and API agree on access.
+
+---
+
+## Session Refresh Pattern
+
+After a successful Stripe Checkout, the user's session needs to reflect their new Pro tier immediately. This happens through a two-step confirm flow:
+
+1. **Stripe redirects** to `/pricing?success=true&session_id=cs_xxx`
+2. **Frontend calls** `POST /api/billing/confirm-checkout-session` with the session ID
+3. **Backend retrieves** the Stripe session, updates the user's tier in the database, and returns the new tier + validity date
+4. **Frontend calls** `session.update({ subscriptionTier, subscriptionValidUntil })` which triggers NextAuth's `jwt` callback with `trigger === "update"`
+5. **NextAuth updates** the JWT token with the new tier, which propagates to all components via `useSession()`
+
+This avoids requiring a full page reload or re-login after purchase.
+
+---
+
+## Local Development Without Stripe
+
+When `STRIPE_SECRET_KEY` is not set (or empty), the billing system degrades gracefully:
+
+- `require_tier("pro")` passes all authenticated users as Pro
+- Billing API endpoints return 503 ("Billing is not configured")
+- The `useSubscription()` hook uses the tier from the session (which stays `free` since no upgrade can happen)
+- Free-tier users see paywall overlays on Pro pages, but the backend doesn't enforce tier gating
+
+This allows full Pro feature development without Stripe credentials. To test the billing flow locally:
+
+1. Set `STRIPE_SECRET_KEY`, `STRIPE_PUBLISHABLE_KEY`, `STRIPE_WEBHOOK_SECRET`, and `STRIPE_PRO_PRICE_ID` in `backend/.env`
+2. Run `stripe listen --forward-to localhost:8000/api/billing/webhook`
+3. Copy the webhook signing secret to `STRIPE_WEBHOOK_SECRET`
+4. Use Stripe test card `4242 4242 4242 4242` for checkout
+
+---
+
+## Admin Override
+
+Admins can override any user's subscription tier via:
+
+```
+PUT /api/admin/users/{user_id}/subscription
+{ "subscription_tier": "pro", "subscription_valid_until": "2027-01-01T00:00:00Z" }
+```
+
+This directly sets the tier and validity date in the database, bypassing Stripe. Useful for granting complimentary Pro access or debugging.
+
+---
+
+## Database Fields
+
+The subscription state is stored on the `users` table:
+
+| Column | Type | Purpose |
+|--------|------|---------|
+| `subscription_tier` | String(20) | Stored tier: `free` or `pro` |
+| `stripe_customer_id` | String(50) | Stripe Customer ID (`cus_...`). Created on first checkout. |
+| `stripe_subscription_id` | String(50) | Stripe Subscription ID (`sub_...`). Cleared on deletion. |
+| `subscription_valid_until` | DateTime(tz) | Current period end from Stripe. Used for grace period calculation. |
+
+The `effective_tier` property (not a column) combines `subscription_tier` and `subscription_valid_until` with the grace period logic.
+
+---
+
+## Frontend Components
+
+| Component | File | Purpose |
+|-----------|------|---------|
+| `useSubscription()` | `frontend/src/hooks/useSubscription.ts` | Hook returning `{ tier, isPro, isFree, isAuthenticated }` with grace period |
+| `PaywallOverlay` | `frontend/src/components/PaywallOverlay.tsx` | Full-page overlay prompting upgrade or registration |
+| `ScreenerPaywallBanner` | `frontend/src/components/ScreenerPaywallBanner.tsx` | Inline banner on screener for free-tier upgrade prompt |
+| `billingClient.ts` | `frontend/src/lib/billingClient.ts` | `startCheckout()`, `openBillingPortal()`, `confirmCheckoutSession()` |
+| Header nav | `frontend/src/components/Header.tsx` | Pro-only nav links shown with lock icon for free users |
+
+The `PaywallOverlay` component detects whether the user has used their trial (past `subscriptionValidUntil`) and shows either "Start 7-day free trial" or "Upgrade to Pro" accordingly.

@@ -1,0 +1,518 @@
+# Architecture
+
+> Last updated: March 2026
+
+Preferred Stock Trader is a full-stack web application for screening, analyzing, and tracking preferred stocks and baby bonds. This document describes how the system is built and how the pieces fit together.
+
+---
+
+## Tech Stack
+
+| Layer | Technology | Version |
+|-------|-----------|---------|
+| **Backend framework** | FastAPI (Python) | Python 3.13, FastAPI 0.100+ |
+| **ORM / migrations** | SQLAlchemy 2 (async) + Alembic | asyncpg driver |
+| **Background jobs** | APScheduler | In-process cron scheduler |
+| **Frontend framework** | Next.js (React) | Next.js 16, React 18 |
+| **CSS** | Tailwind CSS 4 | PostCSS plugin, design tokens |
+| **Auth** | NextAuth 4 (frontend JWT) + PyJWT (backend verification) | Credentials provider |
+| **Database** | PostgreSQL 16 | Async via asyncpg |
+| **Cache / broker** | Redis 7 | API response caching |
+| **Billing** | Stripe | Checkout, Customer Portal, Webhooks |
+| **Data grid** | AG Grid Community | 35.x |
+| **Charts** | Lightweight Charts (TradingView), D3 | 5.x, 7.x |
+| **Monitoring** | Sentry | Backend + frontend |
+| **Reverse proxy** | Nginx 1.27 | TLS termination, Let's Encrypt |
+| **Containerization** | Docker Compose | Dev + production configs |
+
+---
+
+## High-Level Architecture
+
+```mermaid
+graph TB
+    subgraph Client
+        Browser[Browser]
+    end
+
+    subgraph "Frontend (Next.js 16)"
+        NextApp[App Router Pages]
+        NextAuth[NextAuth JWT Session]
+        Middleware[Edge Middleware<br/>Auth redirect]
+    end
+
+    subgraph "Backend (FastAPI)"
+        API[FastAPI Routers<br/>14 modules, 92 endpoints]
+        Auth[JWT Verification<br/>+ Tier Gating]
+        Scheduler[APScheduler<br/>12 cron jobs]
+        Services[19 Service Modules]
+    end
+
+    subgraph "Data Stores"
+        PG[(PostgreSQL 16<br/>20+ tables)]
+        Redis[(Redis 7<br/>API cache)]
+    end
+
+    subgraph "External APIs"
+        FMP[FMP Cloud]
+        FRED[FRED API]
+        Stripe[Stripe]
+        Yahoo[Yahoo Finance]
+        SEC[SEC EDGAR]
+        QOL[QuantumOnline]
+    end
+
+    Browser --> NextApp
+    NextApp --> NextAuth
+    NextApp -- "fetch /api/*" --> API
+    Middleware -- "redirect unauthenticated" --> NextApp
+    API --> Auth
+    API --> PG
+    API --> Redis
+    Scheduler --> Services
+    Services --> PG
+    Services --> Redis
+    Services --> FMP
+    Services --> FRED
+    Services --> Yahoo
+    Services --> SEC
+    Services --> QOL
+    Stripe -- "webhooks" --> API
+    NextApp -- "Checkout redirect" --> Stripe
+```
+
+---
+
+## Folder Structure
+
+```
+├── README.md
+├── docker-compose.yml              # Dev: PostgreSQL 16 + Redis 7
+├── docker-compose.prod.yml         # Prod: full stack + Nginx + Let's Encrypt + backups
+│
+├── backend/
+│   ├── main.py                     # FastAPI app, lifespan, middleware, router registration
+│   ├── config.py                   # Pydantic Settings (all env vars)
+│   ├── database.py                 # Async SQLAlchemy engine + two connection pools
+│   ├── auth.py                     # JWT creation/verification, tier gating dependencies
+│   ├── rate_limit.py               # SlowAPI rate limiter (60/min default)
+│   ├── logging_config.py           # Structured JSON logging with request ID
+│   ├── alembic.ini                 # Migration configuration
+│   ├── requirements.txt            # Python dependencies
+│   ├── requirements.prod.txt       # Pip-compile lockfile
+│   ├── Dockerfile                  # Production container
+│   │
+│   ├── models/                     # SQLAlchemy ORM models (20+ tables)
+│   │   ├── user.py                 # User, subscription fields, Stripe IDs
+│   │   ├── security.py             # Security (preferred stock / baby bond)
+│   │   ├── price.py                # Live price snapshot
+│   │   ├── price_history.py        # Historical OHLCV
+│   │   ├── dividend.py             # Dividend records
+│   │   ├── portfolio.py            # User portfolios
+│   │   ├── portfolio_holding.py    # Portfolio holdings
+│   │   ├── comment.py              # Comment + CommentVote
+│   │   ├── news_article.py         # Classified news articles
+│   │   ├── news_publisher_discovery.py
+│   │   ├── sec_filing_classification.py
+│   │   ├── benchmark_rate.py       # SOFR, Treasury rates
+│   │   ├── credit_rating.py        # S&P, Moody's, Fitch
+│   │   ├── calculated_metric.py    # Pre-computed yields, RSI, SMA
+│   │   ├── etf_holding.py          # ETF constituent holdings
+│   │   ├── floating_rate_param.py  # Floating rate benchmarks
+│   │   ├── job_log.py              # Scheduler execution log
+│   │   ├── rate_reset_schedule.py  # Rate reset dates/spreads
+│   │   ├── saved_screener.py       # Persisted screener configs
+│   │   └── scheduler_override.py   # Admin job pause/cron overrides
+│   │
+│   ├── routers/                    # API route modules
+│   │   ├── dashboard.py            # 9 endpoints: charts, breadth, top movers, benchmarks
+│   │   ├── auth.py                 # 6 endpoints: login, register, profile, password
+│   │   ├── billing.py              # 4 endpoints: checkout, portal, confirm, webhook
+│   │   ├── securities.py           # 5 endpoints: list, detail, search, prices
+│   │   ├── comments.py             # 4 endpoints: CRUD + voting
+│   │   ├── calculations.py         # 1 endpoint: batch recalculation trigger
+│   │   ├── etf_holdings.py         # 3 endpoints: holdings by ETF/security (Pro)
+│   │   ├── portfolios.py           # 8 endpoints: CRUD + holdings (Pro)
+│   │   ├── news.py                 # 3 endpoints: articles, by security (Pro)
+│   │   ├── edgar.py                # 1 endpoint: SEC filings (Pro)
+│   │   ├── yield_calc.py           # 1 endpoint: yield calculator (Pro)
+│   │   ├── maps.py                 # 1 endpoint: treemap data (no auth)
+│   │   ├── groups.py               # 1 endpoint: grouping data (no auth)
+│   │   └── admin.py                # 43 endpoints: full admin CRUD + job control
+│   │
+│   ├── services/                   # Business logic + external API clients
+│   │   ├── fmp_service.py          # FMP Cloud: prices, dividends, earnings, news
+│   │   ├── fred_service.py         # FRED: benchmark rates (SOFR, Treasury)
+│   │   ├── yahoo_service.py        # Yahoo Finance: fallback price data
+│   │   ├── sec_filing_classifier.py# SEC EDGAR filing classification
+│   │   ├── llm_classifier.py       # LLM-based news/filing impact classification
+│   │   ├── keyword_prefilter.py    # Keyword scoring before LLM calls
+│   │   ├── news_classifier.py      # News article classification orchestration
+│   │   ├── api_cache.py            # Redis-based API response caching
+│   │   ├── circuit_breaker.py      # External API circuit breaker
+│   │   ├── retry.py                # Retry logic for transient failures
+│   │   ├── alert_sender.py         # Webhook alerts for monitoring
+│   │   ├── data_freshness.py       # Staleness detection for market data
+│   │   ├── health.py               # Health check aggregation
+│   │   ├── job_log.py              # Job execution logging
+│   │   ├── grouping.py             # Security grouping logic
+│   │   ├── invesco_service.py      # Invesco ETF holdings (Playwright)
+│   │   ├── ishares_service.py      # iShares ETF holdings
+│   │   ├── first_trust_service.py  # First Trust ETF holdings
+│   │   └── quantumonline_service.py# QuantumOnline IPO data
+│   │
+│   ├── jobs/                       # Scheduled background tasks
+│   │   ├── scheduler.py            # APScheduler setup, job registration, overrides
+│   │   ├── fetch_prices.py         # Every 5 min (market hours)
+│   │   ├── fetch_dividends.py      # Daily 7:30 AM ET
+│   │   ├── fetch_earnings.py       # Daily 7:00 AM ET
+│   │   ├── fetch_news.py           # Every 5 min
+│   │   ├── fetch_etf_holdings.py   # Daily 6:00 AM ET
+│   │   ├── fetch_benchmarks.py     # Rates from FRED
+│   │   ├── classify_news.py        # Every 5 min (LLM classification)
+│   │   ├── classify_sec_filings.py # Every 30 min (market hours)
+│   │   ├── scout_news_publishers.py# Daily 9:00 AM ET
+│   │   ├── scrape_ipo_listings.py  # Daily 8:00 AM ET
+│   │   ├── backfill_dividends.py   # On-demand backfill
+│   │   ├── backfill_price_history.py
+│   │   └── monitor_data_freshness.py# Every 15 min (market hours)
+│   │
+│   ├── calculations/               # Pure financial math (no DB, no HTTP)
+│   │   ├── current_yield.py        # CY_FIXED, CY_FLOAT, CY_DIV, CY_STRIPPED
+│   │   ├── yield_to_call.py        # YTC via XIRR and simple methods
+│   │   ├── yield_to_maturity.py    # YTM via XIRR and simple methods
+│   │   ├── yield_to_worst.py       # YTW (min of YTC, YTM)
+│   │   ├── yield_to_30.py          # Yield to perpetuity age-30 horizon
+│   │   ├── yield_calculator.py     # Interactive what-if calculator
+│   │   ├── xirr.py                 # Newton-Raphson XIRR solver
+│   │   ├── floating_rate.py        # Floating rate current amount
+│   │   ├── stripped_price.py       # Accrued dividend stripping
+│   │   ├── accumulated_dividend.py # Accumulated unpaid dividends
+│   │   ├── dividends_until_date.py # Dividend projection to a date
+│   │   ├── dividends_until_30.py   # Dividend projection to age 30
+│   │   └── batch_cy.py             # Batch current yield computation
+│   │
+│   ├── middleware/
+│   │   └── request_id.py           # X-Request-ID propagation (ContextVar)
+│   │
+│   ├── alembic/                    # Database migration versions
+│   ├── reports/                    # Report generation
+│   ├── scripts/                    # Utility scripts (start.sh, imports)
+│   └── tests/                      # Pytest test suite
+│
+├── frontend/
+│   ├── src/
+│   │   ├── app/                    # Next.js App Router
+│   │   │   ├── layout.tsx          # Root layout: AuthProvider, Header, Footer
+│   │   │   ├── page.tsx            # Landing page (unauthenticated) / Dashboard (authenticated)
+│   │   │   ├── globals.css         # Tailwind imports + design tokens
+│   │   │   ├── login/page.tsx
+│   │   │   ├── register/page.tsx
+│   │   │   ├── profile/page.tsx
+│   │   │   ├── pricing/page.tsx
+│   │   │   ├── screener/page.tsx
+│   │   │   ├── security/[symbol]/page.tsx
+│   │   │   ├── stock/[symbol]/page.tsx
+│   │   │   ├── maps/page.tsx
+│   │   │   ├── groups/page.tsx
+│   │   │   ├── news/page.tsx
+│   │   │   ├── sec-filings/page.tsx
+│   │   │   ├── calendar/page.tsx
+│   │   │   ├── etf-holdings/page.tsx
+│   │   │   ├── portfolio/page.tsx
+│   │   │   ├── yield-calculator/page.tsx
+│   │   │   ├── admin/page.tsx
+│   │   │   ├── privacy/page.tsx
+│   │   │   └── terms/page.tsx
+│   │   │
+│   │   ├── components/
+│   │   │   ├── Header.tsx          # Nav bar with tier-aware links
+│   │   │   ├── Footer.tsx
+│   │   │   ├── MobileMenu.tsx      # Responsive hamburger menu
+│   │   │   ├── AuthProvider.tsx     # NextAuth SessionProvider wrapper
+│   │   │   ├── RequireAuth.tsx      # Auth gate with login redirect
+│   │   │   ├── RequireAdmin.tsx     # Admin role gate
+│   │   │   ├── PaywallOverlay.tsx   # Pro tier upgrade prompt
+│   │   │   ├── ScreenerPaywallBanner.tsx
+│   │   │   ├── PriceChart.tsx       # TradingView Lightweight Charts
+│   │   │   ├── GlobalSearch.tsx     # Command-K search
+│   │   │   ├── ThemeToggle.tsx      # Dark/light mode
+│   │   │   ├── LandingPage.tsx      # Marketing landing page
+│   │   │   ├── WelcomeBanner.tsx
+│   │   │   ├── NavDropdown.tsx
+│   │   │   ├── DetailBreadcrumb.tsx
+│   │   │   ├── ErrorBoundary.tsx
+│   │   │   └── ui/                 # Design-system primitives
+│   │   │       ├── Button.tsx, Card.tsx, Table.tsx, Input.tsx
+│   │   │       ├── Badge.tsx, Select.tsx, Textarea.tsx
+│   │   │       ├── PageHeader.tsx, PageShell.tsx, SectionHeading.tsx
+│   │   │       ├── EmptyState.tsx, FormField.tsx, Skeleton.tsx
+│   │   │       └── StatDisplay.tsx
+│   │   │
+│   │   ├── hooks/
+│   │   │   └── useSubscription.ts  # Client-side tier check with grace period
+│   │   │
+│   │   ├── lib/
+│   │   │   ├── apiClient.ts        # Typed fetch wrappers (apiGet, apiPost)
+│   │   │   └── billingClient.ts    # Stripe checkout/portal helpers
+│   │   │
+│   │   ├── styles/
+│   │   │   ├── design-tokens.css   # CSS custom properties (--ds-*)
+│   │   │   └── design-utilities.css
+│   │   │
+│   │   └── types/
+│   │       └── next-auth.d.ts      # Session/JWT type augmentation
+│   │
+│   ├── middleware.ts               # Edge middleware: auth redirects
+│   ├── next.config.mjs             # Sentry wrapper
+│   ├── postcss.config.mjs          # Tailwind 4 PostCSS plugin
+│   └── package.json
+│
+├── nginx/
+│   ├── nginx.conf                  # TLS production config
+│   └── nginx.http.conf             # ACME bootstrap (HTTP-only)
+│
+├── ops/
+│   └── backup/                     # Automated PostgreSQL backups
+│
+├── scripts/                        # Deployment and utility scripts
+└── docs/                           # Project documentation
+```
+
+---
+
+## Request Flows
+
+### Authentication Flow
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant FE as Next.js Frontend
+    participant MW as Edge Middleware
+    participant NA as NextAuth API Route
+    participant BE as FastAPI Backend
+
+    B->>FE: POST /login (email, password)
+    FE->>NA: NextAuth signIn("credentials")
+    NA->>BE: POST /api/auth/login
+    BE-->>NA: { access_token, user: { id, email, subscription_tier, is_admin, ... } }
+    NA-->>FE: Set JWT session cookie
+    FE-->>B: Redirect to dashboard
+
+    Note over MW: On subsequent requests
+    B->>MW: GET /screener
+    MW->>MW: getToken() from cookie
+    alt No token
+        MW-->>B: Redirect to /login?callbackUrl=/screener
+    else Has token
+        MW-->>FE: Allow through
+    end
+
+    FE->>BE: GET /api/securities (Authorization: Bearer <token>)
+    BE->>BE: Decode JWT, load User, check tier
+    BE-->>FE: 200 JSON response
+```
+
+**Key points:**
+- The frontend issues a backend JWT on login and stores it inside the NextAuth session cookie.
+- Edge middleware enforces authentication for protected routes (redirects to `/login`).
+- The backend `get_current_user` dependency decodes the JWT and loads the `User` from PostgreSQL.
+- The `require_tier("pro")` dependency additionally checks the user's effective subscription tier.
+
+### Billing / Checkout Flow
+
+```mermaid
+sequenceDiagram
+    participant B as Browser
+    participant FE as Frontend
+    participant BE as Backend
+    participant S as Stripe
+
+    B->>FE: Click "Start free trial" / "Upgrade to Pro"
+    FE->>BE: POST /api/billing/create-checkout-session
+    BE->>S: stripe.checkout.Session.create()
+    S-->>BE: { checkout_url }
+    BE-->>FE: { checkout_url }
+    FE->>S: Redirect to Stripe Checkout
+
+    S-->>B: User completes payment
+    S->>BE: POST /api/billing/webhook (checkout.session.completed)
+    BE->>BE: Update user: tier=pro, stripe_customer_id, subscription_valid_until
+
+    S-->>B: Redirect to /profile?session_id=cs_xxx
+    B->>FE: GET /profile?session_id=cs_xxx
+    FE->>BE: POST /api/billing/confirm-checkout-session
+    BE-->>FE: { subscription_tier: "pro", subscription_valid_until }
+    FE->>FE: NextAuth session.update({ subscriptionTier: "pro" })
+```
+
+**Key points:**
+- Checkout creates a Stripe session with a 7-day trial and returns the hosted checkout URL.
+- The webhook handler (`checkout.session.completed`, `customer.subscription.updated`, `invoice.paid`, `customer.subscription.deleted`) keeps the DB in sync with Stripe.
+- After redirect, the frontend calls `confirm-checkout-session` and triggers a NextAuth session update so the UI reflects Pro immediately without a page reload.
+- A 3-day grace period prevents instant downgrade on payment failures (`effective_tier` property on `User` model + `useSubscription` hook).
+
+### Data Pipeline Flow
+
+```mermaid
+graph LR
+    subgraph "External APIs"
+        FMP[FMP Cloud]
+        FRED[FRED]
+        SEC[SEC EDGAR]
+        QOL[QuantumOnline]
+    end
+
+    subgraph "Scheduler Jobs"
+        FP[fetch_prices<br/>5 min]
+        FD[fetch_dividends<br/>daily]
+        FN[fetch_news<br/>5 min]
+        CN[classify_news<br/>5 min]
+        CF[classify_sec_filings<br/>30 min]
+        FE2[fetch_etf_holdings<br/>daily]
+        FB[fetch_benchmarks<br/>via FRED]
+    end
+
+    subgraph "Database Tables"
+        Prices[(prices)]
+        Dividends[(dividends)]
+        News[(news_articles)]
+        Filings[(sec_filing_classifications)]
+        ETF[(etf_holdings)]
+        Rates[(benchmark_rates)]
+        Metrics[(calculated_metrics)]
+    end
+
+    FMP --> FP --> Prices
+    FMP --> FD --> Dividends
+    FMP --> FN --> News
+    News --> CN --> News
+    SEC --> CF --> Filings
+    FMP --> FE2 --> ETF
+    FRED --> FB --> Rates
+    Prices --> Metrics
+    Dividends --> Metrics
+```
+
+---
+
+## Key Design Decisions
+
+### Dual Connection Pools
+
+The database module maintains two separate SQLAlchemy async connection pools:
+
+- **Web pool** (`engine` / `async_session_maker`): pool_size=10, max_overflow=20. Used by FastAPI route handlers via the `get_db()` dependency.
+- **Job pool** (`job_engine` / `job_session_maker`): pool_size=3, max_overflow=5. Used exclusively by APScheduler background jobs.
+
+This prevents long-running data-fetch jobs from starving web requests of database connections.
+
+### Tier Gating
+
+Access control uses a layered approach:
+
+1. **Edge middleware** (`frontend/middleware.ts`): Redirects unauthenticated users from protected routes to `/login`. Does not check tiers.
+2. **Backend auth dependencies** (`backend/auth.py`):
+   - `get_current_user`: Requires a valid JWT. Returns `User` or 401.
+   - `get_optional_current_user`: Returns `User | None`. For endpoints accessible with or without auth.
+   - `require_tier("pro")`: Requires authentication AND Pro subscription. Returns 403 if insufficient tier.
+3. **Frontend components**:
+   - `PaywallOverlay`: Shown on Pro-only pages for free-tier users. Offers checkout or trial.
+   - `ScreenerPaywallBanner`: Inline banner on the screener for upgrade prompts.
+   - `useSubscription()` hook: Client-side tier detection with 3-day grace period mirror.
+
+When `STRIPE_SECRET_KEY` is not set (local development), `require_tier` passes all authenticated users as Pro to avoid blocking development.
+
+### Grace Period
+
+When a Pro subscription expires (cancellation or payment failure), both the backend `User.effective_tier` property and the frontend `useSubscription()` hook grant a 3-day grace period before downgrading to free. This prevents accidental lockouts during brief payment issues.
+
+### Calculations as Pure Functions
+
+All financial math lives in `backend/calculations/` as pure Python functions with no database or network dependencies. They take typed inputs (price, par, dates, amounts) and return `Optional[float]`. This makes them independently testable and allows the formulas to be documented in `docs/FORMULAS.md` with exact mathematical definitions.
+
+### Design Token System
+
+The frontend uses CSS custom properties prefixed with `--ds-*` (design system) defined in `frontend/src/styles/design-tokens.css`. All colors, spacing, and visual properties reference these tokens rather than raw Tailwind colors. This enables consistent dark/light theming and makes visual changes propagate globally.
+
+### Structured Logging
+
+The backend uses a custom `JSONFormatter` that outputs structured JSON logs with:
+- Timestamp, level, logger name, message
+- `request_id` from the `RequestIDMiddleware` (via ContextVar)
+- Exception tracebacks when present
+- Extra fields from `logger.info("msg", extra={...})`
+
+In development, `LOG_FORMAT=text` switches to a simple text format.
+
+### Security Headers
+
+Every response from the backend includes security headers via `SecurityHeadersMiddleware`:
+- `X-Content-Type-Options: nosniff`
+- `X-Frame-Options: DENY`
+- `Referrer-Policy: strict-origin-when-cross-origin`
+- `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()`
+- `X-XSS-Protection: 1; mode=block`
+
+In production, Nginx adds `Strict-Transport-Security` (HSTS) on top.
+
+---
+
+## Infrastructure
+
+### Local Development
+
+```
+docker-compose.yml spins up:
+  - PostgreSQL 16 on port 5433
+  - Redis 7 on port 6379
+
+Backend: uvicorn on port 8000 (direct)
+Frontend: next dev on port 3000 (direct)
+```
+
+### Production
+
+```
+docker-compose.prod.yml spins up:
+  - PostgreSQL 16 (internal, with healthcheck)
+  - Redis 7 Alpine (internal, AOF persistence)
+  - Backend container (FastAPI + Uvicorn)
+  - Frontend container (Next.js standalone)
+  - Nginx 1.27 (TLS termination, reverse proxy)
+  - Certbot (Let's Encrypt auto-renewal)
+  - Backup container (scheduled pg_dump to remote storage)
+
+Nginx routes:
+  /api/*   → backend:8000
+  /health  → backend:8000/health
+  /*       → frontend:3000
+```
+
+TLS bootstrap uses a two-phase approach: `nginx_bootstrap` (HTTP-only profile) serves ACME challenges for initial certificate issuance, then the `nginx` service (TLS profile) takes over with full HTTPS.
+
+---
+
+## API Organization
+
+The backend exposes 92 endpoints across 14 routers, all under the `/api` prefix:
+
+| Router | Endpoints | Auth | Tier | Purpose |
+|--------|-----------|------|------|---------|
+| `dashboard` | 9 | Mixed | Free | Charts, breadth, top movers, benchmarks, calendar |
+| `auth` | 6 | None/Auth | -- | Login, register, profile, password change |
+| `billing` | 4 | Auth | -- | Stripe checkout, portal, webhook |
+| `securities` | 5 | Auth | Free | Security list, detail, search |
+| `comments` | 4 | Auth | Free | CRUD + voting on security comments |
+| `calculations` | 1 | Admin | -- | Trigger batch recalculation |
+| `etf_holdings` | 3 | Auth | Pro | ETF constituent data |
+| `portfolios` | 8 | Auth | Pro | Portfolio CRUD + holdings |
+| `news` | 3 | Auth | Pro | Classified news articles |
+| `edgar` | 1 | Auth | Pro | SEC filing classifications |
+| `yield_calc` | 1 | Auth | Pro | Interactive yield calculator |
+| `maps` | 1 | None | -- | Treemap visualization data |
+| `groups` | 1 | None | -- | Security grouping data |
+| `admin` | 43 | Admin | -- | Full admin CRUD, job control, overrides |
+
+Plus 3 utility endpoints on the app root: `/health`, `/api/test`, `/api/db-check`.

@@ -1,0 +1,98 @@
+---
+description: Backend conventions for Python/FastAPI code in the backend/ directory.
+globs: backend/**
+alwaysApply: false
+---
+
+# Backend Guide
+
+## Framework & Stack
+
+- **Python 3.13**, **FastAPI**, **SQLAlchemy 2** (async), **APScheduler**
+- Async driver: `asyncpg` for PostgreSQL
+- Config: `pydantic-settings` in `backend/config.py`
+- Auth: `bcrypt` + `PyJWT` (HS256)
+
+## Route Handlers
+
+- Always use `async def` for route handlers
+- Use `Depends(get_db)` for database sessions in web routes
+- Never use `job_session_maker` in web route handlers (that pool is reserved for background jobs)
+- Use Pydantic `BaseModel` for all request/response schemas
+- Return proper HTTP status codes (201 for creation, 204 for deletion, etc.)
+
+## Authentication Dependencies
+
+```python
+from auth import get_current_user, get_optional_current_user, require_tier
+
+# Auth required (any tier):
+user: User = Depends(get_current_user)
+
+# Auth optional (returns None if unauthenticated):
+user: User | None = Depends(get_optional_current_user)
+
+# Pro tier required:
+user: User = Depends(require_tier("pro"))
+
+# Admin role required (defined in admin router):
+_: None = Depends(require_admin)
+```
+
+## Database Patterns
+
+- Two connection pools: web (`engine`) and jobs (`job_engine`) — see `database.py`
+- Web sessions auto-commit on success, auto-rollback on exception via `get_db()`
+- Models inherit from `database.Base`
+- Use `mapped_column()` with explicit types for all columns
+- Foreign keys use `ondelete="CASCADE"`
+- Add indexes on frequently queried columns
+
+## Creating a New Router
+
+1. Create `backend/routers/my_feature.py`
+2. Define `router = APIRouter(prefix="/api/my-feature", tags=["my-feature"])`
+3. Register in `backend/main.py`: `app.include_router(my_feature.router)`
+4. Use Pydantic response models for all endpoints
+
+## Creating a New Model
+
+1. Create `backend/models/my_model.py`
+2. Inherit from `Base`, set `__tablename__`
+3. Create an Alembic migration: `alembic revision --autogenerate -m "add my_model table"`
+4. Run: `alembic upgrade head`
+
+## Background Jobs
+
+- Job functions live in `backend/jobs/`
+- Use `job_session_maker` (not `get_db`) for database access in jobs
+- Register in `backend/jobs/scheduler.py`
+- Wrap with `_with_timeout()` and `with_retries()` where appropriate
+- Log results via `job_log.record()`
+- Check for required API keys before running (e.g. `_has_fmp_api_key()`)
+
+## Services
+
+- Service modules live in `backend/services/`
+- External API clients should raise `TransientAPIError` for retryable failures
+- Use `httpx` for async HTTP, `urllib.request` for sync (in FMP service)
+- Use `api_cache` (Redis) for caching external API responses
+
+## LLM Classification Pattern
+
+1. **Keyword pre-filter** (`keyword_prefilter.py`): fast, zero-cost scoring
+2. **LLM call** (`llm_classifier.py`): only for articles with keyword_score >= 3
+3. Store results on the model (`impact_level`, `impact_category`, `impact_reason`, etc.)
+
+## Error Handling
+
+- Route handlers: let FastAPI's exception handlers deal with `HTTPException`
+- Jobs: catch exceptions, log via `job_log.record()`, re-raise for scheduler awareness
+- External API errors: use `TransientAPIError` for retryable, `FMPServiceError` / `FredServiceError` for permanent
+
+## Calculations
+
+- Pure functions in `backend/calculations/` — no DB access, no HTTP
+- Take typed inputs, return `Optional[float]`
+- Reference `docs/FORMULAS.md` for exact mathematical definitions
+- Use `Decimal` where precision matters

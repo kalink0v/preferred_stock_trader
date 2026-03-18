@@ -1,0 +1,360 @@
+# Deployment
+
+> Last updated: March 2026
+
+How to run the application locally for development and how to deploy it to production on a single VPS with Docker Compose, Nginx, and Let's Encrypt.
+
+---
+
+## Local Development
+
+### Prerequisites
+
+- Docker & Docker Compose
+- Python 3.12+
+- Node.js 20+
+- Stripe CLI (optional, for billing testing)
+
+### 1. Start Infrastructure
+
+```bash
+docker compose up -d
+```
+
+This starts PostgreSQL 16 (port 5433) and Redis 7 (port 6379).
+
+### 2. Backend
+
+```bash
+cd backend
+python -m venv .venv
+.venv/Scripts/activate      # Windows
+# source .venv/bin/activate  # macOS/Linux
+
+pip install -r requirements.txt
+cp .env.example .env         # fill in required values
+alembic upgrade head
+uvicorn main:app --reload --port 8000
+```
+
+### 3. Frontend
+
+```bash
+cd frontend
+npm install
+cp .env.local.example .env.local   # fill in required values
+npm run dev
+```
+
+The app is now at **http://localhost:3000** (frontend) and **http://localhost:8000** (backend).
+
+### 4. Stripe Webhooks (optional)
+
+```bash
+stripe listen --forward-to localhost:8000/api/billing/webhook
+```
+
+Copy the webhook signing secret into `STRIPE_WEBHOOK_SECRET` in `backend/.env`.
+
+---
+
+## Production Architecture
+
+Single VPS running Docker Compose with all services:
+
+```
+┌─────────────────────────────────────────────────────┐
+│  VPS (US East/West)                                 │
+│                                                     │
+│  ┌──────────┐     ┌───────────┐     ┌───────────┐  │
+│  │  Nginx   │────▶│  Frontend │     │  Backend  │  │
+│  │ :80/:443 │     │  :3000    │     │  :8000    │  │
+│  └──────────┘     └───────────┘     └───────────┘  │
+│       │                                   │         │
+│       │           ┌───────────┐     ┌─────┴─────┐  │
+│       └──────────▶│ Certbot   │     │ PostgreSQL│  │
+│                   └───────────┘     │   :5432   │  │
+│                                     └───────────┘  │
+│                   ┌───────────┐     ┌───────────┐  │
+│                   │  Backup   │     │   Redis   │  │
+│                   │ (cron)    │     │   :6379   │  │
+│                   └───────────┘     └───────────┘  │
+└─────────────────────────────────────────────────────┘
+```
+
+### Nginx Routing
+
+| Path | Upstream |
+|------|----------|
+| `/api/*` | `backend:8000` |
+| `/health` | `backend:8000/health` |
+| `/*` | `frontend:3000` |
+
+### Container Details
+
+| Service | Image | Notes |
+|---------|-------|-------|
+| `postgres` | `postgres:16` | Persistent volume, healthcheck |
+| `redis` | `redis:7-alpine` | AOF persistence, healthcheck |
+| `backend` | Custom (Python 3.12-slim) | Multi-stage build with Playwright/Chromium. Entrypoint runs Alembic migrations then Uvicorn. |
+| `frontend` | Custom (Node 20-bookworm-slim) | Multi-stage build. `NEXT_PUBLIC_API_URL` baked at build time. |
+| `nginx` | `nginx:1.27-alpine` | TLS termination, HSTS, gzip, security headers |
+| `certbot` | `certbot/certbot:latest` | Auto-renewal every 12 hours |
+| `backup` | Custom | Scheduled `pg_dump` to rclone remote storage |
+
+---
+
+## First-Time Production Deployment
+
+### 1. Server Setup
+
+Provision a VPS (US East/West for scraper reliability) and:
+
+```bash
+# Install Docker Engine with compose plugin + Git
+# Create non-root deploy user with Docker group access
+# Open firewall: 22/tcp, 80/tcp, 443/tcp
+
+sudo mkdir -p /opt/preferred-stock-trader
+sudo chown -R "$USER":"$USER" /opt/preferred-stock-trader
+git clone <repo-url> /opt/preferred-stock-trader
+cd /opt/preferred-stock-trader
+chmod +x scripts/*.sh
+```
+
+### 2. Configure Environment
+
+```bash
+cp scripts/deploy.env.example scripts/deploy.env
+# Edit scripts/deploy.env with:
+#   GIT_BRANCH, COMPOSE_FILE, APP_ENV_FILE, IMAGE_STRATEGY
+
+# Create .env.prod with all production secrets:
+#   POSTGRES_PASSWORD, JWT_SECRET, NEXTAUTH_SECRET,
+#   FMP_API_KEY, FRED_API_KEY, STRIPE_SECRET_KEY, etc.
+#   DOMAIN_NAME, LETSENCRYPT_EMAIL
+#   See docs/ENV_REFERENCE.md for full list
+```
+
+### 3. Validate Configuration
+
+```bash
+./scripts/validate-prod-config.sh
+```
+
+Checks that required env vars are set, required files exist, and compose syntax is valid.
+
+### 4. Deploy
+
+```bash
+./scripts/deploy.sh
+```
+
+This pulls the latest code, builds/pulls images, runs `docker compose up -d`, and prints service status.
+
+### 5. DNS + TLS Bootstrap
+
+Create DNS records:
+- `A` record: `your-domain.com` → VPS IPv4
+- Optional `AAAA` record for IPv6
+
+Wait for DNS propagation, then:
+
+```bash
+./scripts/init-letsencrypt.sh
+docker compose --env-file .env.prod --profile tls -f docker-compose.prod.yml up -d
+```
+
+Verify:
+
+```bash
+curl -I https://your-domain.com/health
+curl -I https://your-domain.com/api/test
+```
+
+### 6. Stripe Webhook (Production)
+
+In the Stripe Dashboard, create a webhook endpoint:
+
+- **URL:** `https://your-domain.com/api/billing/webhook`
+- **Events:** `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`
+
+Copy the webhook signing secret to `STRIPE_WEBHOOK_SECRET` in `.env.prod` and redeploy.
+
+---
+
+## TLS Bootstrap Flow
+
+The TLS setup uses a two-phase approach:
+
+1. **HTTP-only phase** (`bootstrap` profile): `nginx_bootstrap` serves only port 80 with ACME challenge support. `certbot_init` obtains the initial certificate via webroot validation.
+
+2. **TLS phase** (`tls` profile): `nginx` serves both 80 (redirect to HTTPS) and 443 (TLS). `certbot_renew` auto-renews every 12 hours.
+
+```bash
+# Phase 1: Bootstrap (HTTP only)
+docker compose --env-file .env.prod --profile bootstrap -f docker-compose.prod.yml up -d
+# Wait for certbot_init to complete...
+
+# Phase 2: Switch to TLS
+docker compose --env-file .env.prod --profile bootstrap -f docker-compose.prod.yml down
+docker compose --env-file .env.prod --profile tls -f docker-compose.prod.yml up -d
+```
+
+---
+
+## Database Migrations
+
+Migrations are managed by Alembic and run automatically on backend startup:
+
+```bash
+# backend/scripts/start.sh
+alembic upgrade head    # runs before Uvicorn starts
+exec uvicorn main:app --host 0.0.0.0 --port "${PORT:-8000}"
+```
+
+To create a new migration locally:
+
+```bash
+cd backend
+alembic revision --autogenerate -m "description of change"
+alembic upgrade head
+```
+
+Do **not** override the backend `entrypoint` or `command` in production compose -- the migration gate in `start.sh` must run.
+
+---
+
+## Deploying Updates
+
+### From VPS
+
+```bash
+cd /opt/preferred-stock-trader
+./scripts/validate-prod-config.sh
+./scripts/deploy.sh
+```
+
+### From Local Machine
+
+```bash
+./scripts/deploy-remote.sh user@your-vps-host
+```
+
+Optional env overrides: `DEPLOY_REMOTE_PROJECT_DIR` (default `/opt/preferred-stock-trader`), `DEPLOY_REMOTE_PORT` (default `22`).
+
+---
+
+## Rollback
+
+### Roll Back to a Previous Commit
+
+```bash
+cd /opt/preferred-stock-trader
+git log --oneline -n 10        # find last known-good SHA
+git checkout <sha>
+./scripts/deploy.sh
+```
+
+### Post-Rollback Verification
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod ps
+curl -fsS https://your-domain.com/health
+```
+
+---
+
+## Backups
+
+Automated PostgreSQL backups are handled by the `backup` container:
+
+- **Schedule:** Configurable via `BACKUP_CRON_SCHEDULE` (default `0 3 * * *` = daily 3:00 AM)
+- **Method:** `pg_dump` → gzip → rclone upload to remote storage
+- **Retention:** `BACKUP_RETENTION_DAYS` (default 30) / `BACKUP_KEEP_COUNT` (default 30)
+- **Remote:** Configured via `BACKUP_REMOTE_PATH` (e.g. `r2:pst-backups`)
+
+### Restore From Backup
+
+```bash
+# Download backup
+rclone copyto "remote:bucket/pst-backups/pst_db_YYYYMMDD_HHMMSS.sql.gz" /tmp/pst_restore.sql.gz
+
+# Create fresh database
+createdb -h <host> -p <port> -U <user> <restore_db_name>
+
+# Restore
+gunzip -c /tmp/pst_restore.sql.gz | psql -h <host> -p <port> -U <user> -d <restore_db_name>
+```
+
+### Post-Restore Verification
+
+```sql
+SELECT COUNT(*) FROM securities;
+SELECT COUNT(*) FROM prices;
+SELECT COUNT(*) FROM calculated_metrics;
+SELECT COUNT(*) FROM news_articles;
+SELECT version_num FROM alembic_version;
+```
+
+```bash
+curl -i http://127.0.0.1:8000/health
+```
+
+---
+
+## Routine Operations
+
+### Health Checks
+
+```bash
+curl -fsS https://your-domain.com/health
+curl -fsS https://your-domain.com/api/test
+```
+
+### Service Status and Logs
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod ps
+docker compose -f docker-compose.prod.yml --env-file .env.prod logs --tail 200
+docker compose -f docker-compose.prod.yml --env-file .env.prod logs -f backend
+```
+
+### Targeted Restarts
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod restart backend
+docker compose -f docker-compose.prod.yml --env-file .env.prod restart nginx
+```
+
+---
+
+## Troubleshooting
+
+| Symptom | Checks | Likely Cause | Action |
+|---------|--------|-------------|--------|
+| DB down / API 500 | `docker compose ps`, backend logs, postgres logs | Postgres unhealthy, bad DB creds, migration lock | Restart postgres; verify `.env.prod` DB vars; redeploy |
+| TLS bootstrap fails | certbot logs, `dig +short` | DNS not propagated, ports blocked, bad domain var | Fix DNS/firewall; verify `DOMAIN_NAME`; rerun `init-letsencrypt.sh` |
+| Scraper job failure | backend job logs | Upstream site blocking, HTML changes, region issue | Retry from US region; check Playwright deps; inspect errors |
+| Migration fails | deploy logs (alembic error) | Bad migration, schema drift | Rollback to last good SHA; fix migration; redeploy |
+| Frontend 500 | frontend container logs | Build-time env vars stale | Rebuild frontend with correct `NEXT_PUBLIC_API_URL` |
+
+---
+
+## File Reference
+
+| File | Purpose |
+|------|---------|
+| `docker-compose.yml` | Local dev: PostgreSQL + Redis |
+| `docker-compose.prod.yml` | Production: full stack with profiles |
+| `backend/Dockerfile` | Multi-stage Python image with Playwright |
+| `frontend/Dockerfile` | Multi-stage Node image |
+| `backend/scripts/start.sh` | Entrypoint: migrations + Uvicorn |
+| `nginx/nginx.conf` | TLS production Nginx config |
+| `nginx/nginx.http.conf` | HTTP-only ACME bootstrap config |
+| `scripts/deploy.sh` | Pull, build, compose up |
+| `scripts/deploy-remote.sh` | SSH wrapper for remote deploy |
+| `scripts/init-letsencrypt.sh` | Bootstrap TLS certificates |
+| `scripts/validate-prod-config.sh` | Pre-deploy validation |
+| `scripts/deploy.env.example` | Deploy behavior config template |
+| `ops/backup/` | Backup container + restore scripts |

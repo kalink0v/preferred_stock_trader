@@ -1,0 +1,243 @@
+# Jobs and Services
+
+> Last updated: March 2026
+
+All scheduled background jobs and service modules in the backend. Jobs run via APScheduler (in-process, async). Services provide business logic and external API integration used by both jobs and route handlers.
+
+---
+
+## Scheduled Jobs
+
+All times are **Eastern Time (America/New_York)**. Jobs are registered in `backend/jobs/scheduler.py` and run inside the FastAPI process via `AsyncIOScheduler`.
+
+### Job Schedule
+
+| Job ID | Schedule | Condition | Timeout | Description |
+|--------|----------|-----------|---------|-------------|
+| `fetch_etf_holdings_daily` | Mon--Fri 6:00 AM | Always | 600s | Fetch holdings for 14 tracked preferred-stock ETFs |
+| `scrape_ipo_listings_daily` | Mon--Fri 8:00 AM | QOL credentials | 600s | Scrape QuantumOnline for new preferred/income IPOs |
+| `fetch_earnings_daily` | Mon--Fri 7:00 AM | FMP key | 600s | Fetch earnings calendar, update EPS fields |
+| `fetch_dividends_daily` | Mon--Fri 7:30 AM | FMP key | 600s | Fetch latest dividends for all securities |
+| `fetch_prices_market_hours` | Mon--Fri every 5 min (:00) | FMP key | 300s | Fetch live prices (skips outside 9:30 AM--4:00 PM) |
+| `fetch_news_5min` | Every 5 min (:01) | FMP key | 300s | Fetch news articles from FMP (7 days/week) |
+| `classify_news_5min` | Every 5 min (:03) | LLM key | 300s | LLM-classify articles with keyword_score >= 3 |
+| `scout_news_publishers_daily` | Mon--Fri 9:00 AM | FMP key | 300s | Discover and audit news publisher domains |
+| `classify_sec_filings_30min` | Mon--Fri 6--18h at :15/:45 | FMP key | 1200s | Fetch and classify recent SEC filings (8-K, 424B5) |
+| `purge_job_logs_daily` | Daily 2:00 AM | Always | 60s | Delete job_logs entries older than 30 days |
+| `freshness_monitor_market` | Mon--Fri 9--16h every 15 min | Always | 30s | Check data staleness during market hours |
+| `freshness_monitor_hourly` | Every hour at :00 | Always | 30s | Check data staleness (off-hours) |
+
+### Conditional Registration
+
+Jobs are only registered when their required credentials are present at startup:
+
+| Condition | Jobs affected |
+|-----------|--------------|
+| `FMP_API_KEY` set | prices, dividends, earnings, news fetch, news scout, SEC filings classify |
+| `LLM_API_KEY` set | news classify |
+| `QOL_USERNAME` + `QOL_PASSWORD` set | IPO scraper |
+| Always registered | ETF holdings, job log purge, freshness monitors |
+
+### Timing Offsets
+
+Jobs are staggered to avoid DB pool contention:
+
+```
+:00  fetch_prices_market_hours
+:01  fetch_news_5min
+:03  classify_news_5min
+:15  classify_sec_filings_30min
+:45  classify_sec_filings_30min
+```
+
+### Retry Strategy
+
+| Job | Retries | Backoff | Retryable on |
+|-----|---------|---------|--------------|
+| Price fetch | 2 | 5s, 15s | `TransientAPIError` |
+| Dividend fetch | 3 | 10s, 30s, 60s | `TransientAPIError` |
+| Earnings fetch | 3 | 10s, 30s, 60s | `TransientAPIError` |
+| News fetch | 2 | 5s, 15s | `TransientAPIError` |
+| News scout | 2 | 10s, 30s | `TransientAPIError` |
+| News classify | None (internal retries in LLM client) | -- | -- |
+| SEC filings classify | None (per-symbol error handling) | -- | -- |
+| ETF holdings | None | -- | -- |
+| IPO scraper | None | -- | -- |
+
+### Admin Override System
+
+Admins can override job schedules at runtime via `scheduler_overrides` table:
+
+- **Pause/resume** individual jobs
+- **Reschedule** with custom cron expressions
+- **Trigger** immediate execution
+
+Overrides are loaded from the database on application startup (`load_scheduler_overrides`) and persist across restarts.
+
+### Job Logging
+
+Every job execution is recorded in the `job_logs` table with:
+- Job name, trigger type (`scheduled` or `manual`), status (`ok`, `error`, `skipped`)
+- JSON summary with job-specific metrics (rows fetched, errors, etc.)
+- Duration in milliseconds
+- Error message if failed
+
+The `purge_job_logs_daily` job maintains a 30-day rolling window.
+
+---
+
+## Job Details
+
+### fetch_prices_market_hours
+
+| | |
+|---|---|
+| **File** | `backend/jobs/fetch_prices.py` |
+| **Service** | `FMPService` (primary), `YahooFinanceService` (fallback) |
+| **Data flow** | FMP `/stable/batch-quote` → `prices` table + recalculate `calculated_metrics` |
+| **Market hours guard** | Skips if outside Mon--Fri 9:30 AM -- 4:00 PM ET (unless `force_run=True`) |
+
+Fetches live quotes for all active securities in batches of 100. Missing symbols fall back to Yahoo Finance. After storing prices, triggers yield recalculation for affected securities.
+
+### fetch_dividends_daily
+
+| | |
+|---|---|
+| **File** | `backend/jobs/fetch_dividends.py` |
+| **Service** | `FMPService` |
+| **Data flow** | FMP historical dividends → `dividends` table + recalculate `calculated_metrics` |
+
+Fetches dividend history for all securities, inserts new records, and updates existing ones. Triggers yield recalculation for securities with dividend changes.
+
+### fetch_earnings_daily
+
+| | |
+|---|---|
+| **File** | `backend/jobs/fetch_earnings.py` |
+| **Service** | `FMPService` |
+| **Data flow** | FMP earnings calendar → `securities` table (EPS fields) |
+
+Fetches upcoming earnings calendar, matches entries to parent common stocks in the database, and updates `next_report_date`, `eps`, `eps_estimated`, `eps_surprise` fields.
+
+### fetch_news_5min
+
+| | |
+|---|---|
+| **File** | `backend/jobs/fetch_news.py` |
+| **Service** | `FMPService`, `news_classifier` |
+| **Data flow** | FMP stock news → `news_articles` table (with publisher section classification) |
+
+Fetches latest news for all DB symbols, deduplicates by `source_url`, classifies publisher sections, and upserts articles.
+
+### classify_news_5min
+
+| | |
+|---|---|
+| **File** | `backend/jobs/classify_news.py` |
+| **Service** | `keyword_prefilter`, `llm_classifier` |
+| **Data flow** | `news_articles` (unclassified, keyword_score >= 3) → LLM → update impact fields |
+
+Two-stage pipeline: keyword pre-filter scores articles (0 = noise, 1--2 = low, >= 3 = LLM candidate). Articles meeting the threshold are sent to the LLM for impact classification (high/medium/low with category and reason).
+
+### classify_sec_filings_30min
+
+| | |
+|---|---|
+| **File** | `backend/jobs/classify_sec_filings.py` |
+| **Service** | `sec_filing_classifier`, `FMPService`, `llm_classifier` |
+| **Data flow** | FMP SEC filings → SEC EDGAR (content fetch) → rules + LLM → `sec_filing_classifications` table |
+
+Multi-stage pipeline: fetch recent filings from FMP, filter big-bank MTN noise, apply 8-K item rules, fetch first 12KB from SEC EDGAR for content analysis, then LLM for ambiguous cases.
+
+### fetch_etf_holdings_daily
+
+| | |
+|---|---|
+| **File** | `backend/jobs/fetch_etf_holdings.py` |
+| **Service** | `ishares_service`, `invesco_service`, `first_trust_service`, `FMPService` |
+| **Data flow** | ETF provider websites / FMP → `etf_holdings` table |
+
+Fetches holdings for 14 tracked preferred-stock ETFs. PFF uses iShares scraper (always works). Other ETFs use FMP (requires API key). Invesco and First Trust ETFs use Playwright-based scrapers.
+
+### scout_news_publishers_daily
+
+| | |
+|---|---|
+| **File** | `backend/jobs/scout_news_publishers.py` |
+| **Service** | `FMPService`, `news_classifier` |
+| **Data flow** | FMP general news → `news_publisher_discoveries` table |
+
+Scans the FMP news feed for publisher domains, tracks article counts, and flags unclassified publishers for admin review.
+
+### scrape_ipo_listings_daily
+
+| | |
+|---|---|
+| **File** | `backend/jobs/scrape_ipo_listings.py` |
+| **Service** | `quantumonline_service` |
+| **Data flow** | QuantumOnline IPO list → detail pages → `securities` table (new entries) |
+
+Logs into QuantumOnline, scrapes the income IPO list, fetches detail pages for new tickers, and inserts them as new securities.
+
+### purge_job_logs_daily
+
+| | |
+|---|---|
+| **File** | `backend/jobs/scheduler.py` (inline) |
+| **Service** | `job_log` |
+| **Data flow** | Delete `job_logs` rows older than 30 days |
+
+### freshness_monitor_market / freshness_monitor_hourly
+
+| | |
+|---|---|
+| **File** | `backend/jobs/monitor_data_freshness.py` |
+| **Service** | `data_freshness`, `alert_sender` |
+| **Data flow** | Check `prices.fetched_at`, `dividends.created_at`, etc. → alert if stale |
+
+Checks data freshness for prices, dividends, benchmarks, and other sources. Sends webhook alerts when data is stale beyond configured thresholds.
+
+---
+
+## Services
+
+All service modules live in `backend/services/`. They are used by both scheduled jobs and API route handlers.
+
+### External API Clients
+
+| Service | File | External API | Purpose |
+|---------|------|-------------|---------|
+| **FMPService** | `fmp_service.py` | FMP Cloud (`financialmodelingprep.com`) | Prices, dividends, earnings, news, ETF holdings, SEC filings, economic calendar, company profiles |
+| **FredService** | `fred_service.py` | FRED (`api.stlouisfed.org`) | Benchmark rates: SOFR, SOFR3M, Treasury 5Y/10Y, PRIME |
+| **YahooFinanceService** | `yahoo_service.py` | Yahoo Finance (via `yahooquery`) | Fallback price provider for symbols missing from FMP |
+
+### Classification Services
+
+| Service | File | Purpose |
+|---------|------|---------|
+| **llm_classifier** | `llm_classifier.py` | Multi-provider LLM classification (Groq, DeepSeek, Together, OpenAI). Classifies news articles and SEC filings for impact level, category, and affected tickers. |
+| **keyword_prefilter** | `keyword_prefilter.py` | Zero-cost keyword scoring before LLM. Scores articles on high (3pt), medium (2pt), edge (1pt) tiers. Score >= 3 triggers LLM; below is auto-classified as low. Includes noise blocklist. |
+| **news_classifier** | `news_classifier.py` | Maps publisher domains to section slugs (`seekingalpha`, `press_releases`, `analysis`, `youtube`, `other`). |
+| **sec_filing_classifier** | `sec_filing_classifier.py` | Multi-stage SEC filing pipeline: big-bank MTN filter → content fetch from EDGAR → 8-K item rules → keyword content rules → LLM for ambiguous cases. |
+
+### Web Scraping Services
+
+| Service | File | Target | Method |
+|---------|------|--------|--------|
+| **ishares_service** | `ishares_service.py` | iShares (PFF) | httpx: JSON API primary, CSV fallback |
+| **invesco_service** | `invesco_service.py` | Invesco ETFs | Playwright headless browser + CSV download |
+| **first_trust_service** | `first_trust_service.py` | First Trust ETFs | Playwright headless browser + HTML table parsing |
+| **quantumonline_service** | `quantumonline_service.py` | QuantumOnline | httpx session with login cookies + HTML scraping |
+
+### Infrastructure Services
+
+| Service | File | Purpose |
+|---------|------|---------|
+| **api_cache** | `api_cache.py` | Redis-based API response caching. Key prefixes: `api:securities:list`, `api:securities:detail`. Provides `get_json`, `set_json`, `delete_pattern`, and cache invalidation helpers. |
+| **circuit_breaker** | `circuit_breaker.py` | Circuit breaker pattern for external API calls. States: closed → open (after N failures) → half_open (after cooldown). Prevents cascading failures. |
+| **retry** | `retry.py` | Generic async retry with configurable backoff delays and retryable exception types. Used by scheduler job wrappers. |
+| **alert_sender** | `alert_sender.py` | Sends operational alerts via webhook (`ALERT_WEBHOOK_URL`). Used by freshness monitor and job failure handlers. |
+| **data_freshness** | `data_freshness.py` | Checks staleness of prices, dividends, benchmarks, and other data sources against configurable thresholds. Market-hours aware. |
+| **health** | `health.py` | Aggregated health check: tests PostgreSQL and Redis connectivity. Returns status for the `/health` endpoint. |
+| **job_log** | `job_log.py` | Async database-backed job execution logger. Records to `job_logs` table with fallback to local JSONL file. Provides `record()`, `record_nowait()`, and `purge_old()`. |
+| **grouping** | `grouping.py` | Builds SQLAlchemy grouping expressions for the Groups page. Supports 9 dimensions: sector, gics_industry, security_type, fi_type, rate_type, seniority, exchange, sp_rating_bucket, benchmark_type. |

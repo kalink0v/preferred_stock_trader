@@ -1,0 +1,124 @@
+# Environment Variable Reference
+
+> Last updated: March 2026
+
+Every environment variable used by the backend and frontend, with descriptions, required/optional status, and example values.
+
+---
+
+## Backend (`backend/.env`)
+
+Configuration is loaded by `backend/config.py` using Pydantic Settings. The file is read from `backend/.env` automatically.
+
+### Required
+
+These must be set or the application will fail to start.
+
+| Variable | Description | Example |
+|----------|-------------|---------|
+| `DATABASE_URL` | PostgreSQL connection string (async driver) | `postgresql+asyncpg://postgres:postgres@localhost:5433/pst_db` |
+| `JWT_SECRET` | Secret key for signing/verifying JWT tokens | `change-me-to-a-random-64-char-string` |
+| `FMP_API_KEY` | Financial Modeling Prep API key for prices, dividends, earnings, news | `your-fmp-api-key` |
+| `FRED_API_KEY` | Federal Reserve Economic Data API key for benchmark rates | `your-fred-api-key` |
+| `REDIS_URL` | Redis connection string for API response caching | `redis://localhost:6379/0` |
+
+### Optional -- Stripe Billing
+
+When these are not set, the billing system is disabled and all authenticated users are treated as Pro tier (convenient for local development without Stripe).
+
+| Variable | Description | Example |
+|----------|-------------|---------|
+| `STRIPE_SECRET_KEY` | Stripe secret API key | `sk_test_...` |
+| `STRIPE_PUBLISHABLE_KEY` | Stripe publishable API key (returned to frontend for reference) | `pk_test_...` |
+| `STRIPE_WEBHOOK_SECRET` | Stripe webhook endpoint signing secret | `whsec_...` |
+| `STRIPE_PRO_PRICE_ID` | Stripe Price ID for the Pro subscription plan | `price_...` |
+
+### Optional -- LLM Classification
+
+Used by the news and SEC filing classification jobs. When `LLM_API_KEY` is not set, classification jobs are skipped.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `LLM_API_KEY` | *(none)* | API key for the LLM provider (OpenAI, Groq, etc.) |
+| `LLM_PROVIDER` | `openai` | LLM provider identifier (`openai`, `groq`, etc.) |
+| `LLM_MODEL` | `gpt-4o-mini` | Model name to use for classification |
+
+### Optional -- QuantumOnline Scraping
+
+Used by the IPO listings scraper job. When not set, the job is not registered.
+
+| Variable | Description | Example |
+|----------|-------------|---------|
+| `QOL_USERNAME` | QuantumOnline login username | `your-username` |
+| `QOL_PASSWORD` | QuantumOnline login password | `your-password` |
+
+### Optional -- Observability & Operations
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `LOG_FORMAT` | `json` | Log output format: `json` (structured) or `text` (human-readable) |
+| `SENTRY_DSN` | *(none)* | Sentry DSN for error tracking. When empty, Sentry is disabled. |
+| `SENTRY_ENVIRONMENT` | `production` | Sentry environment tag (`production`, `staging`, `development`) |
+| `APP_VERSION` | `0.1.0` | Application version reported to Sentry |
+| `ALERT_WEBHOOK_URL` | *(none)* | Webhook URL for operational alerts (data freshness, job failures) |
+
+### Optional -- CORS
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated list of allowed CORS origins. Also accepts JSON array format. |
+
+---
+
+## Frontend (`frontend/.env.local`)
+
+These are read by Next.js at build time (prefixed `NEXT_PUBLIC_`) or server-side at runtime.
+
+### Required
+
+| Variable | Description | Example |
+|----------|-------------|---------|
+| `NEXTAUTH_SECRET` | Secret key for NextAuth JWT session encryption. Must be set. | `change-me-to-a-random-64-char-string` |
+
+### Required for Backend Communication
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Backend API base URL. Used by `auth.ts` and `apiClient.ts` for all API calls. |
+
+### Optional -- Sentry
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `NEXT_PUBLIC_SENTRY_DSN` | *(none)* | Sentry DSN for frontend error tracking. When empty, Sentry is disabled. |
+| `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | `production` | Sentry environment tag |
+| `NEXT_PUBLIC_APP_VERSION` | `0.1.0` | App version reported to Sentry releases |
+
+---
+
+## Production-Only Variables (`docker-compose.prod.yml`)
+
+These are used by the production Docker Compose file and are typically set in a `.env.prod` file at the repository root.
+
+| Variable | Description | Example |
+|----------|-------------|---------|
+| `POSTGRES_USER` | PostgreSQL superuser name | `postgres` |
+| `POSTGRES_PASSWORD` | PostgreSQL superuser password | `strong-random-password` |
+| `POSTGRES_DB` | PostgreSQL database name | `pst_db` |
+| `DOMAIN_NAME` | Public domain for TLS certificate | `app.example.com` |
+| `LETSENCRYPT_EMAIL` | Email for Let's Encrypt notifications | `ops@example.com` |
+| `BACKUP_REMOTE_PATH` | rclone remote path for database backups | `r2:pst-backups` |
+| `BACKUP_PREFIX` | Filename prefix for backup archives | `pst_db` |
+| `BACKUP_RETENTION_DAYS` | Days to retain backups | `30` |
+| `BACKUP_KEEP_COUNT` | Maximum number of backups to keep | `30` |
+| `BACKUP_CRON_SCHEDULE` | Cron expression for backup timing | `0 3 * * *` |
+| `BACKUP_TIMEZONE` | Timezone for backup schedule | `UTC` |
+
+---
+
+## Notes
+
+- **Secret generation**: For `JWT_SECRET` and `NEXTAUTH_SECRET`, generate a random string: `openssl rand -hex 32`
+- **Stripe test mode**: Use `sk_test_` / `pk_test_` keys during development. Run `stripe listen --forward-to localhost:8000/api/billing/webhook` to forward webhooks locally.
+- **Local dev shortcut**: When `STRIPE_SECRET_KEY` is not set, `require_tier("pro")` passes all authenticated users as Pro, so you can develop Pro features without Stripe configured.
+- **`NEXT_PUBLIC_` prefix**: Variables prefixed with `NEXT_PUBLIC_` are embedded into the client bundle at build time. Changing them requires a rebuild.

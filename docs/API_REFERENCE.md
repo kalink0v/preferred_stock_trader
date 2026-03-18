@@ -1,0 +1,617 @@
+# API Reference
+
+> Last updated: March 2026
+
+All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
+
+**Auth legend:**
+
+- **None** -- no authentication needed
+- **Auth** -- requires a valid Bearer JWT (`get_current_user`)
+- **Optional** -- returns additional data when authenticated (`get_optional_current_user`)
+- **Pro** -- requires authentication AND Pro subscription (`require_tier("pro")`)
+- **Admin** -- requires authentication AND `is_admin = true` (`require_admin`)
+
+---
+
+## Table of Contents
+
+1. [Dashboard (9 endpoints)](#dashboard)
+2. [Auth (6 endpoints)](#auth)
+3. [Billing (4 endpoints)](#billing)
+4. [Securities (5 endpoints)](#securities)
+5. [Comments (4 endpoints)](#comments)
+6. [Calculations (1 endpoint)](#calculations)
+7. [ETF Holdings (3 endpoints)](#etf-holdings)
+8. [Portfolios (8 endpoints)](#portfolios)
+9. [News (3 endpoints)](#news)
+10. [EDGAR / SEC Filings (1 endpoint)](#edgar)
+11. [Yield Calculator (1 endpoint)](#yield-calculator)
+12. [Maps (1 endpoint)](#maps)
+13. [Groups (1 endpoint)](#groups)
+14. [Admin (43 endpoints)](#admin)
+15. [Utility (3 endpoints)](#utility)
+
+**Total: 93 endpoints** (92 router + 1 yield calculator that replaced an earlier count)
+
+---
+
+## Dashboard
+
+Router prefix: `/api` | Tag: `dashboard` | File: `backend/routers/dashboard.py`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/stocks/{symbol}` | None | OHLC chart + current quote for benchmark symbols (PFF, SPY, TLT) |
+| GET | `/api/securities/breadth` | None | Market breadth: advance/decline ratio, 52-week highs/lows, SMA20/200 |
+| GET | `/api/securities/top` | None | Top movers: gainers, losers, or unusual volume |
+| GET | `/api/dividends/upcoming` | None | Nearest upcoming ex-dividend dates |
+| GET | `/api/calendar/dividends` | None | Monthly dividend calendar |
+| GET | `/api/calendar/earnings` | None | Nearest upcoming earnings reports for parent companies |
+| GET | `/api/calendar/earnings/month` | None | Monthly earnings calendar |
+| GET | `/api/benchmarks` | None | Latest benchmark rates (SOFR, SOFR3M, TY5Y, TY10Y, PRIME) |
+| GET | `/api/economic-calendar` | None | Upcoming macro economic events from FMP |
+
+### Parameters
+
+**GET /api/stocks/{symbol}**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `symbol` | path | required | Ticker symbol (e.g. PFF, SPY, TLT) |
+| `full` | query bool | `false` | If true, return extended history |
+
+**GET /api/securities/top**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `category` | query string | `"gainers"` | One of: `gainers`, `losers`, `unusual_volume` |
+| `limit` | query int | `10` | 1--50 |
+
+**GET /api/dividends/upcoming**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `days_ahead` | query int | `30` | 1--365 |
+| `limit` | query int | `10` | 1--50 |
+
+**GET /api/calendar/dividends**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `year` | query int | required | 2000--2100 |
+| `month` | query int | required | 1--12 |
+
+**GET /api/calendar/earnings**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `limit` | query int | `10` | 1--50 |
+
+**GET /api/calendar/earnings/month**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `year` | query int | required | 2000--2100 |
+| `month` | query int | required | 1--12 |
+
+---
+
+## Auth
+
+Router prefix: `/api/auth` | Tag: `auth` | File: `backend/routers/auth.py`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| POST | `/api/auth/register` | None | Create a new account. Rate limited: 5/min. |
+| POST | `/api/auth/login` | None | Authenticate with email/password. Rate limited: 5/min. Returns JWT. |
+| GET | `/api/auth/me` | Auth | Return the current user's profile. |
+| PUT | `/api/auth/password` | Auth | Change the current user's password. |
+| PUT | `/api/auth/notifications` | Auth | Update notification preferences. |
+| GET | `/api/auth/notification-categories` | None | List available notification categories. |
+
+### Request Bodies
+
+**POST /api/auth/register**
+
+```json
+{ "email": "user@example.com", "password": "...", "display_name": "..." }
+```
+
+**POST /api/auth/login**
+
+```json
+{ "email": "user@example.com", "password": "..." }
+```
+
+**PUT /api/auth/password**
+
+```json
+{ "current_password": "...", "new_password": "..." }
+```
+
+**PUT /api/auth/notifications**
+
+```json
+{
+  "notify_news_enabled": true,
+  "notify_news_impact_high": true,
+  "notify_news_impact_medium": false,
+  "notify_news_categories": ["earnings", "dividends"],
+  "notify_sec_enabled": true,
+  "notify_sec_impact_high": true,
+  "notify_sec_impact_medium": false,
+  "notify_sec_categories": ["8-K"],
+  "notify_price_enabled": false
+}
+```
+
+---
+
+## Billing
+
+Router prefix: `/api/billing` | Tag: `billing` | File: `backend/routers/billing.py`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| POST | `/api/billing/create-checkout-session` | Auth | Start Stripe Checkout for Pro subscription. Returns `{ checkout_url }`. |
+| GET | `/api/billing/portal-session` | Auth | Generate Stripe Customer Portal URL. Returns `{ portal_url }`. |
+| POST | `/api/billing/confirm-checkout-session` | Auth | Confirm a completed checkout and sync subscription to session. |
+| POST | `/api/billing/webhook` | None* | Stripe webhook receiver. Validates `stripe-signature` header. |
+
+*The webhook endpoint does not use JWT auth; it authenticates via the Stripe signature header.
+
+### Request Bodies
+
+**POST /api/billing/confirm-checkout-session**
+
+```json
+{ "session_id": "cs_test_..." }
+```
+
+### Webhook Events Handled
+
+- `checkout.session.completed` -- upgrade user to Pro
+- `customer.subscription.updated` -- sync tier and validity dates
+- `invoice.paid` -- extend subscription validity
+- `customer.subscription.deleted` -- downgrade to free
+- `invoice.payment_failed` -- logged (grace period, no immediate downgrade)
+
+---
+
+## Securities
+
+Router prefix: `/api` | Tag: `securities` | File: `backend/routers/securities.py`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/securities` | Optional | Paginated securities list with sorting, search, and filtering. |
+| GET | `/api/securities/search` | None | Quick search by symbol or company name (min 2 chars). |
+| GET | `/api/securities/{symbol}` | None | Full detail for a single security (price, metrics, ratings, dividends). |
+| GET | `/api/securities/{symbol}/chart` | None | OHLC price history for chart rendering. |
+| GET | `/api/dividends/{symbol}` | None | Dividend payment history for a security. |
+
+### Parameters
+
+**GET /api/securities**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `page` | query int | `1` | Page number (1-based) |
+| `limit` | query int | `50` | Rows per page (1--200) |
+| `sort` | query string | `"symbol"` | Column to sort by |
+| `order` | query string | `"asc"` | `asc` or `desc` |
+| `search` | query string | -- | Filter by symbol or company name |
+| `common_stock` | query string | -- | Filter by parent common stock symbol |
+| `sector` | query string | -- | Filter by sector |
+| `gics_industry` | query string | -- | Filter by GICS industry |
+| `security_type` | query string | -- | Filter by security type |
+| `fi_type` | query string | -- | Filter by FI type |
+| `rate_type` | query string | -- | Filter by rate type |
+| `seniority` | query string | -- | Filter by seniority |
+| `exchange` | query string | -- | Filter by exchange |
+| `sp_rating_bucket` | query string | -- | Filter by derived S&P rating bucket |
+| `benchmark_type` | query string | -- | Filter by floating rate benchmark type |
+| `filter` | query string | -- | AG Grid filter model as JSON string |
+
+**GET /api/securities/search**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `q` | query string | required | Search query (min 2 chars) |
+| `limit` | query int | `10` | 1--20 |
+
+**GET /api/securities/{symbol}/chart**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `range` | query string | `"1Y"` | Time range: `1D`, `1W`, `1M`, `3M`, `6M`, `1Y`, `5Y`, `All` |
+
+**GET /api/dividends/{symbol}**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `limit` | query int | `12` | 1--100 |
+
+---
+
+## Comments
+
+Router prefix: `/api` | Tag: `comments` | File: `backend/routers/comments.py`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/securities/{symbol}/comments` | Optional | List comments for a security (threaded). |
+| POST | `/api/securities/{symbol}/comments` | Auth | Create a comment or reply. |
+| POST | `/api/comments/{comment_id}/vote` | Auth | Upvote or downvote a comment. |
+| DELETE | `/api/comments/{comment_id}` | Auth | Delete own comment (author or admin). Returns 204. |
+
+### Parameters
+
+**GET /api/securities/{symbol}/comments**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `sort` | query string | `"newest"` | `newest` or `top` |
+| `page` | query int | `1` | Page number |
+| `limit` | query int | `20` | Comments per page |
+
+### Request Bodies
+
+**POST /api/securities/{symbol}/comments**
+
+```json
+{ "body": "Comment text", "parent_comment_id": null }
+```
+
+**POST /api/comments/{comment_id}/vote**
+
+```json
+{ "value": 1 }
+```
+
+`value`: `1` (upvote) or `-1` (downvote).
+
+---
+
+## Calculations
+
+Router prefix: `/api` | Tag: `calculations` | File: `backend/routers/calculations.py`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| POST | `/api/calculations/run` | Auth | Trigger batch yield calculation for all or specific securities. |
+
+### Request Body
+
+```json
+{ "symbols": ["PFF-A", "PFF-B"], "force": false }
+```
+
+`symbols`: list of tickers (null = all). `force`: recalculate even if fresh.
+
+---
+
+## ETF Holdings
+
+Router prefix: `/api/etf-holdings` | Tag: `etf-holdings` | File: `backend/routers/etf_holdings.py`
+
+Tracked ETFs: PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/etf-holdings/{etf_symbol}` | Pro | Holdings list for a specific ETF on a given date. |
+| GET | `/api/etf-holdings/{etf_symbol}/dates` | Pro | Available snapshot dates for an ETF. |
+| GET | `/api/etf-holdings/{etf_symbol}/compare` | Pro | Compare holdings between two snapshot dates. |
+
+### Parameters
+
+**GET /api/etf-holdings/{etf_symbol}**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `date` | query date | latest | Snapshot date (YYYY-MM-DD) |
+| `sort` | query string | `"weight_pct"` | Column to sort by |
+| `order` | query string | `"desc"` | `asc` or `desc` |
+
+---
+
+## Portfolios
+
+Router prefix: `/api/portfolios` | Tag: `portfolios` | File: `backend/routers/portfolios.py`
+
+All endpoints require Pro tier.
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/portfolios` | Pro | List all portfolios for the current user. |
+| POST | `/api/portfolios` | Pro | Create a new portfolio. |
+| GET | `/api/portfolios/{portfolio_id}` | Pro | Get portfolio detail with holdings and live prices. |
+| POST | `/api/portfolios/{portfolio_id}/holdings` | Pro | Add a holding to a portfolio. |
+| PUT | `/api/portfolios/{portfolio_id}/holdings/{holding_id}` | Pro | Update a holding (shares, cost basis, notes). |
+| DELETE | `/api/portfolios/{portfolio_id}/holdings/{holding_id}` | Pro | Remove a holding. |
+| DELETE | `/api/portfolios/{portfolio_id}` | Pro | Delete a portfolio. |
+| GET | `/api/portfolios/{portfolio_id}/export` | Pro | Export portfolio as CSV. |
+
+---
+
+## News
+
+Router prefix: `/api/news` | Tag: `news` | File: `backend/routers/news.py`
+
+All endpoints require Pro tier.
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/news/market-moving` | Pro | High and medium impact articles, most recent first. |
+| GET | `/api/news/chart-markers` | Pro | High-impact event markers formatted for price charts. |
+| GET | `/api/news` | Pro | Full news feed with filtering by section, symbol, and impact. |
+
+### Parameters
+
+**GET /api/news/market-moving**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `page` | query int | `1` | Page number |
+| `limit` | query int | `20` | Articles per page |
+| `symbol` | query string | -- | Filter by preferred or common-stock ticker |
+
+**GET /api/news/chart-markers**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `symbol` | query string | required | Preferred or common-stock ticker |
+| `from_date` | query string | -- | ISO date lower bound (inclusive) |
+| `to_date` | query string | -- | ISO date upper bound (inclusive) |
+
+**GET /api/news**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `page` | query int | `1` | Page number |
+| `limit` | query int | `20` | Articles per page |
+| `section` | query string | -- | Publisher section: `seekingalpha`, `press_releases`, `analysis`, `youtube`, `other` |
+| `symbol` | query string | -- | Filter by tagged ticker |
+| `impact` | query string | -- | Comma-separated: `high`, `medium`, `low` |
+| `market_moving` | query bool | `false` | Shortcut for `impact=high,medium` |
+
+---
+
+## EDGAR
+
+Router prefix: `/api/edgar` | Tag: `edgar` | File: `backend/routers/edgar.py`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/edgar/filings` | Pro | Search classified SEC filings. |
+
+### Parameters
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `symbol` | query string | -- | Security or common-stock ticker |
+| `cik` | query string | -- | Issuer CIK |
+| `type` | query string | -- | Filing form type (e.g. `8-K`, `10-K`) |
+| `limit` | query int | `20` | 1--100 |
+
+---
+
+## Yield Calculator
+
+Router prefix: `/api/yield-calculator` | Tag: `yield-calculator` | File: `backend/routers/yield_calc.py`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| POST | `/api/yield-calculator/calculate` | Pro | Compute yield metrics and projected cash flows for given inputs. |
+
+### Request Body
+
+```json
+{
+  "last_price": 24.50,
+  "par": 25.00,
+  "coupon": 6.5,
+  "annual_amount": 1.625,
+  "frequency": 4,
+  "distribution_dates": "1/15, 4/15, 7/15, 10/15",
+  "call_date": "2028-06-15",
+  "maturity_date": null,
+  "next_ex_date": "2026-04-01",
+  "fi_type": "Preferred",
+  "rate_type": "Fixed",
+  "benchmark_type": null,
+  "benchmark_rate": null,
+  "fixed_rate": null,
+  "arrc_value": null,
+  "min_rate": null,
+  "max_rate": null,
+  "is_pro_rata": false,
+  "day_count_convention": null
+}
+```
+
+### Response
+
+Returns computed yield metrics (CY, YTC, YTM, YTW, YT30, etc.) plus a `cash_flows` array of projected dividend payments and par return.
+
+---
+
+## Maps
+
+Router prefix: `/api/maps` | Tag: `maps` | File: `backend/routers/maps.py`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/maps/common-stocks` | None | Aggregated parent common-stock data for the treemap heatmap. |
+
+Returns one record per unique parent common stock with preferred issue count, average CY/YTW, and live common-stock quote data from FMP. Response is cached for 120 seconds.
+
+---
+
+## Groups
+
+Router prefix: `/api/groups` | Tag: `groups` | File: `backend/routers/groups.py`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/groups` | None | Aggregate statistics grouped by a chosen dimension. |
+
+### Parameters
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `by` | query string | required | Grouping dimension (e.g. `sector`, `fi_type`, `rate_type`, `seniority`, `exchange`, `gics_industry`, `security_type`, `sp_rating_bucket`, `benchmark_type`) |
+
+---
+
+## Admin
+
+Router prefix: `/api/admin` | Tag: `admin` | File: `backend/routers/admin.py`
+
+All endpoints require admin role. Organized by functional area.
+
+### Securities Management (4 endpoints)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/admin/securities/search` | Search securities (admin view). `q`, `limit` params. |
+| GET | `/api/admin/securities/{symbol}` | Get full security detail (admin view). |
+| PUT | `/api/admin/securities/{symbol}` | Update security fields. |
+| POST | `/api/admin/securities` | Create a new security. |
+
+### Credit Ratings (2 endpoints)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| PUT | `/api/admin/credit-ratings/{symbol}` | Update credit ratings for a security. |
+| POST | `/api/admin/credit-ratings/bulk` | Bulk upload credit ratings from CSV/Excel file. |
+
+### Data Quality (1 endpoint)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/admin/data-quality` | Data quality dashboard: missing fields, stale prices, etc. |
+
+### ETF Holdings Admin (2 endpoints)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/admin/etf-holdings/status` | ETF holdings fetch status per ETF. |
+| POST | `/api/admin/etf-holdings/fetch` | Trigger ETF holdings fetch for specific ETFs. |
+
+### News Admin (7 endpoints)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/admin/news/fetch` | Trigger news fetch job. |
+| POST | `/api/admin/news/classify` | Trigger news classification job. |
+| POST | `/api/admin/news/reset-noise` | Reset low-impact articles to unclassified. |
+| GET | `/api/admin/news/classification-stats` | News classification statistics. |
+| POST | `/api/admin/news/override` | Override classification for an article. |
+| POST | `/api/admin/news/reclassify/{article_id}` | Re-run LLM classification on a single article. |
+| GET | `/api/admin/news/classification-audit` | Paginated audit log of news classifications. `limit`, `offset`, `impact`, `classified_by`, `search` params. |
+
+### SEC Filings Admin (5 endpoints)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/admin/sec-filings/classify` | Trigger SEC filing classification. `lookback_days` param. |
+| GET | `/api/admin/sec-filings/classification-stats` | SEC filing classification statistics. |
+| POST | `/api/admin/sec-filings/override` | Override classification for a filing. |
+| POST | `/api/admin/sec-filings/reclassify/{filing_id}` | Re-run LLM classification on a single filing. |
+| GET | `/api/admin/sec-filings/classification-audit` | Paginated audit log of filing classifications. `limit`, `offset`, `impact`, `classified_by`, `form_type`, `search` params. |
+
+### News Publisher Audit (1 endpoint)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/admin/news-publisher-audit` | List discovered news publishers and classification status. |
+
+### Job Triggers (9 endpoints)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/admin/prices/fetch` | Trigger price fetch job. |
+| POST | `/api/admin/dividends/fetch` | Trigger dividend fetch job. |
+| POST | `/api/admin/dividends/backfill` | Trigger dividend backfill job. |
+| POST | `/api/admin/price-history/backfill` | Trigger price history backfill. Body: `{ symbols, lookback_days }`. |
+| POST | `/api/admin/benchmarks/fetch` | Trigger benchmark rate fetch job. |
+| POST | `/api/admin/news/scout` | Trigger news publisher scout job. |
+| POST | `/api/admin/calculations/run` | Trigger batch calculations. Body: `{ symbols, force }`. |
+| POST | `/api/admin/earnings/fetch` | Trigger earnings fetch job. |
+| POST | `/api/admin/ipo-scraper/run` | Trigger IPO scraper job. |
+
+### IPO Scraper Status (1 endpoint)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/admin/ipo-scraper/status` | Get IPO scraper status and latest results. |
+
+### Job Log (3 endpoints)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/admin/job-log` | Paginated job execution log. `job_name`, `status`, `from_date`, `to_date`, `limit`, `offset` params. |
+| GET | `/api/admin/job-log/stats` | Aggregated job statistics. `from_date`, `to_date` params. |
+| DELETE | `/api/admin/job-log` | Purge job log entries. `before_date` param. |
+
+### Scheduler Control (5 endpoints)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/admin/scheduler/health` | Scheduler health status. |
+| GET | `/api/admin/scheduler/jobs` | List all registered scheduler jobs with next run times. |
+| POST | `/api/admin/scheduler/jobs/{job_id}/pause` | Pause a scheduled job. |
+| POST | `/api/admin/scheduler/jobs/{job_id}/resume` | Resume a paused job. |
+| POST | `/api/admin/scheduler/jobs/{job_id}/trigger` | Immediately trigger a job. |
+
+### Scheduler Reschedule (1 endpoint)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| PUT | `/api/admin/scheduler/jobs/{job_id}/schedule` | Update the cron schedule for a job. |
+
+### User Management (2 endpoints)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/admin/users` | List users. `q`, `limit`, `offset` params. |
+| PUT | `/api/admin/users/{user_id}/subscription` | Override a user's subscription tier. |
+
+---
+
+## Utility
+
+Defined directly in `backend/main.py` (no router prefix).
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/health` | None | Health check (returns 503 if degraded). Used by Docker healthchecks and monitoring. |
+| GET | `/api/test` | None | Simple connectivity test. Returns `{ message, timestamp }`. |
+| GET | `/api/db-check` | None | Verify database connectivity. Returns `{ status, database }`. |
+
+---
+
+## Rate Limiting
+
+Global default: **60 requests/minute** per IP (via SlowAPI).
+
+Additional limits:
+- `POST /api/auth/register`: 5/minute
+- `POST /api/auth/login`: 5/minute
+
+---
+
+## Error Responses
+
+All endpoints return standard JSON error responses:
+
+| Status | Meaning | Body |
+|--------|---------|------|
+| 401 | Authentication required or invalid token | `{ "detail": "Authentication required." }` |
+| 403 | Insufficient subscription tier | `{ "detail": "Subscription required" }` |
+| 404 | Resource not found | `{ "detail": "..." }` |
+| 422 | Request validation error | `{ "detail": "Validation error.", "errors": [...] }` |
+| 429 | Rate limit exceeded | `{ "detail": "Rate limit exceeded" }` |
+| 500 | Internal server error | `{ "detail": "Internal server error." }` |

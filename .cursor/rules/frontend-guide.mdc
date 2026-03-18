@@ -1,0 +1,129 @@
+---
+description: Frontend conventions for Next.js/React/Tailwind code in the frontend/ directory.
+globs: frontend/**
+alwaysApply: false
+---
+
+# Frontend Guide
+
+## Framework & Stack
+
+- **Next.js 16** (App Router), **React 18**, **TypeScript 5**
+- **Tailwind CSS 4** (PostCSS plugin, no tailwind.config file)
+- **NextAuth 4** (JWT strategy, Credentials provider)
+- **AG Grid** for the screener data table
+- **Lightweight Charts** (TradingView) for price charts
+- **D3** for the treemap visualization
+
+## Page Pattern
+
+```tsx
+"use client";
+
+import { useSession } from "next-auth/react";
+import RequireAuth from "@/components/RequireAuth";
+import { useSubscription } from "@/hooks/useSubscription";
+import PaywallOverlay from "@/components/PaywallOverlay";
+import { PageShell, PageHeader } from "@/components/ui";
+
+export default function MyPage() {
+  const { isPro } = useSubscription();
+
+  if (!isPro) {
+    return <PaywallOverlay reason="free-tier" featureName="My Feature" />;
+  }
+
+  return (
+    <RequireAuth redirectPath="/my-page" title="My Page" description="...">
+      <PageShell>
+        <PageHeader title="My Page" />
+        {/* page content */}
+      </PageShell>
+    </RequireAuth>
+  );
+}
+```
+
+## Authentication
+
+- Use `useSession()` from `next-auth/react` for session state
+- Use `RequireAuth` wrapper component for pages that need login
+- Use `RequireAdmin` wrapper for admin-only pages
+- Access token is at `session.accessToken`
+
+## API Calls
+
+```tsx
+import { apiGet, apiPost, buildAuthHeaders } from "@/lib/apiClient";
+
+const headers = buildAuthHeaders(session?.accessToken);
+const data = await apiGet<ResponseType>("/api/endpoint", { headers });
+```
+
+- Always pass auth headers for authenticated endpoints
+- Use typed generics on `apiGet`, `apiPost`, `apiPut`, `apiDelete`
+- Backend base URL comes from `NEXT_PUBLIC_API_URL`
+
+## Subscription / Tier Gating
+
+```tsx
+import { useSubscription } from "@/hooks/useSubscription";
+import PaywallOverlay from "@/components/PaywallOverlay";
+
+const { isPro, isFree, isAuthenticated, tier } = useSubscription();
+
+// For full-page Pro gates:
+if (!isPro) return <PaywallOverlay reason="free-tier" featureName="Feature Name" />;
+
+// For unauthenticated gates:
+if (!isAuthenticated) return <PaywallOverlay reason="unauthenticated" featureName="Feature Name" />;
+```
+
+- `useSubscription()` mirrors the backend's 3-day grace period logic
+- `ScreenerPaywallBanner` for inline upgrade prompts on the screener
+
+## Billing Integration
+
+```tsx
+import { startCheckout, openBillingPortal } from "@/lib/billingClient";
+
+await startCheckout(session?.accessToken);    // redirects to Stripe Checkout
+await openBillingPortal(session?.accessToken); // redirects to Customer Portal
+```
+
+## UI Components
+
+- Use components from `@/components/ui/` — never raw HTML for buttons, cards, tables, inputs
+- Available: `Button`, `Card`, `Table`, `Input`, `Select`, `Textarea`, `Badge`, `PageHeader`, `PageShell`, `SectionHeading`, `EmptyState`, `FormField`, `Skeleton`, `StatDisplay`
+- Import from `@/components/ui` (barrel export via `index.ts`)
+
+## Design Tokens
+
+- All colors use CSS custom properties: `var(--ds-bg-page)`, `var(--ds-text-primary)`, etc.
+- Defined in `frontend/src/styles/design-tokens.css`
+- Never use raw Tailwind colors (e.g. `text-slate-500`) — use `text-[var(--ds-text-secondary)]`
+- Dark mode: `.dark` class on `<html>`, toggled by `ThemeToggle` component
+
+## Styling
+
+- Use Tailwind utility classes with design token values
+- Tailwind 4 config is in `postcss.config.mjs` (no `tailwind.config` file)
+- Custom variant for dark mode: `@custom-variant dark (&:where(.dark, .dark *))`
+- Responsive: use Tailwind breakpoints (`sm:`, `md:`, `lg:`)
+
+## Middleware
+
+- `frontend/middleware.ts` handles auth redirects at the edge
+- Protected routes redirect to `/login?callbackUrl=...` when no session
+- Admin routes redirect non-admins to `/`
+- Middleware does NOT check subscription tiers (that's handled by components)
+
+## Type Augmentation
+
+- NextAuth session types are extended in `frontend/src/types/next-auth.d.ts`
+- Session includes: `id`, `email`, `displayName`, `subscriptionTier`, `subscriptionValidUntil`, `isAdmin`, `accessToken`
+
+## Fonts
+
+- Geist Sans and Geist Mono loaded as local fonts in `layout.tsx`
+- Available via `--font-geist-sans` and `--font-geist-mono` CSS variables

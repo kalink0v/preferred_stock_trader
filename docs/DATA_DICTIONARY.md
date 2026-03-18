@@ -1,0 +1,538 @@
+# Data Dictionary
+
+> Last updated: March 2026
+
+All PostgreSQL 16 database models defined in `backend/models/`. Each table is documented with column name, SQL type, nullability, default value, constraints, and description.
+
+**Conventions:**
+- All primary keys are auto-incrementing integers unless noted otherwise.
+- `DateTime(tz)` means `TIMESTAMP WITH TIME ZONE`.
+- `FK → table.col` means a foreign key with `ON DELETE CASCADE`.
+- Numeric types show `(precision, scale)`.
+
+---
+
+## Table of Contents
+
+1. [users](#users) -- User accounts and subscription state
+2. [securities](#securities) -- Preferred stocks and baby bonds
+3. [prices](#prices) -- Latest market snapshot (1:1 with securities)
+4. [price_history](#price_history) -- Daily historical OHLCV
+5. [dividends](#dividends) -- Dividend payment records
+6. [calculated_metrics](#calculated_metrics) -- Pre-computed yields and technicals (1:1 with securities)
+7. [credit_ratings](#credit_ratings) -- S&P, Moody's, Fitch ratings
+8. [floating_rate_params](#floating_rate_params) -- Floating rate benchmark parameters (1:1 with securities)
+9. [rate_reset_schedule](#rate_reset_schedule) -- Date-tiered rate reset rules
+10. [benchmark_rates](#benchmark_rates) -- SOFR, Treasury, PRIME rates
+11. [portfolios](#portfolios) -- User-created portfolios
+12. [portfolio_holdings](#portfolio_holdings) -- Individual positions within portfolios
+13. [comments](#comments) -- User comments on security pages
+14. [comment_votes](#comment_votes) -- Per-user upvote/downvote tracking
+15. [news_articles](#news_articles) -- Fetched and classified news articles
+16. [news_publisher_discoveries](#news_publisher_discoveries) -- Publisher domain audit trail
+17. [sec_filing_classifications](#sec_filing_classifications) -- Classified SEC filings
+18. [etf_holdings](#etf_holdings) -- Daily ETF constituent snapshots
+19. [job_logs](#job_logs) -- Scheduler job execution log
+20. [saved_screeners](#saved_screeners) -- User-saved screener configurations
+21. [scheduler_overrides](#scheduler_overrides) -- Admin job schedule overrides
+
+---
+
+## Entity Relationship Overview
+
+```
+users ─────────┬── portfolios ── portfolio_holdings ──┐
+               ├── comments ── comment_votes          │
+               └── saved_screeners                    │
+                                                      │
+securities ────┬── prices (1:1)                       │
+               ├── price_history                      │
+               ├── dividends                     ◄────┘
+               ├── calculated_metrics (1:1)
+               ├── credit_ratings
+               ├── floating_rate_params (1:1)
+               ├── rate_reset_schedule
+               ├── etf_holdings
+               └── comments
+
+benchmark_rates          (standalone)
+news_articles            (standalone)
+news_publisher_discoveries (standalone)
+sec_filing_classifications (standalone)
+job_logs                 (standalone)
+scheduler_overrides      (standalone)
+```
+
+---
+
+## users
+
+User accounts for authentication and subscription management.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| email | String(255) | no | | UNIQUE, INDEX | Login identifier |
+| hashed_password | String(255) | no | | | bcrypt hash |
+| display_name | String(100) | yes | | | User-chosen display name |
+| is_admin | Boolean | no | `false` | | Admin role flag |
+| subscription_tier | String(20) | no | `'free'` | | `free` or `pro` |
+| stripe_customer_id | String(50) | yes | | | Stripe Customer ID (`cus_...`) |
+| stripe_subscription_id | String(50) | yes | | | Stripe Subscription ID (`sub_...`) |
+| subscription_valid_until | DateTime(tz) | yes | | | Subscription expiry (null = never set) |
+| created_at | DateTime(tz) | no | `now()` | | Account creation time |
+| last_login_at | DateTime(tz) | yes | | | Most recent login |
+| notify_news_enabled | Boolean | no | `false` | | News alert opt-in |
+| notify_news_impact_high | Boolean | no | `true` | | Receive high-impact news alerts |
+| notify_news_impact_medium | Boolean | no | `false` | | Receive medium-impact news alerts |
+| notify_news_categories | ARRAY(String) | yes | | | Subscribed news categories |
+| notify_sec_enabled | Boolean | no | `false` | | SEC filing alert opt-in |
+| notify_sec_impact_high | Boolean | no | `true` | | Receive high-impact filing alerts |
+| notify_sec_impact_medium | Boolean | no | `false` | | Receive medium-impact filing alerts |
+| notify_sec_categories | ARRAY(String) | yes | | | Subscribed SEC filing categories |
+| notify_price_enabled | Boolean | no | `false` | | Price alert opt-in |
+
+**Property:** `effective_tier` -- returns `"pro"` if within subscription validity + 3-day grace period, otherwise `"free"`.
+
+---
+
+## securities
+
+Preferred stocks and baby bonds. Central entity referenced by most other tables.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| symbol | String(20) | no | | UNIQUE, INDEX | Trading ticker (e.g. `PFF-A`) |
+| company_name | Text | no | | | Issuer name |
+| cik | String(20) | yes | | | SEC Central Index Key |
+| common_stock_symbol | String(10) | yes | | | Parent common stock ticker |
+| cusip | String(9) | yes | | | CUSIP identifier |
+| sedol | String(7) | yes | | | SEDOL identifier |
+| figi | String(12) | yes | | | FIGI identifier |
+| sector | String(50) | yes | | | Industry sector |
+| sic_classification | String(100) | yes | | | SIC industry classification |
+| gics_industry | String(100) | yes | | | GICS industry name |
+| annual_amount | Numeric(10,4) | yes | | | Annual dividend amount ($) |
+| par | Numeric(10,4) | yes | | | Par / liquidation value ($) |
+| coupon | Numeric(8,4) | yes | | | Coupon rate (%) |
+| is_tax_deductible | Boolean | yes | | | Qualified dividend indicator |
+| seniority | String(50) | yes | | | Seniority in capital structure |
+| ipo_date | Date | yes | | | Issue date |
+| security_type | String(50) | yes | | | e.g. `Preferred Stock`, `Baby Bond` |
+| fi_type | String(50) | yes | | | Fixed income sub-type |
+| rate_type | String(20) | yes | | INDEX | `Fixed`, `Floating`, `Fixed-to-Float` |
+| issue_size | BIGINT | yes | | | Total shares/units outstanding |
+| market_cap | Numeric(18,2) | yes | | | Market capitalization ($) |
+| exchange | String(10) | yes | | | Exchange code (NYSE, NASDAQ, etc.) |
+| call_date | Date | yes | | | First callable date |
+| maturity_date | Date | yes | | | Maturity date (null = perpetual) |
+| is_suspended | Boolean | no | `false` | | Dividend suspension flag |
+| is_active | Boolean | no | `true` | | Active trading status |
+| notes | Text | yes | | | Admin notes |
+| is_cumulative | Boolean | no | `false` | | Cumulative dividend feature |
+| distribution_dates | String(200) | yes | | | Payment schedule (e.g. `1/15, 4/15, 7/15, 10/15`) |
+| frequency | Integer | yes | | | Payments per year (4 = quarterly) |
+| eps_report_date | Date | yes | | | Most recent earnings date (parent company) |
+| eps | Numeric(10,4) | yes | | | Reported EPS |
+| eps_estimated | Numeric(10,4) | yes | | | Analyst estimate EPS |
+| eps_surprise | Numeric(10,4) | yes | | | Earnings surprise |
+| eps_fiscal_period | String(20) | yes | | | e.g. `Q1 2026` |
+| next_report_date | Date | yes | | | Next expected earnings date |
+| next_eps_estimated | Numeric(10,4) | yes | | | Next period EPS estimate |
+| next_fiscal_period | String(20) | yes | | | e.g. `Q2 2026` |
+| created_at | DateTime(tz) | no | `now()` | | Row creation time |
+| updated_at | DateTime(tz) | no | `now()` | | Last update time (auto-updated) |
+
+---
+
+## prices
+
+Latest market snapshot. One row per security (1:1 relationship).
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| security_id | Integer | no | | UNIQUE, INDEX, FK → securities.id | |
+| last | Numeric(10,4) | yes | | | Last traded price |
+| close | Numeric(10,4) | yes | | | Previous close |
+| net_change | Numeric(10,4) | yes | | | Price change ($) |
+| change_pct | Numeric(8,4) | yes | | | Price change (%) |
+| volume | BIGINT | yes | | | Day volume |
+| avg_volume_10d | Numeric(14,2) | yes | | | 10-day average volume |
+| bid | Numeric(10,4) | yes | | | Best bid |
+| ask | Numeric(10,4) | yes | | | Best ask |
+| high_52w | Numeric(10,4) | yes | | | 52-week high |
+| low_52w | Numeric(10,4) | yes | | | 52-week low |
+| fetched_at | DateTime(tz) | no | `now()` | INDEX | Last fetch timestamp |
+
+---
+
+## price_history
+
+Daily historical OHLCV data for charting and technical analysis.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| security_id | Integer | no | | INDEX, FK → securities.id | |
+| price_date | Date | no | | INDEX | Trading date |
+| open | Numeric(10,4) | yes | | | Opening price |
+| high | Numeric(10,4) | yes | | | Day high |
+| low | Numeric(10,4) | yes | | | Day low |
+| close | Numeric(10,4) | yes | | | Closing price |
+| volume | BIGINT | yes | | | Day volume |
+| vwap | Numeric(10,4) | yes | | | Volume-weighted average price |
+| source | String(20) | yes | | | Data source (e.g. `fmp`, `yahoo`) |
+| fetched_at | DateTime(tz) | no | `now()` | | Fetch timestamp |
+
+**Unique constraint:** `(security_id, price_date)`
+
+---
+
+## dividends
+
+Individual dividend payment events.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| security_id | Integer | no | | INDEX, FK → securities.id | |
+| ex_date | Date | no | | | Ex-dividend date |
+| declared_date | Date | yes | | | Declaration date |
+| payment_date | Date | yes | | | Payment date |
+| amount | Numeric(10,6) | yes | | | Dividend amount per share ($) |
+| frequency | Integer | yes | | | Payment frequency at time of record |
+| is_suspended | Boolean | no | `false` | | Suspension indicator |
+| source | String(20) | yes | | | Data source |
+| created_at | DateTime(tz) | no | `now()` | | Row creation time |
+
+**Composite index:** `(security_id, ex_date)`
+
+---
+
+## calculated_metrics
+
+Pre-computed yield, technical, and ETF-derived metrics. One row per security (1:1). Recalculated when prices or benchmark rates change.
+
+| Column | Type | Null | Description |
+|--------|------|------|-------------|
+| id | Integer | no | PK |
+| security_id | Integer | no | UNIQUE, INDEX, FK → securities.id |
+| **Yield calculations** | | | |
+| accumulated_dividend | Numeric(10,6) | yes | Accrued unpaid dividend since last ex-date ($) |
+| last_stripped | Numeric(10,4) | yes | Price minus accumulated dividend ($) |
+| par_stripped_pct | Numeric(8,4) | yes | Stripped price as % of par |
+| cy | Numeric(8,4) | yes | Selected current yield (%) -- best of fixed/float/div |
+| cy_fixed | Numeric(8,4) | yes | Fixed current yield: annual_amount / last_price (%) |
+| cy_div | Numeric(8,4) | yes | Dividend-based current yield (%) |
+| cy_float | Numeric(8,4) | yes | Floating rate current yield (%) |
+| cy_stripped | Numeric(8,4) | yes | Current yield on stripped price (%) |
+| current_annual_amount | Numeric(10,4) | yes | Effective annual distribution ($) |
+| ytc_simple | Numeric(8,4) | yes | Yield to call -- simple method (%) |
+| ytc_xirr | Numeric(8,4) | yes | Yield to call -- XIRR method (%) |
+| ytc30 | Numeric(8,4) | yes | Yield to call with 30-year horizon (%) |
+| dividends_until_call | Numeric(10,4) | yes | Total dividends from now until call date ($) |
+| years_until_call | Numeric(8,4) | yes | Years remaining until first call date |
+| ytm_simple | Numeric(8,4) | yes | Yield to maturity -- simple method (%) |
+| ytm_xirr | Numeric(8,4) | yes | Yield to maturity -- XIRR method (%) |
+| dividends_until_maturity | Numeric(10,4) | yes | Total dividends until maturity ($) |
+| years_until_maturity | Numeric(8,4) | yes | Years remaining until maturity |
+| yt30 | Numeric(8,4) | yes | Yield assuming 30-year perpetuity horizon (%) |
+| dividends_until_30 | Numeric(10,4) | yes | Total dividends over 30-year horizon ($) |
+| ytw | Numeric(8,4) | yes | Yield to worst -- min of YTC, YTM (%) |
+| **Technical indicators** | | | |
+| rsi_14 | Numeric(6,2) | yes | 14-day Relative Strength Index |
+| hl_52w_pct | Numeric(8,4) | yes | Position within 52-week high/low range (%) |
+| vwap_30 | Numeric(10,4) | yes | 30-day volume-weighted average price ($) |
+| bid_ask_spread | Numeric(8,4) | yes | Bid-ask spread (%) |
+| **ETF / derived** | | | |
+| etf_volume_pct | Numeric(8,4) | yes | ETF-attributed volume as % of total volume |
+| years_since_ipo | Numeric(6,2) | yes | Years since IPO date |
+| sma_20 | Numeric(10,4) | yes | 20-day simple moving average ($) |
+| sma_200 | Numeric(10,4) | yes | 200-day simple moving average ($) |
+| **Metadata** | | | |
+| calculated_at | DateTime(tz) | no | Last calculation timestamp (default `now()`) |
+| calculation_version | Integer | yes | Calculation algorithm version |
+
+---
+
+## credit_ratings
+
+S&P, Moody's, and Fitch credit ratings per security.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| security_id | Integer | no | | INDEX, FK → securities.id | |
+| sp_rating | String(10) | yes | | | S&P rating (e.g. `BBB-`) |
+| sp_outlook | String(20) | yes | | | S&P outlook (e.g. `Stable`) |
+| sp_date | Date | yes | | | S&P rating date |
+| moodys_rating | String(10) | yes | | | Moody's rating (e.g. `Baa3`) |
+| moodys_outlook | String(20) | yes | | | Moody's outlook |
+| moodys_date | Date | yes | | | Moody's rating date |
+| fitch_rating | String(10) | yes | | | Fitch rating |
+| fitch_outlook | String(20) | yes | | | Fitch outlook |
+| fitch_date | Date | yes | | | Fitch rating date |
+| updated_at | DateTime(tz) | no | `now()` | | Last update (auto-updated) |
+
+---
+
+## floating_rate_params
+
+Floating rate benchmark parameters for fixed-to-float and floating securities. One row per security (1:1).
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| security_id | Integer | no | | UNIQUE, INDEX, FK → securities.id | |
+| benchmark_type | String(20) | yes | | | Benchmark name (e.g. `SOFR`, `SOFR3M`) |
+| benchmark_rate | Numeric(8,4) | yes | | | Current benchmark rate (%) |
+| fixed_rate | Numeric(8,4) | yes | | | Spread added to benchmark (%) |
+| arrc_value | Numeric(8,4) | yes | | | ARRC transition adjustment (%) |
+| min_rate | Numeric(8,4) | yes | | | Floor rate (%) |
+| max_rate | Numeric(8,4) | yes | | | Cap rate (%) |
+| day_count_convention | String(20) | yes | | | e.g. `ACT/360`, `30/360` |
+| is_pro_rata | Boolean | yes | | | Pro-rata day counting |
+
+---
+
+## rate_reset_schedule
+
+Date-tiered benchmark/spread rules for special variable-rate issues.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| security_id | Integer | no | | INDEX, FK → securities.id | |
+| effective_from | Date | no | | | Tier start date |
+| effective_to | Date | yes | | | Tier end date (null = ongoing) |
+| benchmark_type | String(20) | yes | | | Benchmark for this period |
+| spread_pct | Numeric(8,4) | no | | | Spread over benchmark (%) |
+
+**Composite index:** `(security_id, effective_from)`
+
+---
+
+## benchmark_rates
+
+Historical and current floating rate benchmark values. Updated daily by the FRED service.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| benchmark_type | String(20) | no | | INDEX | `SOFR`, `SOFR3M`, `TY5Y`, `TY10Y`, `PRIME` |
+| rate_date | Date | no | | | Observation date |
+| rate_value | Numeric(8,4) | no | | | Rate value (%) |
+| source | String(20) | yes | | | e.g. `fred` |
+| created_at | DateTime(tz) | no | `now()` | | Row creation time |
+
+**Unique constraint:** `(benchmark_type, rate_date)`
+
+---
+
+## portfolios
+
+User-created portfolios. A user may have multiple portfolios.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| user_id | Integer | no | | INDEX, FK → users.id | |
+| name | String(100) | no | | | Portfolio name |
+| description | Text | yes | | | User description |
+| created_at | DateTime(tz) | no | `now()` | | |
+| updated_at | DateTime(tz) | no | `now()` | | Auto-updated |
+
+---
+
+## portfolio_holdings
+
+Individual positions within a portfolio.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| portfolio_id | Integer | no | | INDEX, FK → portfolios.id | |
+| security_id | Integer | no | | INDEX, FK → securities.id | |
+| shares | Numeric(14,4) | no | | | Number of shares (supports fractional) |
+| cost_basis_per_share | Numeric(10,4) | yes | | | Cost basis per share ($) |
+| added_at | DateTime(tz) | no | `now()` | | When the holding was added |
+| notes | Text | yes | | | User notes |
+
+**Unique constraint:** `(portfolio_id, security_id)`
+
+---
+
+## comments
+
+User comments on security detail pages. Supports threaded replies.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| security_id | Integer | no | | FK → securities.id | |
+| user_id | Integer | no | | INDEX, FK → users.id | |
+| parent_comment_id | Integer | yes | | FK → comments.id | Reply-to (null = top-level) |
+| body | Text | no | | CHECK: length <= 2000 | Comment text |
+| upvotes | Integer | no | `0` | CHECK: >= 0 | Upvote count |
+| downvotes | Integer | no | `0` | CHECK: >= 0 | Downvote count |
+| created_at | DateTime(tz) | no | `now()` | | |
+| updated_at | DateTime(tz) | no | `now()` | | Auto-updated |
+
+**Composite indexes:** `(security_id, created_at)`, `(parent_comment_id, created_at)`
+
+---
+
+## comment_votes
+
+Per-user upvote/downvote tracking. One vote per user per comment.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| comment_id | Integer | no | | FK → comments.id | |
+| user_id | Integer | no | | INDEX, FK → users.id | |
+| vote_value | SmallInteger | no | | CHECK: IN (-1, 1) | `1` = upvote, `-1` = downvote |
+| created_at | DateTime(tz) | no | `now()` | | |
+
+**Unique constraint:** `(comment_id, user_id)`
+
+---
+
+## news_articles
+
+Fetched and classified news articles. Deduplicated by `source_url`.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| headline | Text | no | | | Article headline |
+| summary | Text | yes | | | Article summary |
+| source_name | String(200) | yes | | INDEX | Publisher name |
+| source_url | Text | no | | UNIQUE | Original article URL (dedup key) |
+| published_at | DateTime(tz) | no | | INDEX | Publication timestamp |
+| tagged_symbols | ARRAY(String) | yes | | | Tickers mentioned in the article |
+| publisher_section | String(50) | yes | | INDEX | e.g. `seekingalpha`, `press_releases` |
+| fetched_at | DateTime(tz) | no | `now()` | | When we fetched the article |
+| impact_level | String(10) | yes | | INDEX | `high`, `medium`, `low`, or null |
+| impact_category | String(100) | yes | | | e.g. `dividend_suspension`, `credit_downgrade` |
+| impact_reason | Text | yes | | | LLM-generated explanation |
+| affected_preferred_tickers | ARRAY(String) | yes | | | Specific preferred tickers affected |
+| expected_price_move | String(50) | yes | | | e.g. `+3-5%`, `-5-10%`, `neutral` |
+| keyword_score | Integer | yes | `0` | | Pre-filter keyword match score |
+| matched_categories | ARRAY(String) | yes | | | Keyword categories matched |
+| classified_at | DateTime(tz) | yes | | INDEX | When classification last ran |
+| classified_by | String(50) | yes | | | e.g. `keyword_only`, `llm_groq`, `manual` |
+
+---
+
+## news_publisher_discoveries
+
+Publisher domain audit trail. One row per unique publisher site seen in the FMP news feed.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| site | Text | no | | UNIQUE | Publisher domain |
+| first_seen | DateTime(tz) | no | `now()` | | First appearance in feed |
+| last_seen | DateTime(tz) | no | `now()` | INDEX | Most recent appearance |
+| article_count | Integer | no | `0` | | Total articles observed |
+| example_headline | Text | yes | | | Sample headline for review |
+| is_classified | Boolean | no | `false` | INDEX | Whether publisher has been categorized |
+
+---
+
+## sec_filing_classifications
+
+Classified SEC filings. One row per filing, keyed by `filing_url`.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| filing_url | Text | no | | UNIQUE, INDEX | SEC EDGAR document URL (dedup key) |
+| symbol | String(20) | no | | INDEX | Resolved common-stock symbol |
+| form_type | String(20) | yes | | | e.g. `8-K`, `10-K`, `424B5` |
+| filing_date | String(10) | yes | | | ISO date string `YYYY-MM-DD` |
+| impact_level | String(10) | yes | | INDEX | `high`, `medium`, `low` |
+| impact_category | String(100) | yes | | | e.g. `redemption_notice`, `new_issuance` |
+| impact_reason | Text | yes | | | LLM-generated explanation |
+| affected_preferred_tickers | ARRAY(String) | yes | | | Specific preferred tickers affected |
+| expected_price_move | String(50) | yes | | | e.g. `+3-5%`, `neutral` |
+| matched_8k_items | ARRAY(String) | yes | | | 8-K item numbers (e.g. `["3.03", "5.02"]`) |
+| keyword_score | Integer | yes | `0` | | Pre-filter keyword match score |
+| matched_categories | ARRAY(String) | yes | | | Keyword categories matched |
+| classified_at | DateTime(tz) | no | `now()` | INDEX | Classification timestamp |
+| classified_by | String(50) | yes | | | e.g. `8k_rule`, `llm_groq`, `rule` |
+
+---
+
+## etf_holdings
+
+Daily snapshots of ETF constituent holdings. Unmatched holdings (not in our securities table) are stored with `security_id = NULL` and raw fields for display.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| etf_symbol | String(10) | no | | INDEX | ETF ticker (e.g. `PFF`, `PGX`) |
+| security_id | Integer | yes | | INDEX, FK → securities.id | Matched security (null if unmatched) |
+| snapshot_date | Date | no | | | Holdings date |
+| shares | BIGINT | yes | | | Shares held |
+| weight_pct | Numeric(8,4) | yes | | | Portfolio weight (%) |
+| market_value | Numeric(18,2) | yes | | | Market value ($) |
+| delta_10d | Numeric(14,2) | yes | | | 10-day share count change |
+| source | String(20) | yes | | | Data source (e.g. `ishares`, `invesco`) |
+| raw_ticker | String(20) | yes | | | Raw ticker for unmatched holdings |
+| raw_name | String(200) | yes | | | Raw name for unmatched holdings |
+| raw_cusip | String(20) | yes | | | Raw CUSIP for unmatched holdings |
+
+**Composite indexes:** `(etf_symbol, snapshot_date)`, `(security_id, snapshot_date)`
+
+---
+
+## job_logs
+
+Scheduler job execution log. 30-day rolling window maintained by a daily purge job.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| job_name | String(100) | no | | INDEX | Job identifier |
+| trigger | String(20) | no | | | `scheduled` or `manual` |
+| status | String(20) | no | | INDEX | `ok`, `error`, or `skipped` |
+| summary | JSONB | no | `{}` | | Job-specific result data |
+| timestamp | DateTime(tz) | no | `now()` | INDEX | Execution start time |
+| duration_ms | Integer | yes | | | Execution duration (ms) |
+| error_message | Text | yes | | | Error details (when status = `error`) |
+
+---
+
+## saved_screeners
+
+User-saved screener configurations (filters, columns, sort order).
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| user_id | Integer | no | | INDEX, FK → users.id | |
+| name | String(100) | no | | | Screener name |
+| filter_config | JSONB | no | | | AG Grid filter model |
+| column_config | JSONB | yes | | | Column visibility/order state |
+| sort_config | JSONB | yes | | | Sort model state |
+| created_at | DateTime(tz) | no | `now()` | | |
+| updated_at | DateTime(tz) | no | `now()` | | Auto-updated |
+
+---
+
+## scheduler_overrides
+
+Admin-driven scheduler overrides. Persisted so custom cron schedules and pause states survive server restarts.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| job_id | String(100) | no | | **PK** | Scheduler job identifier |
+| cron_expression | String(200) | yes | | | Custom cron (null = use default) |
+| is_paused | Boolean | no | `false` | | Whether the job is paused |
+| updated_at | DateTime(tz) | no | `now()` | | Last override change |
+
+**Note:** This table uses `job_id` as a natural primary key (not auto-increment integer).

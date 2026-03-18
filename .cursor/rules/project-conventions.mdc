@@ -1,0 +1,65 @@
+---
+description: General project conventions for the Preferred Stock Trader webapp. Apply to all files.
+globs:
+alwaysApply: true
+---
+
+# Project Conventions
+
+## Start of Session
+
+- Read `docs/ARCHITECTURE.md` first for system overview
+- Check `docs/ENV_REFERENCE.md` for environment variable names
+- Check `docs/API_REFERENCE.md` for endpoint contracts
+
+## Repository Structure
+
+- `backend/` — Python/FastAPI API server
+- `frontend/` — Next.js 16 / React 18 App Router
+- `docs/` — Authoritative documentation (flat structure)
+- `nginx/` — Reverse proxy configs
+- `ops/` — Backup and operational scripts
+- `scripts/` — Deploy and utility scripts
+
+## Naming Conventions
+
+- **Backend (Python):** `snake_case` for files, functions, variables, modules
+- **Frontend (TypeScript):** `camelCase` for variables/functions, `PascalCase` for components and types
+- **Database tables:** `snake_case` plural (e.g. `securities`, `portfolio_holdings`)
+- **API routes:** kebab-case paths (e.g. `/api/etf-holdings`, `/api/yield-calculator`)
+- **Environment variables:** `UPPER_SNAKE_CASE`
+
+## Environment Variables
+
+- Never hardcode URLs, API keys, or secrets — always use env vars
+- Backend config is in `backend/config.py` (Pydantic Settings)
+- Frontend public vars must be prefixed `NEXT_PUBLIC_`
+- See `docs/ENV_REFERENCE.md` for the complete list
+
+## Testing
+
+- Backend tests: `backend/tests/` using pytest
+- Run backend tests: `cd backend && python -m pytest`
+- Test files follow `test_*.py` naming
+- Use `job_session_maker` in job tests, `get_db` dependency in route tests
+
+## Commits
+
+- Write concise commit messages: imperative mood, 50 char subject line
+- Reference the feature area (e.g. "Add ETF holdings compare endpoint")
+- Do not commit `.env`, `.env.local`, or any file containing secrets
+
+## Design Tokens
+
+- Frontend uses CSS custom properties prefixed `--ds-*` (design system)
+- Defined in `frontend/src/styles/design-tokens.css`
+- Never use raw Tailwind color classes (e.g. `bg-blue-500`) — use `bg-[var(--ds-bg-card)]` etc.
+- Dark/light theming is handled via `.dark` class on `<html>`
+
+## Tier System
+
+- Three tiers: `unauthenticated`, `free`, `pro`
+- Backend: use `require_tier("pro")` dependency for Pro endpoints
+- Backend: use `get_current_user` for auth-only (any tier)
+- Frontend: use `useSubscription()` hook and `PaywallOverlay` component
+- When `STRIPE_SECRET_KEY` is absent, all authenticated users are treated as Pro
