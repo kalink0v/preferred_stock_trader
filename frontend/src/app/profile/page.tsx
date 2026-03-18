@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import RequireAuth from "@/components/RequireAuth";
 import { apiGet, apiPut, buildAuthHeaders } from "@/lib/apiClient";
+import { startCheckout, openBillingPortal } from "@/lib/billingClient";
 import { useSession } from "next-auth/react";
 import {
   PageShell,
@@ -56,7 +57,6 @@ type UserProfile = {
 
 const TIER_LABELS: Record<string, string> = {
   free: "Free",
-  basic: "Basic",
   pro: "Pro",
 };
 
@@ -207,11 +207,48 @@ function AccountTab({
   );
 }
 
-function BillingTab({ profile }: { profile: UserProfile }) {
+function BillingTab({
+  profile,
+  accessToken,
+}: {
+  profile: UserProfile;
+  accessToken: string;
+}) {
   const tierLabel = TIER_LABELS[profile.subscription_tier] ?? profile.subscription_tier;
   const validUntil = profile.subscription_valid_until
     ? new Date(profile.subscription_valid_until).toLocaleDateString()
     : null;
+
+  const [loading, setLoading] = useState(false);
+  const [billingMsg, setBillingMsg] = useState<{
+    text: string;
+    type: "success" | "error";
+  } | null>(null);
+
+  const isPro = profile.subscription_tier === "pro";
+  const hasStripeCustomer = !!profile.stripe_customer_id_masked;
+
+  async function handleUpgrade() {
+    setLoading(true);
+    setBillingMsg(null);
+    try {
+      await startCheckout(accessToken);
+    } catch {
+      setBillingMsg({ text: "Failed to start checkout. Please try again.", type: "error" });
+      setLoading(false);
+    }
+  }
+
+  async function handleManage() {
+    setLoading(true);
+    setBillingMsg(null);
+    try {
+      await openBillingPortal(accessToken);
+    } catch {
+      setBillingMsg({ text: "Failed to open billing portal. Please try again.", type: "error" });
+      setLoading(false);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -234,14 +271,32 @@ function BillingTab({ profile }: { profile: UserProfile }) {
           </p>
         )}
 
+        {billingMsg && (
+          <div className="mt-3">
+            <Toast {...billingMsg} />
+          </div>
+        )}
+
         <div className="mt-6 flex gap-3">
-          {profile.subscription_tier !== "free" ? (
-            <Button type="button" variant="secondary" size="sm" disabled title="Stripe portal coming soon">
-              Manage Subscription
+          {isPro && hasStripeCustomer ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => void handleManage()}
+              disabled={loading}
+            >
+              {loading ? "Opening…" : "Manage Subscription"}
             </Button>
           ) : (
-            <Button type="button" variant="primary" size="sm" disabled title="Upgrade coming soon">
-              Upgrade Plan
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              onClick={() => void handleUpgrade()}
+              disabled={loading}
+            >
+              {loading ? "Redirecting…" : "Upgrade to Pro"}
             </Button>
           )}
         </div>
@@ -250,30 +305,25 @@ function BillingTab({ profile }: { profile: UserProfile }) {
   );
 }
 
-function PlanTab({ profile }: { profile: UserProfile }) {
+function PlanTab({
+  profile,
+  accessToken,
+}: {
+  profile: UserProfile;
+  accessToken: string;
+}) {
+  const [loading, setLoading] = useState(false);
+
   const plans = [
     {
       tier: "free",
       name: "Free",
       price: "$0 / mo",
       features: [
-        "Preferred stock screener",
-        "ETF holdings lookup",
-        "News and SEC filing feed",
-        "Yield calculator",
-        "1 portfolio",
-      ],
-    },
-    {
-      tier: "basic",
-      name: "Basic",
-      price: "$9.99 / mo",
-      features: [
-        "Everything in Free",
-        "Email alerts for news and SEC filings",
-        "Watchlist with price alerts",
-        "Up to 5 portfolios",
-        "Historical cashflow tracking",
+        "Dashboard overview",
+        "Preferred stock screener (first 50 securities)",
+        "Security & Stock detail pages",
+        "Groups & Maps views",
       ],
     },
     {
@@ -281,17 +331,29 @@ function PlanTab({ profile }: { profile: UserProfile }) {
       name: "Pro",
       price: "$29.99 / mo",
       features: [
-        "Everything in Basic",
-        "Unlimited portfolios",
-        "Priority LLM classification",
-        "Advanced analytics",
-        "Early access to new features",
+        "Everything in Free",
+        "Full screener (700+ preferred securities)",
+        "News feed with AI impact classification",
+        "SEC Filings with AI impact classification",
+        "Dividend calendar",
+        "ETF holdings lookup",
+        "Portfolio tracker",
+        "Yield calculator",
       ],
     },
   ];
 
+  async function handleUpgrade() {
+    setLoading(true);
+    try {
+      await startCheckout(accessToken);
+    } catch {
+      setLoading(false);
+    }
+  }
+
   return (
-    <div className="grid gap-4 sm:grid-cols-3">
+    <div className="grid gap-4 sm:grid-cols-2">
       {plans.map((plan) => {
         const isCurrent = profile.subscription_tier === plan.tier;
         return (
@@ -320,16 +382,16 @@ function PlanTab({ profile }: { profile: UserProfile }) {
                 </li>
               ))}
             </ul>
-            {!isCurrent && (
+            {!isCurrent && plan.tier === "pro" && (
               <Button
                 type="button"
                 variant="primary"
                 size="sm"
                 className="mt-4 w-full"
-                disabled
-                title="Stripe integration coming soon"
+                onClick={() => void handleUpgrade()}
+                disabled={loading}
               >
-                {profile.subscription_tier === "free" || plan.tier === "pro" ? "Upgrade" : "Downgrade"}
+                {loading ? "Redirecting…" : "Start 7-day free trial"}
               </Button>
             )}
           </Card>
@@ -759,7 +821,7 @@ function ProfileContent() {
       {tab === "account" && (
         <AccountTab profile={profile} accessToken={accessToken} />
       )}
-      {tab === "billing" && <BillingTab profile={profile} />}
+      {tab === "billing" && <BillingTab profile={profile} accessToken={accessToken} />}
       {tab === "notifications" && (
         <NotificationsTab
           profile={profile}
@@ -767,7 +829,7 @@ function ProfileContent() {
           accessToken={accessToken}
         />
       )}
-      {tab === "plan" && <PlanTab profile={profile} />}
+      {tab === "plan" && <PlanTab profile={profile} accessToken={accessToken} />}
     </PageShell>
   );
 }

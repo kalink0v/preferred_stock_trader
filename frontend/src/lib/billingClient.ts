@@ -19,6 +19,15 @@ interface PortalSessionResponse {
   portal_url: string;
 }
 
+interface ConfirmCheckoutRequest {
+  session_id: string;
+}
+
+interface ConfirmCheckoutResponse {
+  subscription_tier: string;
+  subscription_valid_until: string | null;
+}
+
 /**
  * Start a Stripe Checkout flow for the Pro subscription.
  * Redirects the browser to Stripe on success.
@@ -44,4 +53,16 @@ export async function openBillingPortal(accessToken?: string): Promise<void> {
     { headers },
   );
   window.location.href = res.portal_url;
+}
+
+export async function confirmCheckoutSession(
+  sessionId: string,
+  accessToken?: string,
+): Promise<ConfirmCheckoutResponse> {
+  const headers = buildAuthHeaders(accessToken);
+  return apiPost<ConfirmCheckoutResponse, ConfirmCheckoutRequest>(
+    "/api/billing/confirm-checkout-session",
+    { session_id: sessionId },
+    { headers },
+  );
 }

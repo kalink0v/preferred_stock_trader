@@ -80,7 +80,7 @@ export const authOptions: NextAuthOptions = {
     }),
   ],
   callbacks: {
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger, session }) {
       if (user) {
         token.sub = user.id;
         token.email = user.email ?? token.email;
@@ -90,6 +90,23 @@ export const authOptions: NextAuthOptions = {
         token.subscriptionValidUntil = user.subscriptionValidUntil ?? null;
         token.isAdmin = Boolean(user.isAdmin);
         token.accessToken = user.accessToken;
+      }
+
+      if (trigger === "update" && session) {
+        const s = session as {
+          subscriptionTier?: string;
+          subscriptionValidUntil?: string | null;
+          accessToken?: string;
+        };
+        if (typeof s.subscriptionTier === "string") {
+          token.subscriptionTier = s.subscriptionTier;
+        }
+        if ("subscriptionValidUntil" in s) {
+          token.subscriptionValidUntil = s.subscriptionValidUntil ?? null;
+        }
+        if (typeof s.accessToken === "string" && s.accessToken.length > 0) {
+          token.accessToken = s.accessToken;
+        }
       }
 
       return token;

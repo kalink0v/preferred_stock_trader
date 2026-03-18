@@ -8,15 +8,18 @@ ALLOWED_ORIGINS=http://localhost:3000,https://app.example.com
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_ENV_FILE = Path(__file__).resolve().with_name(".env")
+
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(_ENV_FILE),
         env_file_encoding="utf-8",
         case_sensitive=True,
         extra="ignore",
@@ -39,6 +42,11 @@ class Settings(BaseSettings):
     sentry_environment: str = Field(default="production", alias="SENTRY_ENVIRONMENT")
     app_version: str = Field(default="0.1.0", alias="APP_VERSION")
     alert_webhook_url: str | None = Field(default=None, alias="ALERT_WEBHOOK_URL")
+
+    stripe_secret_key: str | None = Field(default=None, alias="STRIPE_SECRET_KEY")
+    stripe_publishable_key: str | None = Field(default=None, alias="STRIPE_PUBLISHABLE_KEY")
+    stripe_webhook_secret: str | None = Field(default=None, alias="STRIPE_WEBHOOK_SECRET")
+    stripe_pro_price_id: str | None = Field(default=None, alias="STRIPE_PRO_PRICE_ID")
     allowed_origins_raw: str = Field(
         default="http://localhost:3000,http://127.0.0.1:3000",
         alias="ALLOWED_ORIGINS",

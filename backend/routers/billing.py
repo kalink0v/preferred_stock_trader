@@ -10,7 +10,6 @@ Track 7: Stripe integration endpoints.
 from __future__ import annotations
 
 import logging
-import os
 from datetime import datetime, timezone
 
 import stripe
@@ -20,6 +19,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user
+from config import settings
 from database import get_db
 from models.user import User
 
@@ -32,7 +32,7 @@ router = APIRouter(prefix="/api/billing", tags=["billing"])
 # ---------------------------------------------------------------------------
 
 def _get_stripe_client() -> stripe.StripeClient:
-    secret_key = os.environ.get("STRIPE_SECRET_KEY", "")
+    secret_key = settings.stripe_secret_key or ""
     if not secret_key:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -42,7 +42,10 @@ def _get_stripe_client() -> stripe.StripeClient:
 
 
 def _get_frontend_url() -> str:
-    return os.environ.get("FRONTEND_URL", "http://localhost:3000")
+    origins = settings.allowed_origins
+    if origins:
+        return origins[0].rstrip("/")
+    return "http://localhost:3000"
 
 
 def _ts_to_datetime(ts: int | None) -> datetime | None:
@@ -63,6 +66,15 @@ class PortalSessionResponse(BaseModel):
     portal_url: str
 
 
+class ConfirmCheckoutRequest(BaseModel):
+    session_id: str
+
+
+class ConfirmCheckoutResponse(BaseModel):
+    subscription_tier: str
+    subscription_valid_until: datetime | None
+
+
 # ---------------------------------------------------------------------------
 # POST /api/billing/create-checkout-session
 # ---------------------------------------------------------------------------
@@ -77,7 +89,7 @@ async def create_checkout_session(
     db: AsyncSession = Depends(get_db),
 ) -> CheckoutSessionResponse:
     sc = _get_stripe_client()
-    price_id = os.environ.get("STRIPE_PRO_PRICE_ID", "")
+    price_id = settings.stripe_pro_price_id or ""
     if not price_id:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -107,7 +119,9 @@ async def create_checkout_session(
             "line_items": [{"price": price_id, "quantity": 1}],
             "subscription_data": {"trial_period_days": 7},
             "allow_promotion_codes": True,
-            "success_url": f"{frontend_url}/pricing?success=true",
+            "success_url": (
+                f"{frontend_url}/pricing?success=true&session_id={{CHECKOUT_SESSION_ID}}"
+            ),
             "cancel_url": f"{frontend_url}/pricing?canceled=true",
         }
     )
@@ -146,6 +160,53 @@ async def portal_session(
     return PortalSessionResponse(portal_url=session.url)
 
 
+@router.post(
+    "/confirm-checkout-session",
+    response_model=ConfirmCheckoutResponse,
+    summary="Confirm checkout success by session id",
+)
+async def confirm_checkout_session(
+    body: ConfirmCheckoutRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ConfirmCheckoutResponse:
+    sc = _get_stripe_client()
+    session = sc.checkout.sessions.retrieve(body.session_id)
+
+    customer_id: str | None = session.get("customer")
+    if not customer_id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Checkout session has no customer.",
+        )
+
+    # Guard against confirming another user's checkout session.
+    if current_user.stripe_customer_id and current_user.stripe_customer_id != customer_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Checkout session does not belong to the current user.",
+        )
+
+    subscription_id: str | None = session.get("subscription")
+    valid_until: datetime | None = None
+    if subscription_id:
+        sub = sc.subscriptions.retrieve(subscription_id)
+        valid_until = _ts_to_datetime(sub.get("current_period_end"))
+
+    current_user.stripe_customer_id = customer_id
+    current_user.subscription_tier = "pro"
+    current_user.stripe_subscription_id = subscription_id
+    current_user.subscription_valid_until = valid_until
+    db.add(current_user)
+    await db.commit()
+
+    logger.info("User %d confirmed checkout session %s", current_user.id, body.session_id)
+    return ConfirmCheckoutResponse(
+        subscription_tier=current_user.subscription_tier,
+        subscription_valid_until=current_user.subscription_valid_until,
+    )
+
+
 # ---------------------------------------------------------------------------
 # POST /api/billing/webhook
 # ---------------------------------------------------------------------------
@@ -160,7 +221,7 @@ async def stripe_webhook(
     db: AsyncSession = Depends(get_db),
     stripe_signature: str | None = Header(default=None, alias="stripe-signature"),
 ) -> dict[str, str]:
-    webhook_secret = os.environ.get("STRIPE_WEBHOOK_SECRET", "")
+    webhook_secret = settings.stripe_webhook_secret or ""
     if not webhook_secret:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -192,8 +253,11 @@ async def stripe_webhook(
     if event_type == "checkout.session.completed":
         await _handle_checkout_completed(db, data_object)
 
-    elif event_type in ("customer.subscription.updated", "invoice.paid"):
+    elif event_type == "customer.subscription.updated":
         await _handle_subscription_updated(db, data_object)
+
+    elif event_type == "invoice.paid":
+        await _handle_invoice_paid(db, data_object)
 
     elif event_type == "customer.subscription.deleted":
         await _handle_subscription_deleted(db, data_object)
@@ -239,7 +303,7 @@ async def _handle_checkout_completed(db: AsyncSession, session_obj: dict) -> Non
     # Retrieve the subscription to get current_period_end.
     valid_until: datetime | None = None
     if subscription_id:
-        secret_key = os.environ.get("STRIPE_SECRET_KEY", "")
+        secret_key = settings.stripe_secret_key or ""
         sc = stripe.StripeClient(secret_key)
         try:
             sub = sc.subscriptions.retrieve(subscription_id)
@@ -293,6 +357,33 @@ async def _handle_subscription_deleted(db: AsyncSession, obj: dict) -> None:
 
     user.subscription_tier = "free"
     user.stripe_subscription_id = None
+    user.subscription_valid_until = None
     db.add(user)
     await db.commit()
     logger.info("User %d downgraded to free (subscription deleted)", user.id)
+
+
+async def _handle_invoice_paid(db: AsyncSession, obj: dict) -> None:
+    customer_id: str | None = obj.get("customer")
+    if not customer_id:
+        return
+
+    user = await _lookup_user_by_customer(db, customer_id)
+    if not user:
+        return
+
+    # invoice.paid indicates the subscription is in good standing; never downgrade here.
+    user.subscription_tier = "pro"
+
+    lines = obj.get("lines", {})
+    data = lines.get("data") if isinstance(lines, dict) else None
+    if isinstance(data, list) and data:
+        first_line = data[0]
+        if isinstance(first_line, dict):
+            period = first_line.get("period")
+            if isinstance(period, dict):
+                user.subscription_valid_until = _ts_to_datetime(period.get("end"))
+
+    db.add(user)
+    await db.commit()
+    logger.info("User %d invoice paid processed", user.id)

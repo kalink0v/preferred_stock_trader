@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib
+from pathlib import Path
 import sys
 
 import pytest
@@ -62,3 +63,16 @@ def test_log_format_rejects_invalid_values(monkeypatch: pytest.MonkeyPatch) -> N
         _load_config_module()
 
     assert "LOG_FORMAT" in str(exc_info.value)
+
+
+def test_env_file_is_resolved_from_backend_directory(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_required_env(monkeypatch)
+    config = _load_config_module()
+
+    env_file = config.Settings.model_config.get("env_file")
+    assert env_file is not None
+
+    env_file_path = Path(str(env_file))
+    assert env_file_path.is_absolute()
+    assert env_file_path.name == ".env"
+    assert env_file_path.parent.name == "backend"

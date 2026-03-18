@@ -17,6 +17,7 @@ export type NavItem = {
   subItems?: NavSubItem[];
   adminOnly?: boolean;
   requiredTier?: "pro";
+  hideForPro?: boolean;
 };
 
 export const NAV_CONFIG: NavItem[] = [
@@ -43,6 +44,7 @@ export const NAV_CONFIG: NavItem[] = [
       { href: "/yield-calculator", label: "Yield Calculator" },
     ],
   },
+  { href: "/pricing", label: "Pricing", hideForPro: true },
 ];
 
 function LockIconSmall() {
@@ -72,7 +74,9 @@ export default function Header() {
   const dropdownRef = useRef<HTMLDivElement>(null);
 
   const visibleLinks = NAV_CONFIG.filter(
-    (link) => !link.adminOnly || session?.user?.isAdmin,
+    (link) =>
+      (!link.adminOnly || session?.user?.isAdmin) &&
+      (!link.hideForPro || !isPro),
   );
 
   const userLabel =

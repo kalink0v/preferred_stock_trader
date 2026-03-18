@@ -8,7 +8,8 @@
     "start": "next start",
     "lint": "eslint .",
     "audit:design-tokens": "node --experimental-strip-types scripts/design-system/extract-style-tokens.ts",
-    "audit:theme": "node scripts/theme-audit.mjs"
+    "audit:theme": "node scripts/theme-audit.mjs",
+    "postinstall": "node scripts/patch-next-auth.cjs"
   },
   "dependencies": {
     "@sentry/nextjs": "^10.43.0",

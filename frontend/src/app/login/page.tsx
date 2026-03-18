@@ -34,21 +34,36 @@ export default function LoginPage() {
     setSubmitting(true);
     setError(null);
 
-    const result = await signIn("credentials", {
-      email,
-      password,
-      redirect: false,
-    });
+    try {
+      const LOGIN_TIMEOUT_MS = 15_000;
+      const result = await Promise.race([
+        signIn("credentials", {
+          email,
+          password,
+          redirect: false,
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () => reject(new Error("Request timed out. Is the backend running?")),
+            LOGIN_TIMEOUT_MS,
+          ),
+        ),
+      ]);
 
-    setSubmitting(false);
+      if (result?.ok) {
+        router.push(callbackUrl);
+        router.refresh();
+        return;
+      }
 
-    if (result?.ok) {
-      router.push(callbackUrl);
-      router.refresh();
-      return;
+      setError("Invalid email or password.");
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Sign-in failed. Check your connection and try again.",
+      );
+    } finally {
+      setSubmitting(false);
     }
-
-    setError("Invalid email or password.");
   };
 
   return (
@@ -66,7 +81,7 @@ export default function LoginPage() {
           Log In
         </h1>
         <p className="mt-2 text-sm text-[var(--ds-text-muted)]">
-          Sign in to access your portfolio, saved screener views, and the yield calculator.
+          Sign in to access your dashboard, screener, and security analysis tools.
         </p>
 
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>

@@ -15,7 +15,7 @@ export default function ScreenerPaywallBanner() {
         </p>
       </div>
       <Link href="/pricing">
-        <Button size="sm">Start free trial</Button>
+        <Button size="sm">Start 7-day free trial</Button>
       </Link>
     </div>
   );

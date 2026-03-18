@@ -1,9 +1,13 @@
 "use client";
 
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useSession } from "next-auth/react";
 import Link from "next/link";
 
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
+import { startCheckout } from "@/lib/billingClient";
 
 export interface PaywallOverlayProps {
   reason?: "unauthenticated" | "free-tier";
@@ -32,15 +36,43 @@ export default function PaywallOverlay({
   reason = "free-tier",
   featureName,
 }: PaywallOverlayProps) {
+  const { data: session } = useSession();
+  const router = useRouter();
+  const [loading, setLoading] = useState(false);
+
   const isUnauthenticated = reason === "unauthenticated";
+
+  // A user has used their trial if they have a past subscriptionValidUntil (downgraded from Pro).
+  const hasUsedTrial =
+    !isUnauthenticated &&
+    !!session?.user?.subscriptionValidUntil &&
+    new Date(session.user.subscriptionValidUntil) < new Date();
 
   const heading = isUnauthenticated ? "Sign in to continue" : "Pro Feature";
   const description = isUnauthenticated
     ? `Create a free account to access ${featureName ?? "this feature"}.`
     : `${featureName ?? "This feature"} is available on the Pro plan. Upgrade to unlock full access.`;
 
-  const ctaLabel = isUnauthenticated ? "Create free account" : "Start 7-day free trial";
-  const ctaHref = isUnauthenticated ? "/register" : "/pricing";
+  async function handleCta() {
+    if (isUnauthenticated) {
+      router.push("/register");
+      return;
+    }
+    setLoading(true);
+    try {
+      await startCheckout(session?.accessToken);
+    } catch {
+      setLoading(false);
+    }
+  }
+
+  const ctaLabel = isUnauthenticated
+    ? "Create free account"
+    : loading
+    ? "Redirecting…"
+    : hasUsedTrial
+    ? "Upgrade to Pro"
+    : "Start 7-day free trial";
 
   return (
     <div className="relative flex min-h-[400px] items-center justify-center">
@@ -57,9 +89,13 @@ export default function PaywallOverlay({
         <p className="mb-6 text-sm text-[var(--ds-text-secondary)]">{description}</p>
 
         <div className="flex flex-col gap-3">
-          <Link href={ctaHref}>
-            <Button className="w-full">{ctaLabel}</Button>
-          </Link>
+          <Button
+            className="w-full"
+            onClick={() => void handleCta()}
+            disabled={loading}
+          >
+            {ctaLabel}
+          </Button>
           <Link
             href="/pricing"
             className="text-sm text-[var(--ds-text-secondary)] hover:text-[var(--ds-text-primary)]"
@@ -70,7 +106,7 @@ export default function PaywallOverlay({
 
         {!isUnauthenticated && (
           <p className="mt-4 text-xs text-[var(--ds-text-muted)]">
-            Already a member? Your account is on the Free plan.
+            You&apos;re currently on the Free plan.
           </p>
         )}
       </Card>

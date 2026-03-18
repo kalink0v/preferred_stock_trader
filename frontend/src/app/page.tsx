@@ -1,6 +1,6 @@
 "use client";
 
-import { apiGet } from "@/lib/apiClient";
+import { apiGet, buildAuthHeaders } from "@/lib/apiClient";
 import {
   Badge,
   Card,
@@ -468,7 +468,7 @@ function BreadthBar({
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function HomePage() {
-  const { status } = useSession();
+  const { data: session, status } = useSession();
   const { isPro } = useSubscription();
   const [breadth, setBreadth] = useState<Breadth | null>(null);
   const [gainers, setGainers] = useState<TopMover[]>([]);
@@ -531,16 +531,21 @@ export default function HomePage() {
       .catch(() => {})
       .finally(() => setLoading((p) => ({ ...p, econ: false })));
 
-    apiGet<NewsPageResponse>("/api/news?limit=10")
-      .then((res) => setNews(res.data))
-      .catch(() => {})
-      .finally(() => setLoading((p) => ({ ...p, news: false })));
+    if (isPro) {
+      const authHeaders = buildAuthHeaders(session?.accessToken);
+      apiGet<NewsPageResponse>("/api/news?limit=10", { headers: authHeaders })
+        .then((res) => setNews(res.data))
+        .catch(() => {})
+        .finally(() => setLoading((p) => ({ ...p, news: false })));
 
-    apiGet<NewsPageResponse>("/api/news/market-moving?limit=5")
-      .then((res) => setMarketMoving(res.data))
-      .catch(() => {})
-      .finally(() => setLoading((p) => ({ ...p, marketMoving: false })));
-  }, []);
+      apiGet<NewsPageResponse>("/api/news/market-moving?limit=5", { headers: authHeaders })
+        .then((res) => setMarketMoving(res.data))
+        .catch(() => {})
+        .finally(() => setLoading((p) => ({ ...p, marketMoving: false })));
+    } else {
+      setLoading((p) => ({ ...p, news: false, marketMoving: false }));
+    }
+  }, [isPro, session]);
 
   const today = new Date().toDateString();
 

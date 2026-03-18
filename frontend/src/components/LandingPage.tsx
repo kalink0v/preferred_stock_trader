@@ -8,6 +8,7 @@ type FeatureCard = {
   title: string;
   description: string;
   href: string;
+  isPro?: boolean;
 };
 
 // ── Sub-components ────────────────────────────────────────────────────────────
@@ -15,11 +16,6 @@ type FeatureCard = {
 function HeroSection() {
   return (
     <section className="flex flex-col items-center justify-center px-6 py-20 text-center">
-      {/* Eyebrow badge — no "info" variant exists; using "neutral" */}
-      <Badge variant="neutral" className="mb-4 px-3 py-1 text-xs uppercase tracking-widest">
-        Beta
-      </Badge>
-
       <h1 className="max-w-3xl text-4xl font-bold tracking-tight text-[var(--ds-text-primary)] sm:text-5xl">
         Preferred Stock Research Platform
       </h1>
@@ -44,7 +40,7 @@ function HeroSection() {
       </div>
 
       <p className="mt-6 text-xs text-[var(--ds-text-muted)]">
-        No credit card required. Free access during beta.
+        Create a free account to get started. Upgrade to Pro for full access.
       </p>
     </section>
   );
@@ -79,6 +75,7 @@ function FeaturesGrid() {
       description:
         "News articles and SEC filings automatically classified for market impact (High / Medium / Low) with AI-generated rationale, expected price move direction, and affected tickers. Updated every 5 minutes.",
       href: "/news",
+      isPro: true,
     },
     {
       icon: "🏦",
@@ -86,6 +83,7 @@ function FeaturesGrid() {
       description:
         "Daily holdings data from 14 ETFs across 5 fund providers: iShares, Invesco, First Trust, and others. Know exactly which funds hold each security and at what weight.",
       href: "/etf-holdings",
+      isPro: true,
     },
     {
       icon: "📅",
@@ -93,6 +91,7 @@ function FeaturesGrid() {
       description:
         "Upcoming ex-dividend dates, payment dates, and earnings reports for parent companies of preferred issuers. Portfolio yield tracking with P&L and XIRR on your positions.",
       href: "/calendar",
+      isPro: true,
     },
   ];
 
@@ -111,6 +110,11 @@ function FeaturesGrid() {
               <h3 className="text-sm font-semibold text-[var(--ds-text-primary)]">
                 {f.title}
               </h3>
+              {f.isPro && (
+                <Badge variant="status" className="ml-auto shrink-0 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
+                  Pro
+                </Badge>
+              )}
             </div>
             <p className="text-sm text-[var(--ds-text-secondary)] leading-relaxed flex-1">
               {f.description}
@@ -159,7 +163,7 @@ function CtaSection() {
         Start researching preferred securities
       </h2>
       <p className="mt-3 max-w-md text-sm text-[var(--ds-text-secondary)]">
-        Free access during beta. No credit card required.
+        Free access to screener and security analysis. Upgrade to Pro for news, SEC filings, portfolio tools, and more.
       </p>
       <div className="mt-6 flex flex-wrap items-center justify-center gap-4">
         <Link href="/register">
@@ -168,10 +172,10 @@ function CtaSection() {
           </Button>
         </Link>
         <Link
-          href="/screener"
+          href="/pricing"
           className="text-sm text-[var(--ds-text-accent)] hover:opacity-80"
         >
-          Browse as guest →
+          View features →
         </Link>
       </div>
     </section>

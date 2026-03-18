@@ -6,6 +6,8 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
 import { apiDelete, apiGet, apiPost, buildAuthHeaders } from "@/lib/apiClient";
+import { useSubscription } from "@/hooks/useSubscription";
+import PaywallOverlay from "@/components/PaywallOverlay";
 import DetailBreadcrumb from "@/components/DetailBreadcrumb";
 import {
   Badge,
@@ -694,7 +696,7 @@ type RelatedSecuritiesResponse = {
   data: RelatedSecurity[];
 };
 
-function RelatedSecuritiesSection({ sec }: { sec: SecurityDetail }) {
+function RelatedSecuritiesSection({ sec, accessToken }: { sec: SecurityDetail; accessToken?: string }) {
   const router = useRouter();
   const [related, setRelated] = useState<RelatedSecurity[]>([]);
   const [loading, setLoading] = useState(true);
@@ -706,7 +708,8 @@ function RelatedSecuritiesSection({ sec }: { sec: SecurityDetail }) {
       return;
     }
     apiGet<RelatedSecuritiesResponse>(
-      `/api/securities?common_stock=${encodeURIComponent(sec.common_stock_symbol)}&limit=50&sort=symbol&order=asc`
+      `/api/securities?common_stock=${encodeURIComponent(sec.common_stock_symbol)}&limit=50&sort=symbol&order=asc`,
+      { headers: buildAuthHeaders(accessToken) }
     )
       .then((d) => setRelated(d.data))
       .catch((e: Error) => setError(e.message))
@@ -1047,7 +1050,8 @@ function NewsArticleCard({ article }: { article: NewsItem }) {
   );
 }
 
-function NewsSection({ sec }: { sec: SecurityDetail }) {
+function NewsSection({ sec, accessToken }: { sec: SecurityDetail; accessToken?: string }) {
+  const { isPro } = useSubscription();
   const [allArticles, setAllArticles] = useState<NewsItem[]>([]);
   const [mmTotal, setMmTotal] = useState(0);
   const [marketMoving, setMarketMoving] = useState(false);
@@ -1055,6 +1059,10 @@ function NewsSection({ sec }: { sec: SecurityDetail }) {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isPro) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     const sym = encodeURIComponent(sec.symbol);
@@ -1062,22 +1070,35 @@ function NewsSection({ sec }: { sec: SecurityDetail }) {
       ? `/api/news/market-moving?symbol=${sym}&limit=5`
       : `/api/news?symbol=${sym}&limit=5`;
 
-    apiGet<NewsPreviewResponse>(url)
+    apiGet<NewsPreviewResponse>(url, { headers: buildAuthHeaders(accessToken) })
       .then((d) => {
         setAllArticles(d.data);
         if (marketMoving) setMmTotal(d.total ?? 0);
       })
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [sec.symbol, marketMoving]);
+  }, [sec.symbol, marketMoving, accessToken, isPro]);
 
   // Fetch mm count separately once so we can show the badge on the toggle
   const [mmCount, setMmCount] = useState<number | null>(null);
   useEffect(() => {
-    apiGet<NewsPreviewResponse>(`/api/news/market-moving?symbol=${encodeURIComponent(sec.symbol)}&limit=1`)
+    if (!isPro) return;
+    apiGet<NewsPreviewResponse>(`/api/news/market-moving?symbol=${encodeURIComponent(sec.symbol)}&limit=1`, {
+      headers: buildAuthHeaders(accessToken),
+    })
       .then((d) => setMmCount(d.total ?? 0))
       .catch(() => setMmCount(null));
-  }, [sec.symbol]);
+  }, [sec.symbol, accessToken, isPro]);
+
+  // Non-pro: show paywall inline
+  if (!isPro) {
+    return (
+      <Card className="flex h-full flex-col px-6 py-5" variant="default">
+        <SectionHeading heading="News" subtitle="Latest issuer and parent-company coverage" className="mb-4" />
+        <PaywallOverlay reason="free-tier" featureName="News" />
+      </Card>
+    );
+  }
 
   const displayArticles = allArticles;
   const headerActions = (
@@ -1155,19 +1176,35 @@ function NewsSection({ sec }: { sec: SecurityDetail }) {
   );
 }
 
-function SecFilingsSection({ sec }: { sec: SecurityDetail }) {
+function SecFilingsSection({ sec, accessToken }: { sec: SecurityDetail; accessToken?: string }) {
+  const { isPro } = useSubscription();
   const [filings, setFilings] = useState<FilingItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isPro) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
-    apiGet<FilingsPreviewResponse>(`/api/edgar/filings?symbol=${encodeURIComponent(sec.symbol)}&limit=5`)
+    apiGet<FilingsPreviewResponse>(`/api/edgar/filings?symbol=${encodeURIComponent(sec.symbol)}&limit=5`, {
+      headers: buildAuthHeaders(accessToken),
+    })
       .then((d) => setFilings(d.filings))
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [sec.symbol]);
+  }, [sec.symbol, accessToken, isPro]);
+
+  if (!isPro) {
+    return (
+      <Card className="h-full px-6 py-5" variant="default">
+        <SectionHeading heading="SEC Filings" subtitle="Recent issuer filings from the SEC feed" className="mb-4" />
+        <PaywallOverlay reason="free-tier" featureName="SEC Filings" />
+      </Card>
+    );
+  }
 
   return (
     <Card className="h-full px-6 py-5" variant="default">
@@ -1824,6 +1861,8 @@ function CommentsSection({ sec }: { sec: SecurityDetail }) {
 export default function SecurityDetailPage() {
   const params = useParams<{ symbol: string }>();
   const symbol = params?.symbol ?? "";
+  const { data: session } = useSession();
+  const accessToken = session?.accessToken;
 
   const [data, setData] = useState<SecurityDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -1833,11 +1872,13 @@ export default function SecurityDetailPage() {
     if (!symbol) return;
     setLoading(true);
     setError(null);
-    apiGet<SecurityDetail>(`/api/securities/${encodeURIComponent(symbol)}`)
+    apiGet<SecurityDetail>(`/api/securities/${encodeURIComponent(symbol)}`, {
+      headers: buildAuthHeaders(accessToken),
+    })
       .then((d) => setData(d))
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [symbol]);
+  }, [symbol, accessToken]);
 
   return (
     <PageShell variant="detail">
@@ -1858,7 +1899,9 @@ export default function SecurityDetailPage() {
             onClick={() => {
               setLoading(true);
               setError(null);
-              apiGet<SecurityDetail>(`/api/securities/${encodeURIComponent(symbol)}`)
+              apiGet<SecurityDetail>(`/api/securities/${encodeURIComponent(symbol)}`, {
+                headers: buildAuthHeaders(accessToken),
+              })
                 .then((d) => setData(d))
                 .catch((e: Error) => setError(e.message))
                 .finally(() => setLoading(false));
@@ -1881,7 +1924,7 @@ export default function SecurityDetailPage() {
           {/* Row 1: Hero + Related */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_minmax(0,0.65fr)]">
             <HeroSection sec={data} />
-            <RelatedSecuritiesSection sec={data} />
+            <RelatedSecuritiesSection sec={data} accessToken={accessToken} />
           </div>
 
           {/* Row 2: Chart */}
@@ -1889,8 +1932,8 @@ export default function SecurityDetailPage() {
 
           {/* Row 3: News + SEC Filings */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-            <NewsSection sec={data} />
-            <SecFilingsSection sec={data} />
+            <NewsSection sec={data} accessToken={accessToken} />
+            <SecFilingsSection sec={data} accessToken={accessToken} />
           </div>
 
           {/* Row 4: Yield Breakdown | Dividends */}

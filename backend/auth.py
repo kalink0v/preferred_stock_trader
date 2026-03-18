@@ -120,7 +120,7 @@ def require_tier(minimum_tier: str = "pro"):
     """
 
     async def dependency(user: User = Depends(get_current_user)) -> User:
-        if not os.environ.get("STRIPE_SECRET_KEY"):
+        if not settings.stripe_secret_key:
             return user
 
         effective = user.effective_tier

@@ -121,8 +121,7 @@ export default function RegisterPage() {
           Create Your Account
         </h1>
         <p className="mt-2 text-sm text-[var(--ds-text-muted)]">
-          Join the Preferred Stock Trader research platform. Free access during beta — save
-          screener views, track your portfolio, and use the yield calculator.
+          Create your account to access the screener, security analysis, and market data. Upgrade to Pro for news, SEC filings, portfolio, and more.
         </p>
 
         <form className="mt-6 space-y-4" onSubmit={handleSubmit}>

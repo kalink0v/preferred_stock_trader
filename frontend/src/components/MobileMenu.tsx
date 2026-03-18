@@ -7,6 +7,7 @@ import { signOut, useSession } from "next-auth/react";
 import ThemeToggle from "@/components/ThemeToggle";
 import GlobalSearch from "@/components/GlobalSearch";
 import { NAV_CONFIG } from "@/components/Header";
+import { useSubscription } from "@/hooks/useSubscription";
 
 interface MobileMenuProps {
   isOpen: boolean;
@@ -16,6 +17,7 @@ interface MobileMenuProps {
 export default function MobileMenu({ isOpen, onClose }: MobileMenuProps) {
   const pathname = usePathname();
   const { data: session, status } = useSession();
+  const { isPro } = useSubscription();
 
   // Store the pathname at mount time so we can detect actual navigation
   const openedAtPathname = useRef(pathname);
@@ -85,7 +87,7 @@ export default function MobileMenu({ isOpen, onClose }: MobileMenuProps) {
 
         {/* Nav links */}
         <nav className="flex flex-col px-2 py-2">
-          {NAV_CONFIG.map((item) => {
+          {NAV_CONFIG.filter((item) => !item.hideForPro || !isPro).map((item) => {
             if (item.subItems) {
               return (
                 <div key={item.href} className="mb-1">

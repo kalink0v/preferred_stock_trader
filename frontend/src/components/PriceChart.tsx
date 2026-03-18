@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useSession } from "next-auth/react";
 import {
   createChart,
   createSeriesMarkers,
@@ -17,7 +18,7 @@ import {
   type Time,
   type SeriesMarker,
 } from "lightweight-charts";
-import { apiGet } from "@/lib/apiClient";
+import { apiGet, buildAuthHeaders } from "@/lib/apiClient";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -422,6 +423,7 @@ type Props = {
 
 export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const { data: session } = useSession();
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const lineSeriesRef = useRef<ISeriesApi<"Line"> | null>(null);
@@ -454,10 +456,12 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
   // Fetch news markers when symbol or range changes (39.29)
   useEffect(() => {
     if (!symbol || externalMarkers !== undefined) return; // skip if parent is providing markers
-    apiGet<ChartMarkersApiResponse>(`/api/news/chart-markers?symbol=${encodeURIComponent(symbol)}`)
+    apiGet<ChartMarkersApiResponse>(`/api/news/chart-markers?symbol=${encodeURIComponent(symbol)}`, {
+      headers: buildAuthHeaders(session?.accessToken),
+    })
       .then((d) => setFetchedMarkers(d.markers))
       .catch(() => setFetchedMarkers([])); // silent fail — chart renders fine without markers
-  }, [symbol, range, externalMarkers]);
+  }, [symbol, range, externalMarkers, session]);
 
   // Initialize chart once
   useEffect(() => {
