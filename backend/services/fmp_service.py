@@ -202,9 +202,13 @@ class FMPEconomicEvent:
     event: str
     date: datetime | None
     country: str | None
+    currency: str | None
     actual: float | None
     previous: float | None
     estimate: float | None
+    change: float | None
+    impact: str | None
+    change_percentage: float | None
 
 
 @dataclass(frozen=True)
@@ -876,9 +880,13 @@ class FMPService:
                     event=event_name,
                     date=self._to_datetime(row.get("date")),
                     country=self._to_str_or_none(row.get("country")),
+                    currency=self._to_str_or_none(row.get("currency")),
                     actual=self._to_float(row.get("actual")),
                     previous=self._to_float(row.get("previous")),
                     estimate=self._to_float(row.get("estimate")),
+                    change=self._to_float(row.get("change")),
+                    impact=self._to_str_or_none(row.get("impact")),
+                    change_percentage=self._to_float(row.get("changePercentage") or row.get("change_percent")),
                 )
             )
         return events

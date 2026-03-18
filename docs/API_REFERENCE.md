@@ -32,7 +32,7 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 14. [Admin (43 endpoints)](#admin)
 15. [Utility (3 endpoints)](#utility)
 
-**Total: 93 endpoints** (92 router + 1 yield calculator that replaced an earlier count)
+**Total: 94 endpoints** (91 router + 3 utility)
 
 ---
 
@@ -49,8 +49,9 @@ Router prefix: `/api` | Tag: `dashboard` | File: `backend/routers/dashboard.py`
 | GET | `/api/calendar/dividends` | None | Monthly dividend calendar |
 | GET | `/api/calendar/earnings` | None | Nearest upcoming earnings reports for parent companies |
 | GET | `/api/calendar/earnings/month` | None | Monthly earnings calendar |
+| GET | `/api/calendar/economic` | None | Monthly economic calendar grouped by date for Calendars page |
 | GET | `/api/benchmarks` | None | Latest benchmark rates (SOFR, SOFR3M, TY5Y, TY10Y, PRIME) |
-| GET | `/api/economic-calendar` | None | Upcoming macro economic events from FMP |
+| GET | `/api/economic-calendar` | None | Upcoming macro economic events from FMP (dashboard widget) |
 
 ### Parameters
 
@@ -94,6 +95,15 @@ Router prefix: `/api` | Tag: `dashboard` | File: `backend/routers/dashboard.py`
 |-------|------|---------|-------------|
 | `year` | query int | required | 2000--2100 |
 | `month` | query int | required | 1--12 |
+
+**GET /api/calendar/economic**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `year` | query int | required | 2000--2100 |
+| `month` | query int | required | 1--12 |
+
+Returns monthly macro economic events grouped by date. Powers the Calendars page Economic Calendar tab. Response shape: `{ year, month, events }` where `events` is a map of `YYYY-MM-DD` to arrays of event objects with `time`, `event`, `country`, `currency`, `previous`, `estimate`, `actual`, `change`, `impact`, and `change_percentage`. Within each day, US events are sorted first, and `change` / `change_percentage` are derived from `actual` vs `estimate` when both values are present.
 
 ---
 

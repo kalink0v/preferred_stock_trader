@@ -42,7 +42,7 @@ graph TB
     end
 
     subgraph "Backend (FastAPI)"
-        API[FastAPI Routers<br/>14 modules, 92 endpoints]
+        API[FastAPI Routers<br/>14 modules, 91 router endpoints]
         Auth[JWT Verification<br/>+ Tier Gating]
         Scheduler[APScheduler<br/>12 cron jobs]
         Services[19 Service Modules]
@@ -125,7 +125,7 @@ graph TB
 │   │   └── scheduler_override.py   # Admin job pause/cron overrides
 │   │
 │   ├── routers/                    # API route modules
-│   │   ├── dashboard.py            # 9 endpoints: charts, breadth, top movers, benchmarks
+│   │   ├── dashboard.py            # 10 endpoints: charts, breadth, top movers, benchmarks, calendars
 │   │   ├── auth.py                 # 6 endpoints: login, register, profile, password
 │   │   ├── billing.py              # 4 endpoints: checkout, portal, confirm, webhook
 │   │   ├── securities.py           # 5 endpoints: list, detail, search, prices
@@ -496,11 +496,11 @@ TLS bootstrap uses a two-phase approach: `nginx_bootstrap` (HTTP-only profile) s
 
 ## API Organization
 
-The backend exposes 92 endpoints across 14 routers, all under the `/api` prefix:
+The backend exposes 91 router endpoints across 14 routers, all under the `/api` prefix:
 
 | Router | Endpoints | Auth | Tier | Purpose |
 |--------|-----------|------|------|---------|
-| `dashboard` | 9 | Mixed | Free | Charts, breadth, top movers, benchmarks, calendar |
+| `dashboard` | 10 | Mixed | Free | Charts, breadth, top movers, benchmarks, dividend/earnings/economic calendar data |
 | `auth` | 6 | None/Auth | -- | Login, register, profile, password change |
 | `billing` | 4 | Auth | -- | Stripe checkout, portal, webhook |
 | `securities` | 5 | Auth | Free | Security list, detail, search |
@@ -515,4 +515,4 @@ The backend exposes 92 endpoints across 14 routers, all under the `/api` prefix:
 | `groups` | 1 | None | -- | Security grouping data |
 | `admin` | 43 | Admin | -- | Full admin CRUD, job control, overrides |
 
-Plus 3 utility endpoints on the app root: `/health`, `/api/test`, `/api/db-check`.
+Plus 3 utility endpoints on the app root: `/health`, `/api/test`, `/api/db-check` for 94 total HTTP endpoints.

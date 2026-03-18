@@ -30,6 +30,7 @@ from models.dividend import Dividend
 from models.price import Price
 from models.price_history import PriceHistory
 from models.security import Security
+from services.api_cache import get_api_cache
 from services.fmp_service import FMPService, FMPServiceError
 
 logger = logging.getLogger(__name__)
@@ -188,6 +189,25 @@ class EconomicEventItem(BaseModel):
     previous: float | None
     estimate: float | None
     actual: float | None
+
+
+class CalendarEconomicEvent(BaseModel):
+    time: str | None
+    event: str
+    country: str | None
+    currency: str | None
+    previous: float | None
+    estimate: float | None
+    actual: float | None
+    change: float | None
+    impact: str | None
+    change_percentage: float | None
+
+
+class CalendarEconomicResponse(BaseModel):
+    year: int
+    month: int
+    events: dict[str, list[CalendarEconomicEvent]]
 
 
 # ---------------------------------------------------------------------------
@@ -810,6 +830,85 @@ def _clean_company_name(raw: str | None) -> str | None:
     return cleaned or raw
 
 
+def _actual_vs_estimate_change_percentage(
+    actual: float | None,
+    estimate: float | None,
+) -> float | None:
+    if actual is None or estimate is None or estimate == 0:
+        return None
+    return round(((actual - estimate) / abs(estimate)) * 100, 4)
+
+
+def _actual_vs_estimate_change(
+    actual: float | None,
+    estimate: float | None,
+    fallback_change: float | None,
+) -> float | None:
+    if actual is not None and estimate is not None:
+        return round(actual - estimate, 4)
+    return fallback_change
+
+
+def _economic_country_priority(country: str | None) -> int:
+    normalized = (country or "").strip().upper()
+    return 0 if normalized in {"US", "USA"} else 1
+
+
+def _economic_impact_priority(impact: str | None) -> int:
+    return {
+        "HIGH": 0,
+        "MEDIUM": 1,
+        "LOW": 2,
+    }.get((impact or "").strip().upper(), 3)
+
+
+def _build_calendar_economic_response(
+    events: list,
+    *,
+    year: int,
+    month: int,
+) -> CalendarEconomicResponse:
+    events_by_date: dict[str, list[CalendarEconomicEvent]] = {}
+
+    for ev in events:
+        if ev.date is None:
+            continue
+
+        ev_date = ev.date.date() if isinstance(ev.date, datetime) else ev.date
+        if ev_date.year != year or ev_date.month != month:
+            continue
+
+        date_str = ev_date.isoformat()
+        time_str = ev.date.strftime("%H:%M") if isinstance(ev.date, datetime) else None
+        items = events_by_date.setdefault(date_str, [])
+        items.append(
+            CalendarEconomicEvent(
+                time=time_str,
+                event=ev.event,
+                country=ev.country,
+                currency=ev.currency,
+                previous=ev.previous,
+                estimate=ev.estimate,
+                actual=ev.actual,
+                change=_actual_vs_estimate_change(ev.actual, ev.estimate, ev.change),
+                impact=ev.impact,
+                change_percentage=_actual_vs_estimate_change_percentage(ev.actual, ev.estimate),
+            )
+        )
+
+    for items in events_by_date.values():
+        items.sort(
+            key=lambda item: (
+                _economic_country_priority(item.country),
+                _economic_impact_priority(item.impact),
+                item.time or "99:99",
+                item.event.lower(),
+            )
+        )
+
+    return CalendarEconomicResponse(year=year, month=month, events=dict(sorted(events_by_date.items())))
+
+
 @router.get("/calendar/earnings/month", response_model=CalendarEarningsResponse)
 async def get_calendar_earnings_month(
     year: int = Query(..., ge=2000, le=2100),
@@ -997,3 +1096,39 @@ async def get_economic_calendar() -> list[EconomicEventItem]:
 
     result.sort(key=lambda e: (e.date or "", e.time or ""))
     return result[:20]
+
+
+# ---------------------------------------------------------------------------
+# GET /api/calendar/economic  — full economic calendar for Calendars page tab
+# ---------------------------------------------------------------------------
+
+@router.get("/calendar/economic", response_model=CalendarEconomicResponse)
+async def get_calendar_economic(
+    year: int = Query(..., ge=2000, le=2100),
+    month: int = Query(..., ge=1, le=12),
+) -> CalendarEconomicResponse:
+    """
+    Returns monthly macro economic events grouped by date.
+    Powers the Calendars page Economic Calendar tab.
+    Proxies FMP's /stable/economic-calendar endpoint.
+    US events are sorted first within each day, then by impact and time.
+    """
+    cache = get_api_cache()
+    cache_key = f"api:calendar:economic:{year}:{month}"
+    cached_payload = cache.get_json(cache_key)
+    if isinstance(cached_payload, dict):
+        return CalendarEconomicResponse.model_validate(cached_payload)
+
+    fmp = _get_fmp()
+    if fmp is None:
+        return CalendarEconomicResponse(year=year, month=month, events={})
+
+    try:
+        events = fmp.fetch_economic_calendar()
+    except FMPServiceError as exc:
+        logger.warning("FMP economic calendar error: %s", exc)
+        return CalendarEconomicResponse(year=year, month=month, events={})
+
+    response = _build_calendar_economic_response(events, year=year, month=month)
+    cache.set_json(cache_key, response.model_dump(mode="json"), ttl_seconds=900)
+    return response

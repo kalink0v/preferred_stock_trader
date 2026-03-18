@@ -87,9 +87,9 @@ function FeaturesGrid() {
     },
     {
       icon: "📅",
-      title: "Dividend & Earnings Calendar",
+      title: "Calendars",
       description:
-        "Upcoming ex-dividend dates, payment dates, and earnings reports for parent companies of preferred issuers. Portfolio yield tracking with P&L and XIRR on your positions.",
+        "Dividend ex-dates, earnings reports for parent companies, and economic events (FOMC, CPI, jobs). Portfolio yield tracking with P&L and XIRR on your positions.",
       href: "/calendar",
       isPro: true,
     },

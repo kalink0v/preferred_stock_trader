@@ -36,7 +36,7 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 | `/groups` | Yes | -- | Free | -- |
 | `/news` | Yes | PaywallOverlay | Pro | Full page paywall |
 | `/sec-filings` | Yes | PaywallOverlay | Pro | Full page paywall |
-| `/calendar` | Yes | PaywallOverlay | Pro | Full page paywall |
+| `/calendar` | Yes | PaywallOverlay | Pro | Full page paywall (Calendars) |
 | `/etf-holdings` | Yes | RequireAuth + PaywallOverlay | Pro | Full page paywall |
 | `/portfolio` | Yes | RequireAuth + PaywallOverlay | Pro | Full page paywall |
 | `/yield-calculator` | Yes | RequireAuth + PaywallOverlay | Pro | Full page paywall |
@@ -251,19 +251,25 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 
 ---
 
-### `/calendar` -- Dividend & Earnings Calendar
+### `/calendar` -- Calendars (Dividend, Earnings, Economic)
 
 | | |
 |---|---|
 | **File** | `frontend/src/app/calendar/page.tsx` |
 | **Tier** | Pro (middleware auth + PaywallOverlay) |
-| **Purpose** | Monthly calendar view of dividend ex-dates and earnings report dates. Navigate by month with previous/next controls. |
+| **Purpose** | Three-tab calendar page: (1) Dividend Calendar — monthly view of ex-dividend dates with month navigation; (2) Earnings Calendar — earnings report dates for parent companies of preferred issuers; (3) Economic Calendar — monthly macro economic events from FMP rendered in the same expandable calendar-grid pattern, with US events prioritized within each day. |
 
 **Key components:** `PaywallOverlay`, `Card`, `Badge`, `Table`, `Button`
+
+**Tab structure:**
+- **Dividend Calendar** — 5-column weekday grid, accordion per date with symbol, amount, CY, pay date, frequency
+- **Earnings Calendar** — Same grid layout; events show company name, sector, EPS metrics, preferred symbols
+- **Economic Calendar** — Same grid layout; day expansion shows time, event, country, currency, impact, previous, estimate, actual, and surprise metrics vs estimate. US events are shown first, with other countries treated as secondary events.
 
 **Backend endpoints:**
 - `GET /api/calendar/dividends?year=...&month=...`
 - `GET /api/calendar/earnings/month?year=...&month=...`
+- `GET /api/calendar/economic?year=...&month=...`
 
 ---
 

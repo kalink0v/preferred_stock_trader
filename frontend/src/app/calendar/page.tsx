@@ -17,6 +17,7 @@ import PaywallOverlay from "@/components/PaywallOverlay";
 const TABS = [
   { id: "dividends" as const, label: "Dividend Calendar" },
   { id: "earnings" as const, label: "Earnings Calendar" },
+  { id: "economic" as const, label: "Economic Calendar" },
 ];
 
 // ---------------------------------------------------------------------------
@@ -60,6 +61,29 @@ type CalendarEarningsResponse = {
 };
 
 // ---------------------------------------------------------------------------
+// Types — Economic Calendar
+// ---------------------------------------------------------------------------
+
+type EconomicCalendarEvent = {
+  time: string | null;
+  event: string;
+  country: string | null;
+  currency: string | null;
+  previous: number | null;
+  estimate: number | null;
+  actual: number | null;
+  change: number | null;
+  impact: string | null;
+  change_percentage: number | null;
+};
+
+type CalendarEconomicResponse = {
+  year: number;
+  month: number;
+  events: Record<string, EconomicCalendarEvent[]>;
+};
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
@@ -95,6 +119,36 @@ function formatSurprise(s: number | null): { text: string; cls: string } {
   const cls = s > 0 ? "text-[var(--ds-financial-gain)]" : s < 0 ? "text-[var(--ds-financial-loss)]" : "text-[var(--ds-text-muted)]";
   return { text, cls };
 }
+
+function formatEconomicValue(v: number | null): string {
+  if (v == null) return "—";
+  return v.toLocaleString("en-US", { maximumFractionDigits: 4 });
+}
+
+function formatChange(v: number | null): { text: string; cls: string } {
+  if (v == null) return { text: "—", cls: "text-[var(--ds-text-muted)]" };
+  const text = v > 0 ? `+${v.toFixed(4)}` : v.toFixed(4);
+  const cls = v > 0 ? "text-[var(--ds-financial-gain)]" : v < 0 ? "text-[var(--ds-financial-loss)]" : "text-[var(--ds-text-muted)]";
+  return { text, cls };
+}
+
+function formatChangePct(v: number | null): { text: string; cls: string } {
+  if (v == null) return { text: "—", cls: "text-[var(--ds-text-muted)]" };
+  const text = `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
+  const cls = v > 0 ? "text-[var(--ds-financial-gain)]" : v < 0 ? "text-[var(--ds-financial-loss)]" : "text-[var(--ds-text-muted)]";
+  return { text, cls };
+}
+
+function isPrimaryEconomicCountry(country: string | null): boolean {
+  const normalized = (country ?? "").trim().toUpperCase();
+  return normalized === "US" || normalized === "USA";
+}
+
+const IMPACT_BADGE_CLASS: Record<string, string> = {
+  High: "bg-[var(--ds-bg-card-elevated)] text-[var(--ds-status-error)] border border-[var(--ds-status-error)]",
+  Medium: "bg-[var(--ds-bg-card-elevated)] text-[var(--ds-status-warning)] border border-[var(--ds-status-warning)]",
+  Low: "bg-[var(--ds-bg-card-elevated)] text-[var(--ds-text-muted)] border border-[var(--ds-border-muted)]",
+};
 
 // Compute days away from today for a date string
 function daysFromToday(dateStr: string, todayStr: string): number {
@@ -360,6 +414,136 @@ function EarningsDaySection({
 }
 
 // ---------------------------------------------------------------------------
+// Economic day accordion
+// ---------------------------------------------------------------------------
+
+function EconomicDaySection({
+  dateStr,
+  events,
+  defaultOpen,
+  todayStr,
+  tomorrowStr,
+}: {
+  dateStr: string;
+  events: EconomicCalendarEvent[];
+  defaultOpen: boolean;
+  todayStr: string;
+  tomorrowStr: string;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const tier = getDayTier(dateStr, todayStr, tomorrowStr);
+  const days = daysFromToday(dateStr, todayStr);
+
+  return (
+    <Card className="overflow-hidden">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className={`flex w-full items-center justify-between px-4 py-2.5 text-left transition-colors ${TIER_HEADER_BG[tier]}`}
+      >
+        <div className="flex items-center gap-3">
+          <span className={`text-base font-semibold ${TIER_DATE_COLOR[tier]}`}>
+            {formatDateLabel(dateStr)}
+          </span>
+          {tier === "today" && <Badge variant="status" className="text-xs">Today</Badge>}
+          {tier === "tomorrow" && <Badge variant="status" className="text-xs">Tomorrow</Badge>}
+          {tier === "soon" && (
+            <Badge variant="category" className="text-xs">In {days} days</Badge>
+          )}
+        </div>
+        <div className="flex items-center gap-3">
+          <span className="text-sm text-[var(--ds-text-muted)]">{events.length} events</span>
+          <span className={`text-base transition-transform duration-200 text-[var(--ds-text-muted)] ${open ? "rotate-180" : ""}`}>▾</span>
+        </div>
+      </button>
+
+      {open && (
+        <div className="divide-y divide-[var(--ds-border-muted)]">
+          {events.map((ev) => {
+            const changeFmt = formatChange(ev.change);
+            const changePctFmt = formatChangePct(ev.change_percentage);
+            const impactCls = IMPACT_BADGE_CLASS[ev.impact ?? ""] ?? IMPACT_BADGE_CLASS.Low;
+            const primary = isPrimaryEconomicCountry(ev.country);
+
+            return (
+              <div
+                key={`${ev.time ?? "na"}-${ev.country ?? "na"}-${ev.event}`}
+                className={`px-4 py-3 transition-colors hover:bg-[var(--ds-bg-card-elevated)] ${tier === "past" ? "opacity-70" : ""}`}
+              >
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="min-w-[4.25rem] text-base font-bold text-[var(--ds-text-primary)]">
+                    {ev.time ?? "—"}
+                  </span>
+                  <span className="text-base font-semibold text-[var(--ds-text-primary)]">
+                    {ev.event}
+                  </span>
+                  {primary && (
+                    <Badge variant="status" className="ml-auto text-xs">
+                      Primary
+                    </Badge>
+                  )}
+                </div>
+
+                <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                  <Badge variant={primary ? "ticker" : "category"} className="text-xs">
+                    {ev.country ?? "—"}
+                  </Badge>
+                  {ev.currency && (
+                    <Badge variant="category" className="text-xs">
+                      {ev.currency}
+                    </Badge>
+                  )}
+                  <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${impactCls}`}>
+                    {ev.impact ?? "—"}
+                  </span>
+                  {!primary && (
+                    <span className="text-xs text-[var(--ds-text-muted)]">
+                      Secondary market
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-3 grid grid-cols-1 gap-x-5 gap-y-2 text-sm sm:grid-cols-2 md:grid-cols-5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[var(--ds-text-muted)]">Prev</span>
+                    <span className="tabular-nums font-medium text-[var(--ds-text-secondary)]">
+                      {formatEconomicValue(ev.previous)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[var(--ds-text-muted)]">Est</span>
+                    <span className="tabular-nums font-medium text-[var(--ds-text-accent)]">
+                      {formatEconomicValue(ev.estimate)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[var(--ds-text-muted)]">Act</span>
+                    <span className="tabular-nums font-medium text-[var(--ds-text-primary)]">
+                      {formatEconomicValue(ev.actual)}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[var(--ds-text-muted)]">Vs Est</span>
+                    <span className={`tabular-nums font-medium ${changeFmt.cls}`}>
+                      {changeFmt.text}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[var(--ds-text-muted)]">Vs Est %</span>
+                    <span className={`tabular-nums font-medium ${changePctFmt.cls}`}>
+                      {changePctFmt.text}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Month navigation helper
 // ---------------------------------------------------------------------------
 
@@ -428,7 +612,6 @@ function MonthNav({
 }) {
   const now = new Date();
   const currentYear = now.getFullYear();
-  const currentMonth = now.getMonth() + 1;
 
   const prev = stepMonth(year, month, -1);
   const next = stepMonth(year, month, 1);
@@ -482,20 +665,23 @@ function CalendarGrid({
   tab,
   dividendEvents,
   earningsEvents,
+  economicEvents,
   todayStr,
   tomorrowStr,
 }: {
   year: number;
   month: number;
-  tab: "dividends" | "earnings";
+  tab: "dividends" | "earnings" | "economic";
   dividendEvents: Record<string, CalendarDividendEvent[]> | null;
   earningsEvents: Record<string, CalendarEarningsEvent[]> | null;
+  economicEvents: Record<string, EconomicCalendarEvent[]> | null;
   todayStr: string;
   tomorrowStr: string;
 }) {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const weeks = useMemo(() => buildWeeks(year, month), [year, month]);
-  const events = tab === "dividends" ? dividendEvents : earningsEvents;
+  const events =
+    tab === "dividends" ? dividendEvents : tab === "earnings" ? earningsEvents : economicEvents;
 
   const handleCellClick = (dateStr: string | null) => {
     if (!dateStr) return;
@@ -554,7 +740,7 @@ function CalendarGrid({
                     <span className="block text-sm font-semibold">{dayNum}</span>
                     {count > 0 && (
                       <span className="mt-0.5 block text-[10px] text-[var(--ds-text-muted)]">
-                        {count} {tab === "dividends" ? "div" : "iss"}
+                        {count} {tab === "dividends" ? "div" : tab === "earnings" ? "iss" : "evt"}
                       </span>
                     )}
                   </>
@@ -574,10 +760,18 @@ function CalendarGrid({
                   todayStr={todayStr}
                   tomorrowStr={tomorrowStr}
                 />
-              ) : (
+              ) : tab === "earnings" ? (
                 <EarningsDaySection
                   dateStr={selectedDate}
                   events={events[selectedDate] as CalendarEarningsEvent[]}
+                  defaultOpen={true}
+                  todayStr={todayStr}
+                  tomorrowStr={tomorrowStr}
+                />
+              ) : (
+                <EconomicDaySection
+                  dateStr={selectedDate}
+                  events={events[selectedDate] as EconomicCalendarEvent[]}
                   defaultOpen={true}
                   todayStr={todayStr}
                   tomorrowStr={tomorrowStr}
@@ -597,7 +791,7 @@ function CalendarGrid({
 
 export default function CalendarPage() {
   const { isPro } = useSubscription();
-  const [activeTab, setActiveTab] = useState<"dividends" | "earnings">("dividends");
+  const [activeTab, setActiveTab] = useState<"dividends" | "earnings" | "economic">("dividends");
 
   const today = useMemo(() => {
     const d = new Date();
@@ -638,6 +832,20 @@ export default function CalendarPage() {
       .finally(() => setEarningsLoading(false));
   }, [activeTab, year, month]);
 
+  // ── Economic Calendar state ──
+  const [economicData, setEconomicData] = useState<CalendarEconomicResponse | null>(null);
+  const [economicLoading, setEconomicLoading] = useState(false);
+  const [economicError, setEconomicError] = useState(false);
+
+  useEffect(() => {
+    setEconomicLoading(true);
+    setEconomicError(false);
+    apiGet<CalendarEconomicResponse>(`/api/calendar/economic?year=${year}&month=${month}`)
+      .then((data) => { setEconomicData(data); setEconomicError(false); })
+      .catch(() => setEconomicError(true))
+      .finally(() => setEconomicLoading(false));
+  }, [year, month]);
+
   const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
   const tomorrowStr = useMemo(() => {
     const d = new Date();
@@ -655,12 +863,15 @@ export default function CalendarPage() {
     return Object.keys(earningsData.events).length;
   }, [earningsData]);
 
-  const isLoading = activeTab === "dividends" ? dividendsLoading : earningsLoading;
+  const totalEconomicEvents = useMemo(() => {
+    if (!economicData?.events) return 0;
+    return Object.values(economicData.events).reduce((sum, items) => sum + items.length, 0);
+  }, [economicData]);
 
   if (!isPro) {
     return (
       <PageShell variant="detail">
-        <PaywallOverlay reason="free-tier" featureName="Calendar" />
+        <PaywallOverlay reason="free-tier" featureName="Calendars" />
       </PageShell>
     );
   }
@@ -668,13 +879,13 @@ export default function CalendarPage() {
   return (
     <PageShell variant="detail">
       <PageHeader
-        title="Calendar"
-        subtitle="Upcoming dividend ex-dates and parent company earnings."
+        title="Calendars"
+        subtitle="Dividend ex-dates, parent company earnings, and economic events."
       />
 
       {/* Tabs */}
       <div className="mt-6 flex gap-2 border-b border-[var(--ds-border-muted)] pb-2">
-        <nav className="flex flex-wrap gap-1" aria-label="Calendar tabs">
+        <nav className="flex flex-wrap gap-1" aria-label="Calendars tabs">
           {TABS.map((tab) => (
             <Button
               key={tab.id}
@@ -718,6 +929,7 @@ export default function CalendarPage() {
                 tab="dividends"
                 dividendEvents={dividendsData.events}
                 earningsEvents={null}
+                economicEvents={null}
                 todayStr={todayStr}
                 tomorrowStr={tomorrowStr}
               />
@@ -754,6 +966,55 @@ export default function CalendarPage() {
                 tab="earnings"
                 dividendEvents={null}
                 earningsEvents={earningsData.events}
+                economicEvents={null}
+                todayStr={todayStr}
+                tomorrowStr={tomorrowStr}
+              />
+            )}
+          </div>
+        )}
+
+        {/* ── Economic Calendar tab ── */}
+        {activeTab === "economic" && (
+          <div className="mt-6">
+            <MonthNav
+              year={year}
+              month={month}
+              totalEvents={totalEconomicEvents}
+              eventLabel="economic events"
+              loading={economicLoading}
+              onChange={(y, m) => { setYear(y); setMonth(m); }}
+            />
+
+            <p className="mb-4 text-xs text-[var(--ds-text-muted)]">
+              US releases are prioritized first each day. Other countries follow as secondary events.
+            </p>
+
+            {economicLoading && (
+              <div className="flex justify-center py-20">
+                <div className="h-8 w-8 animate-spin rounded-full border-2 border-sky-500 border-t-transparent" />
+              </div>
+            )}
+            {economicError && (
+              <Card className="border-[var(--ds-status-error)] bg-red-950/20 px-4 py-3">
+                <p className="text-sm text-[var(--ds-status-error)]">Failed to load economic calendar.</p>
+              </Card>
+            )}
+            {!economicLoading && !economicError && economicData && totalEconomicEvents === 0 && (
+              <Card className="px-4 py-6">
+                <p className="text-sm text-[var(--ds-text-muted)]">
+                  No economic events were returned for this month.
+                </p>
+              </Card>
+            )}
+            {!economicLoading && !economicError && economicData && totalEconomicEvents > 0 && (
+              <CalendarGrid
+                year={year}
+                month={month}
+                tab="economic"
+                dividendEvents={null}
+                earningsEvents={null}
+                economicEvents={economicData.events}
                 todayStr={todayStr}
                 tomorrowStr={tomorrowStr}
               />

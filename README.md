@@ -19,7 +19,7 @@ A full-stack web application for screening, analyzing, and tracking preferred st
 **Beta** -- billing integration (Stripe) is complete, pre-deployment. Two tiers are active:
 
 - **Free** -- screener, security detail, basic dashboard, news headlines
-- **Pro** ($29.99/mo, 7-day trial) -- portfolios, ETF holdings, SEC filings, yield calculator, full news, earnings calendar
+- **Pro** ($29.99/mo, 7-day trial) -- portfolios, ETF holdings, SEC filings, yield calculator, full news, Calendars page
 
 ## Prerequisites
 
@@ -76,7 +76,7 @@ Copy the webhook signing secret into your backend `.env` as `STRIPE_WEBHOOK_SECR
 | Document | Description |
 |----------|-------------|
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Tech stack, folder structure, system diagrams, design decisions |
-| [docs/API_REFERENCE.md](docs/API_REFERENCE.md) | All 92 endpoints with auth requirements, tiers, and parameters |
+| [docs/API_REFERENCE.md](docs/API_REFERENCE.md) | All 94 endpoints with auth requirements, tiers, and parameters |
 | [docs/DATA_DICTIONARY.md](docs/DATA_DICTIONARY.md) | All 20+ database models with column definitions |
 | [docs/PAGES_GUIDE.md](docs/PAGES_GUIDE.md) | Every frontend page with route, tier, components, and endpoints |
 | [docs/BILLING_AND_TIERS.md](docs/BILLING_AND_TIERS.md) | Stripe integration, tier hierarchy, access matrix, webhook flow |

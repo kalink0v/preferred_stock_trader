@@ -38,7 +38,7 @@ Unauthenticated  →  Free (default on registration)  →  Pro ($29.99/mo, 7-day
 | Groups | -- | Yes | Yes | Yes |
 | News | -- | Paywall overlay | Full access | Full access |
 | SEC Filings | -- | Paywall overlay | Full access | Full access |
-| Calendar | -- | Paywall overlay | Full access | Full access |
+| Calendars | -- | Paywall overlay | Full access | Full access |
 | ETF Holdings | -- | Paywall overlay | Full access | Full access |
 | Portfolio | -- | Paywall overlay | Full access | Full access |
 | Yield Calculator | -- | Paywall overlay | Full access | Full access |

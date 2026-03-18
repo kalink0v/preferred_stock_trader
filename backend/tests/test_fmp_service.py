@@ -12,6 +12,7 @@ from services.fmp_service import (
     FMPBatchPriceFetchResult,
     FMPCompanyProfile,
     FMPDividend,
+    FMPEconomicEvent,
     FMPETFHolding,
     FMPHistoricalPrice,
     FMPMultiETFHoldingFetchResult,
@@ -556,6 +557,35 @@ def test_fetch_news_latest() -> None:
     assert articles[0].symbols == ["ABR", "ABR-PD"]
     assert articles[0].published_at is not None
     assert articles[0].published_at == datetime(2026, 3, 2, 14, 30, tzinfo=timezone.utc)
+
+
+def test_fetch_economic_calendar_parses_extended_fields() -> None:
+    service = FMPService(api_key="test_key")
+    payload = [
+        {
+            "date": "2024-03-01 03:35:00",
+            "country": "US",
+            "event": "ISM Manufacturing PMI",
+            "currency": "USD",
+            "previous": 49.1,
+            "estimate": 49.5,
+            "actual": 50.3,
+            "change": 1.2,
+            "impact": "High",
+            "changePercentage": 2.4242,
+        }
+    ]
+
+    with patch.object(service, "_request_json", return_value=payload):
+        events = service.fetch_economic_calendar()
+
+    assert len(events) == 1
+    assert isinstance(events[0], FMPEconomicEvent)
+    assert events[0].country == "US"
+    assert events[0].currency == "USD"
+    assert events[0].impact == "High"
+    assert events[0].change == pytest.approx(1.2)
+    assert events[0].change_percentage == pytest.approx(2.4242)
 
 
 def test_request_json_raises_transient_error_on_http_429() -> None:
