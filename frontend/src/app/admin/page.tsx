@@ -424,7 +424,7 @@ export default function AdminPage() {
   const [activeTab, setActiveTab] = useState<AdminTab>("system-overview");
   useEffect(() => {
     const hash = window.location.hash.replace("#", "") as AdminTab;
-    const valid: AdminTab[] = ["system-overview", "data-feeds", "classification", "securities", "activity-log"];
+    const valid: AdminTab[] = ["system-overview", "data-feeds", "classification", "securities", "users", "activity-log"];
     if (valid.includes(hash)) setActiveTab(hash);
   }, []);
   const handleTabChange = (tab: AdminTab) => {
@@ -638,6 +638,29 @@ export default function AdminPage() {
   const [ipoScrapeRunning, setIpoScrapeRunning] = useState(false);
   const [ipoScrapeResult, setIpoScrapeResult] = useState<IPOScrapeResponse | null>(null);
   const [ipoScrapeError, setIpoScrapeError] = useState<string | null>(null);
+
+  // Users management section
+  type AdminUser = {
+    id: number;
+    email: string;
+    display_name: string | null;
+    is_admin: boolean;
+    subscription_tier: string;
+    stripe_customer_id: string | null;
+    stripe_subscription_id: string | null;
+    subscription_valid_until: string | null;
+    created_at: string;
+    last_login_at: string | null;
+  };
+  const [usersList, setUsersList] = useState<AdminUser[]>([]);
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
+  const [usersSearch, setUsersSearch] = useState("");
+  const [editingUserId, setEditingUserId] = useState<number | null>(null);
+  const [editTier, setEditTier] = useState("free");
+  const [editValidUntil, setEditValidUntil] = useState("");
+  const [editSaving, setEditSaving] = useState(false);
+  const [usersSuccess, setUsersSuccess] = useState<string | null>(null);
 
   // Activity Log section
   const [jobLog, setJobLog] = useState<JobLogEntry[] | null>(null);
@@ -1276,6 +1299,47 @@ export default function AdminPage() {
       setIpoScrapeError(err instanceof Error ? err.message : "IPO scrape failed.");
     } finally {
       setIpoScrapeRunning(false);
+    }
+  };
+
+  const loadUsers = async (search?: string) => {
+    if (!authHeaders) return;
+    setUsersLoading(true);
+    setUsersError(null);
+    try {
+      const params = new URLSearchParams({ limit: "200", offset: "0" });
+      if (search) params.set("q", search);
+      const data = await apiGet<AdminUser[]>(`/api/admin/users?${params}`, { headers: authHeaders });
+      setUsersList(data);
+    } catch (err) {
+      setUsersError(err instanceof Error ? err.message : "Failed to load users.");
+    } finally {
+      setUsersLoading(false);
+    }
+  };
+
+  const saveSubscriptionOverride = async (userId: number) => {
+    if (!authHeaders) return;
+    setEditSaving(true);
+    setUsersError(null);
+    setUsersSuccess(null);
+    try {
+      const body: { subscription_tier: string; subscription_valid_until: string | null } = {
+        subscription_tier: editTier,
+        subscription_valid_until: editValidUntil || null,
+      };
+      const res = await apiPut<{ message: string }, typeof body>(
+        `/api/admin/users/${userId}/subscription`,
+        body,
+        { headers: authHeaders },
+      );
+      setUsersSuccess(res.message);
+      setEditingUserId(null);
+      await loadUsers(usersSearch);
+    } catch (err) {
+      setUsersError(err instanceof Error ? err.message : "Failed to update subscription.");
+    } finally {
+      setEditSaving(false);
     }
   };
 
@@ -3500,6 +3564,145 @@ export default function AdminPage() {
             </dl>
           </div>
         ) : null}
+      </Card>
+
+      {/* ── Users Management ────────────────────────────────────────────────── */}
+      <Card className={`p-4 ${activeTab === "users" ? "" : "hidden"}`}>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">User Management</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              View registered users and override subscription tiers for beta testers.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Input
+              placeholder="Search by email…"
+              value={usersSearch}
+              onChange={(e) => setUsersSearch(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void loadUsers(usersSearch); }}
+              className="w-56"
+            />
+            <Button
+              size="sm"
+              onClick={() => void loadUsers(usersSearch)}
+              disabled={!canUseAdminApi || usersLoading}
+            >
+              {usersLoading ? "Loading…" : "Load Users"}
+            </Button>
+          </div>
+        </div>
+
+        {usersError ? <p className="mb-3 text-sm text-red-400">{usersError}</p> : null}
+        {usersSuccess ? <p className="mb-3 text-sm text-green-400">{usersSuccess}</p> : null}
+
+        {usersList.length > 0 ? (
+          <div className="overflow-x-auto">
+            <Table>
+              <thead>
+                <tr>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-400">ID</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-400">Email</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-400">Name</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-400">Tier</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-400">Valid Until</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-400">Stripe Customer</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-400">Admin</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-400">Created</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-slate-400">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {usersList.map((u) => (
+                  <tr key={u.id} className="border-t border-slate-700/50">
+                    <td className="px-3 py-2 text-xs text-slate-300">{u.id}</td>
+                    <td className="px-3 py-2 text-xs text-slate-200">{u.email}</td>
+                    <td className="px-3 py-2 text-xs text-slate-400">{u.display_name ?? "—"}</td>
+                    <td className="px-3 py-2">
+                      <Badge variant={u.subscription_tier === "pro" ? "gain" : "neutral"}>
+                        {u.subscription_tier}
+                      </Badge>
+                    </td>
+                    <td className="px-3 py-2 text-xs text-slate-400">
+                      {u.subscription_valid_until
+                        ? new Date(u.subscription_valid_until).toLocaleDateString()
+                        : u.subscription_tier === "pro" ? "Indefinite" : "—"}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-slate-500 font-mono">
+                      {u.stripe_customer_id ? u.stripe_customer_id.slice(0, 18) + "…" : "—"}
+                    </td>
+                    <td className="px-3 py-2 text-xs">
+                      {u.is_admin ? <Badge variant="status">Admin</Badge> : "—"}
+                    </td>
+                    <td className="px-3 py-2 text-xs text-slate-500">
+                      {new Date(u.created_at).toLocaleDateString()}
+                    </td>
+                    <td className="px-3 py-2">
+                      {editingUserId === u.id ? (
+                        <div className="flex flex-col gap-2">
+                          <Select
+                            value={editTier}
+                            onChange={(e) => setEditTier(e.target.value)}
+                          >
+                            <option value="free">free</option>
+                            <option value="pro">pro</option>
+                          </Select>
+                          <Input
+                            type="datetime-local"
+                            value={editValidUntil}
+                            onChange={(e) => setEditValidUntil(e.target.value)}
+                            placeholder="Valid until (empty = indefinite)"
+                            className="text-xs"
+                          />
+                          <div className="flex gap-1">
+                            <Button
+                              size="sm"
+                              onClick={() => void saveSubscriptionOverride(u.id)}
+                              disabled={editSaving}
+                            >
+                              {editSaving ? "Saving…" : "Save"}
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setEditingUserId(null)}
+                            >
+                              Cancel
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => {
+                            setEditingUserId(u.id);
+                            setEditTier(u.subscription_tier);
+                            setEditValidUntil(
+                              u.subscription_valid_until
+                                ? u.subscription_valid_until.slice(0, 16)
+                                : "",
+                            );
+                            setUsersSuccess(null);
+                            setUsersError(null);
+                          }}
+                        >
+                          Edit
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </div>
+        ) : (
+          !usersLoading && (
+            <p className="text-sm text-slate-500">
+              Click &quot;Load Users&quot; to view registered users.
+            </p>
+          )
+        )}
       </Card>
 
       {/* ── Activity Log ─────────────────────────────────────────────────────── */}

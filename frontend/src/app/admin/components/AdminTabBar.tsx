@@ -7,6 +7,7 @@ export type AdminTab =
   | "data-feeds"
   | "classification"
   | "securities"
+  | "users"
   | "activity-log";
 
 const TABS: { id: AdminTab; label: string }[] = [
@@ -14,6 +15,7 @@ const TABS: { id: AdminTab; label: string }[] = [
   { id: "data-feeds", label: "Data Feeds" },
   { id: "classification", label: "Classification" },
   { id: "securities", label: "Securities" },
+  { id: "users", label: "Users" },
   { id: "activity-log", label: "Activity Log" },
 ];
 

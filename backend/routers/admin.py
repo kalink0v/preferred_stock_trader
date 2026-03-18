@@ -2858,3 +2858,120 @@ async def reschedule_job(
     updated_job = scheduler.get_job(job_id)
     return _scheduler_job_to_dict(updated_job) if updated_job else {"job_id": job_id, "rescheduled": True}
 
+
+# ── User Management ─────────────────────────────────────────────────────────
+
+
+class AdminUserSummary(BaseModel):
+    id: int
+    email: str
+    display_name: str | None = None
+    is_admin: bool
+    subscription_tier: str
+    stripe_customer_id: str | None = None
+    stripe_subscription_id: str | None = None
+    subscription_valid_until: str | None = None
+    created_at: str
+    last_login_at: str | None = None
+
+
+class SubscriptionOverrideRequest(BaseModel):
+    subscription_tier: str = Field(..., pattern="^(free|pro)$")
+    subscription_valid_until: str | None = Field(
+        default=None,
+        description="ISO 8601 datetime or null for indefinite",
+    )
+
+
+class SubscriptionOverrideResponse(BaseModel):
+    id: int
+    email: str
+    subscription_tier: str
+    subscription_valid_until: str | None = None
+    message: str
+
+
+@router.get("/users", response_model=list[AdminUserSummary])
+@limiter.limit("60/minute")
+async def list_users(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(require_admin),
+    q: str | None = Query(default=None, description="Filter by email"),
+    limit: int = Query(default=50, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+) -> list[AdminUserSummary]:
+    """List all users with subscription info for admin management."""
+    _ = request
+    stmt = select(User).order_by(User.id)
+    if q:
+        stmt = stmt.where(User.email.ilike(f"%{q}%"))
+    stmt = stmt.limit(limit).offset(offset)
+    result = await db.execute(stmt)
+    users = result.scalars().all()
+    return [
+        AdminUserSummary(
+            id=u.id,
+            email=u.email,
+            display_name=u.display_name,
+            is_admin=u.is_admin,
+            subscription_tier=u.subscription_tier,
+            stripe_customer_id=u.stripe_customer_id,
+            stripe_subscription_id=u.stripe_subscription_id,
+            subscription_valid_until=(
+                u.subscription_valid_until.isoformat() if u.subscription_valid_until else None
+            ),
+            created_at=u.created_at.isoformat(),
+            last_login_at=u.last_login_at.isoformat() if u.last_login_at else None,
+        )
+        for u in users
+    ]
+
+
+@router.put("/users/{user_id}/subscription", response_model=SubscriptionOverrideResponse)
+async def override_user_subscription(
+    user_id: int,
+    body: SubscriptionOverrideRequest,
+    db: AsyncSession = Depends(get_db),
+    admin: User = Depends(require_admin),
+) -> SubscriptionOverrideResponse:
+    """Admin override: set a user's subscription tier and valid-until date."""
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    valid_until_dt: datetime | None = None
+    if body.subscription_valid_until is not None:
+        try:
+            valid_until_dt = datetime.fromisoformat(body.subscription_valid_until)
+            if valid_until_dt.tzinfo is None:
+                valid_until_dt = valid_until_dt.replace(tzinfo=timezone.utc)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail=f"Invalid datetime format: {exc}"
+            ) from exc
+
+    user.subscription_tier = body.subscription_tier
+    user.subscription_valid_until = valid_until_dt
+
+    logger.info(
+        "Admin %s (%s) set user %s (%s) subscription: tier=%s, valid_until=%s",
+        admin.id,
+        admin.email,
+        user.id,
+        user.email,
+        body.subscription_tier,
+        body.subscription_valid_until,
+    )
+
+    return SubscriptionOverrideResponse(
+        id=user.id,
+        email=user.email,
+        subscription_tier=user.subscription_tier,
+        subscription_valid_until=(
+            user.subscription_valid_until.isoformat() if user.subscription_valid_until else None
+        ),
+        message=f"User {user.email} subscription updated to {body.subscription_tier}",
+    )
+
