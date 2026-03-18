@@ -19,6 +19,7 @@ import {
   type SeriesMarker,
 } from "lightweight-charts";
 import { apiGet, buildAuthHeaders } from "@/lib/apiClient";
+import { hasAccessToken } from "@/lib/proFetchGuard";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -456,12 +457,16 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
   // Fetch news markers when symbol or range changes (39.29)
   useEffect(() => {
     if (!symbol || externalMarkers !== undefined) return; // skip if parent is providing markers
+    if (!hasAccessToken(session?.accessToken)) {
+      setFetchedMarkers([]);
+      return;
+    }
     apiGet<ChartMarkersApiResponse>(`/api/news/chart-markers?symbol=${encodeURIComponent(symbol)}`, {
       headers: buildAuthHeaders(session?.accessToken),
     })
       .then((d) => setFetchedMarkers(d.markers))
       .catch(() => setFetchedMarkers([])); // silent fail — chart renders fine without markers
-  }, [symbol, range, externalMarkers, session]);
+  }, [symbol, range, externalMarkers, session?.accessToken]);
 
   // Initialize chart once
   useEffect(() => {

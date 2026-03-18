@@ -12,6 +12,7 @@ import {
 } from "@/components/IssuerActivityPanels";
 import { Badge, Card, PageShell, SectionHeading, StatDisplay, Table } from "@/components/ui";
 import { apiGet, buildAuthHeaders } from "@/lib/apiClient";
+import { hasAccessToken } from "@/lib/proFetchGuard";
 
 const PriceChart = dynamic(() => import("@/components/PriceChart"), { ssr: false });
 
@@ -352,6 +353,10 @@ export default function CommonStockPage() {
 
   useEffect(() => {
     if (!symbol) return;
+    if (!hasAccessToken(accessToken)) {
+      setMarketEventCount(0);
+      return;
+    }
     const fromDate = new Date();
     fromDate.setDate(fromDate.getDate() - 30);
     const fromStr = fromDate.toISOString().slice(0, 10);

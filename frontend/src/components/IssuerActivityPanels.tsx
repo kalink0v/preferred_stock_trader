@@ -6,6 +6,14 @@ import PaywallOverlay from "@/components/PaywallOverlay";
 import { Badge, Card, SectionHeading } from "@/components/ui";
 import { useSubscription } from "@/hooks/useSubscription";
 import { apiGet, buildAuthHeaders } from "@/lib/apiClient";
+import { shouldFetchProData } from "@/lib/proFetchGuard";
+import {
+  filingKey,
+  formatSecFilingDate,
+  getSecFilingImpactLevel,
+  SecFilingImpactBadge,
+  type SecFilingListItem,
+} from "@/components/SecFilingsTable";
 
 type ImpactBadgeCfg = {
   variant: "loss" | "neutral";
@@ -33,21 +41,8 @@ type NewsPreviewResponse = {
   total: number;
 };
 
-type FilingItem = {
-  symbol: string;
+type FilingItem = SecFilingListItem & {
   cik: string | null;
-  filing_type: string | null;
-  filed_at: string | null;
-  accepted_at: string | null;
-  description: string | null;
-  edgar_url: string | null;
-  impact_level: string | null;
-  impact_category: string | null;
-  impact_reason: string | null;
-  affected_preferred_tickers: string[] | null;
-  expected_price_move: string | null;
-  matched_8k_items: string[] | null;
-  classified_by: string | null;
 };
 
 type FilingsPreviewResponse = {
@@ -85,15 +80,6 @@ function fmtCategory(raw: string | null): string {
   return raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function fmtDate(s: string | null | undefined): string {
-  if (!s) return "—";
-  return new Date(`${s}T12:00:00`).toLocaleDateString("en-US", {
-    month: "short",
-    day: "2-digit",
-    year: "numeric",
-  });
-}
-
 function timeAgo(s: string | null | undefined): string {
   if (!s) return "—";
   const diffMs = Date.now() - new Date(s).getTime();
@@ -104,15 +90,6 @@ function timeAgo(s: string | null | undefined): string {
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d ago`;
   return new Date(s).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-}
-
-function filingKey(filing: FilingItem, idx: number): string {
-  return [
-    filing.edgar_url ?? "no-url",
-    filing.accepted_at ?? filing.filed_at ?? "no-date",
-    filing.filing_type ?? "filing",
-    String(idx),
-  ].join("|");
 }
 
 function PreviewSkeleton({ rows = 4, impact = false }: { rows?: number; impact?: boolean }) {
@@ -272,6 +249,7 @@ export function IssuerNewsPreviewSection({
   accessToken,
 }: IssuerNewsPreviewSectionProps) {
   const { isPro } = useSubscription();
+  const canFetchProData = shouldFetchProData({ isPro, accessToken });
   const [articles, setArticles] = useState<NewsItem[]>([]);
   const [mmTotal, setMmTotal] = useState(0);
   const [marketMoving, setMarketMoving] = useState(false);
@@ -281,7 +259,14 @@ export function IssuerNewsPreviewSection({
 
   useEffect(() => {
     if (!isPro) {
+      setArticles([]);
       setLoading(false);
+      setError(null);
+      return;
+    }
+    if (!canFetchProData) {
+      setLoading(true);
+      setError(null);
       return;
     }
 
@@ -300,10 +285,13 @@ export function IssuerNewsPreviewSection({
       })
       .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [symbol, marketMoving, accessToken, isPro]);
+  }, [symbol, marketMoving, accessToken, isPro, canFetchProData]);
 
   useEffect(() => {
-    if (!isPro) return;
+    if (!canFetchProData) {
+      setMmCount(null);
+      return;
+    }
 
     apiGet<NewsPreviewResponse>(
       `/api/news/market-moving?symbol=${encodeURIComponent(symbol)}&limit=1`,
@@ -311,7 +299,7 @@ export function IssuerNewsPreviewSection({
     )
       .then((response) => setMmCount(response.total ?? 0))
       .catch(() => setMmCount(null));
-  }, [symbol, accessToken, isPro]);
+  }, [symbol, accessToken, canFetchProData]);
 
   if (!isPro) {
     return (
@@ -404,13 +392,21 @@ export function IssuerSecFilingsPreviewSection({
   accessToken,
 }: IssuerSecFilingsPreviewSectionProps) {
   const { isPro } = useSubscription();
+  const canFetchProData = shouldFetchProData({ isPro, accessToken });
   const [filings, setFilings] = useState<FilingItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isPro) {
+      setFilings([]);
       setLoading(false);
+      setError(null);
+      return;
+    }
+    if (!canFetchProData) {
+      setLoading(true);
+      setError(null);
       return;
     }
 
@@ -424,7 +420,7 @@ export function IssuerSecFilingsPreviewSection({
       .then((response) => setFilings(response.filings))
       .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [symbol, accessToken, isPro]);
+  }, [symbol, accessToken, isPro, canFetchProData]);
 
   if (!isPro) {
     return (
@@ -459,8 +455,9 @@ export function IssuerSecFilingsPreviewSection({
       {!loading && !error && filings.length > 0 && (
         <div className="space-y-3">
           {filings.map((filing, idx) => {
-            const isHigh = filing.impact_level === "high";
-            const isMedium = filing.impact_level === "medium";
+            const impactLevel = getSecFilingImpactLevel(filing);
+            const isHigh = impactLevel === "high";
+            const isMedium = impactLevel === "medium";
             const hasBadge = isHigh || isMedium;
             const rowBorder = isHigh
               ? "border-red-800/60"
@@ -479,19 +476,10 @@ export function IssuerSecFilingsPreviewSection({
                       <Badge variant="status" className="px-2 py-0.5 text-[10px] uppercase tracking-wide">
                         {filing.filing_type ?? "Filing"}
                       </Badge>
-                      <span className="text-xs text-[var(--ds-text-muted)]">{fmtDate(filing.filed_at)}</span>
-                      {hasBadge && (
-                        <Badge
-                          variant={isHigh ? "loss" : "neutral"}
-                          className="gap-1 px-1.5 py-0.5 text-[10px] uppercase tracking-wide"
-                          title={filing.impact_reason ?? undefined}
-                        >
-                          {isHigh ? "🔴" : "🟡"}
-                          {filing.impact_category
-                            ? filing.impact_category.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
-                            : filing.impact_level}
-                        </Badge>
-                      )}
+                      <span className="text-xs text-[var(--ds-text-muted)]">
+                        {formatSecFilingDate(filing.filed_at)}
+                      </span>
+                      {hasBadge && <SecFilingImpactBadge filing={filing} />}
                     </div>
                     <p className="mt-1 text-sm text-[var(--ds-text-primary)]">
                       {filing.description ?? "SEC filing"}
@@ -522,7 +510,7 @@ export function IssuerSecFilingsPreviewSection({
                       href={filing.edgar_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="shrink-0 text-xs text-sky-400 hover:text-sky-300"
+                      className="shrink-0 text-xs text-[var(--ds-text-accent)] hover:opacity-90"
                     >
                       SEC →
                     </a>
