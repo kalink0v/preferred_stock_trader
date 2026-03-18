@@ -452,8 +452,8 @@ function EtfHoldingsPageContent() {
                           colSpan={8}
                         />
                       ) : (
-                        holdings.data.map((row) => (
-                          <Table.Row key={row.symbol}>
+                        holdings.data.map((row, idx) => (
+                          <Table.Row key={`${row.symbol}-${idx}`}>
                             <Table.Cell>
                               <Link
                                 href={`/security/${row.symbol}`}
@@ -612,9 +612,9 @@ function EtfHoldingsPageContent() {
                           colSpan={7}
                         />
                       ) : (
-                        filteredCompareRows.map((row) => (
+                        filteredCompareRows.map((row, idx) => (
                           <Table.Row
-                            key={`${row.symbol}-${row.change}`}
+                            key={`${row.symbol}-${row.change}-${idx}`}
                             className={
                               row.change === "added"
                                 ? "bg-emerald-50/40 dark:bg-emerald-900/10"

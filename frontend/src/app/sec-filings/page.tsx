@@ -3,7 +3,8 @@
 import { FormEvent, Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { apiGet } from "@/lib/apiClient";
+import { useSession } from "next-auth/react";
+import { apiGet, buildAuthHeaders } from "@/lib/apiClient";
 import {
   PageShell,
   PageHeader,
@@ -143,6 +144,8 @@ function ImpactBadge({ filing }: ImpactBadgeProps) {
 
 function SecFilingsPageContent() {
   const searchParams = useSearchParams();
+  const { data: session } = useSession();
+  const accessToken = session?.accessToken;
   const initialSymbol = (searchParams.get("symbol") ?? "").toUpperCase();
   const initialType = (searchParams.get("type") ?? "").toUpperCase();
 
@@ -179,11 +182,11 @@ function SecFilingsPageContent() {
 
     setLoading(true);
     setError(null);
-    apiGet<FilingsResponse>(`/api/edgar/filings?${params.toString()}`)
+    apiGet<FilingsResponse>(`/api/edgar/filings?${params.toString()}`, { headers: buildAuthHeaders(accessToken) })
       .then(setResponse)
       .catch((e: Error) => setError(e.message))
       .finally(() => setLoading(false));
-  }, [appliedSymbol, appliedType]);
+  }, [appliedSymbol, appliedType, accessToken]);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

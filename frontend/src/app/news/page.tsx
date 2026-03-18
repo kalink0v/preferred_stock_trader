@@ -3,7 +3,8 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { apiGet } from "@/lib/apiClient";
+import { useSession } from "next-auth/react";
+import { apiGet, buildAuthHeaders } from "@/lib/apiClient";
 import {
   PageShell,
   PageHeader,
@@ -460,10 +461,12 @@ function MarketMovingCard({
   symbolFilter,
   onViewAll,
   marketMovingActive,
+  accessToken,
 }: {
   symbolFilter: string;
   onViewAll: () => void;
   marketMovingActive: boolean;
+  accessToken?: string;
 }) {
   const [response, setResponse] = useState<NewsPageResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -474,11 +477,11 @@ function MarketMovingCard({
     if (sym.trim()) params.set("symbol", sym.trim().toUpperCase());
     setLoading(true);
     setError(false);
-    apiGet<NewsPageResponse>(`/api/news/market-moving?${params}`)
+    apiGet<NewsPageResponse>(`/api/news/market-moving?${params}`, { headers: buildAuthHeaders(accessToken) })
       .then(setResponse)
       .catch(() => setError(true))
       .finally(() => setLoading(false));
-  }, []);
+  }, [accessToken]);
 
   useEffect(() => { fetchData(symbolFilter); }, [symbolFilter, fetchData]);
 
@@ -652,11 +655,13 @@ function FullSectionView({
   symbolFilter,
   marketMoving,
   onBack,
+  accessToken,
 }: {
   section: SectionDef;
   symbolFilter: string;
   marketMoving: boolean;
   onBack: () => void;
+  accessToken?: string;
 }) {
   const [page, setPage] = useState(1);
   const [response, setResponse] = useState<NewsPageResponse | null>(null);
@@ -670,11 +675,11 @@ function FullSectionView({
     if (mm) params.set("market_moving", "true");
     setLoading(true);
     setError(false);
-    apiGet<NewsPageResponse>(`/api/news?${params}`)
+    apiGet<NewsPageResponse>(`/api/news?${params}`, { headers: buildAuthHeaders(accessToken) })
       .then(setResponse)
       .catch(() => setError(true))
       .finally(() => setLoading(false));
-  }, [section.slug]);
+  }, [section.slug, accessToken]);
 
   useEffect(() => { fetchData(page, symbolFilter, marketMoving); }, [page, symbolFilter, marketMoving, fetchData]);
 
@@ -758,11 +763,13 @@ function OverviewGrid({
   marketMoving,
   onSelectSection,
   onViewAllMarketMoving,
+  accessToken,
 }: {
   symbolFilter: string;
   marketMoving: boolean;
   onSelectSection: (idx: number) => void;
   onViewAllMarketMoving: () => void;
+  accessToken?: string;
 }) {
   const [states, setStates] = useState<SectionState[]>(
     SECTIONS.map(() => ({ response: null, loading: true, error: false })),
@@ -782,7 +789,7 @@ function OverviewGrid({
     });
 
     try {
-      const res = await apiGet<NewsPageResponse>(`/api/news?${params}`);
+      const res = await apiGet<NewsPageResponse>(`/api/news?${params}`, { headers: buildAuthHeaders(accessToken) });
       setStates((prev) => {
         const next = [...prev];
         next[idx] = { response: res, loading: false, error: false };
@@ -795,7 +802,7 @@ function OverviewGrid({
         return next;
       });
     }
-  }, []);
+  }, [accessToken]);
 
   useEffect(() => {
     SECTIONS.forEach((_, idx) => fetchSection(idx, symbolFilter, marketMoving));
@@ -850,6 +857,7 @@ function OverviewGrid({
             symbolFilter={symbolFilter}
             onViewAll={onViewAllMarketMoving}
             marketMovingActive={marketMoving}
+            accessToken={accessToken}
           />
         </div>
       </section>
@@ -864,6 +872,8 @@ function OverviewGrid({
 function NewsPageContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
+  const { data: session } = useSession();
+  const accessToken = session?.accessToken;
 
   const initialSymbol = (searchParams.get("symbol") ?? "").toUpperCase();
   const initialMarketMoving = searchParams.get("market_moving") === "true";
@@ -1016,6 +1026,7 @@ function NewsPageContent() {
           symbolFilter={appliedSymbol}
           marketMoving={marketMoving}
           onBack={() => setActiveSection(null)}
+          accessToken={accessToken}
         />
       ) : (
         <OverviewGrid
@@ -1023,6 +1034,7 @@ function NewsPageContent() {
           marketMoving={marketMoving}
           onSelectSection={setActiveSection}
           onViewAllMarketMoving={handleViewAllMarketMoving}
+          accessToken={accessToken}
         />
       )}
     </PageShell>

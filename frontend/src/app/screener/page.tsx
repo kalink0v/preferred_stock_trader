@@ -15,11 +15,13 @@ import { AgGridReact } from "ag-grid-react";
 import { AllCommunityModule } from "ag-grid-community";
 import { AgGridProvider } from "ag-grid-react";
 import type { CellClassParams, GridApi, RowClassParams } from "ag-grid-community";
-import { apiGet } from "@/lib/apiClient";
+import { apiGet, buildAuthHeaders } from "@/lib/apiClient";
 import "ag-grid-community/styles/ag-grid.css";
 import "ag-grid-community/styles/ag-theme-quartz.css";
 import { useSubscription } from "@/hooks/useSubscription";
+import { useSession } from "next-auth/react";
 import ScreenerPaywallBanner from "@/components/ScreenerPaywallBanner";
+import PaywallOverlay from "@/components/PaywallOverlay";
 
 // Step 10.9: 5 preset column views (using available columns; more columns added in later milestones)
 const PRESETS = [
@@ -1320,6 +1322,7 @@ function ScreenerPageContent() {
   const searchParams = useSearchParams();
   const searchParamsKey = searchParams.toString();
   const { isPro } = useSubscription();
+  const { data: session, status: sessionStatus } = useSession();
   const [securities, setSecurities] = useState<Security[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -1367,6 +1370,7 @@ function ScreenerPageContent() {
     .join("|");
 
   const fetchSecurities = useCallback(() => {
+    if (sessionStatus === "loading") return;
     setLoading(true);
     const url = buildSecuritiesUrl(
       page,
@@ -1377,7 +1381,7 @@ function ScreenerPageContent() {
       filterModel,
       groupPrefilters
     );
-    apiGet<PaginatedResponse>(url)
+    apiGet<PaginatedResponse>(url, { headers: buildAuthHeaders(session?.accessToken) })
       .then((res) => {
         setSecurities(res.data);
         setTotal(res.total);
@@ -1385,7 +1389,7 @@ function ScreenerPageContent() {
       })
       .catch((err) => setError(err instanceof Error ? err.message : "Failed to load"))
       .finally(() => setLoading(false));
-  }, [page, limit, sortColumn, sortOrder, searchQuery, filterModel, groupPrefilters]);
+  }, [page, limit, sortColumn, sortOrder, searchQuery, filterModel, groupPrefilters, session, sessionStatus]);
 
   useEffect(() => {
     fetchSecurities();
@@ -1543,6 +1547,8 @@ function ScreenerPageContent() {
 
   if (loading && securities.length === 0)
     return <PageShell variant="full-width"><div className="p-6 text-slate-300">Loading...</div></PageShell>;
+  if (error && sessionStatus === "unauthenticated")
+    return <PageShell variant="full-width"><PaywallOverlay reason="unauthenticated" featureName="Screener" /></PageShell>;
   if (error)
     return <PageShell variant="full-width"><div className="p-6 text-red-400">Error: {error}</div></PageShell>;
 
