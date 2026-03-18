@@ -242,11 +242,16 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 |---|---|
 | **File** | `frontend/src/app/sec-filings/page.tsx` |
 | **Tier** | Pro (middleware auth + PaywallOverlay) |
-| **Purpose** | Searchable list of classified SEC filings with filters for symbol, CIK, and form type. Shows impact classification, affected tickers, and links to EDGAR. |
+| **Purpose** | Two-part SEC filings page: (1) a global "Latest High & Medium Impact Filings" feed showing the newest classified medium/high impact filings across all issuers from the DB, and (2) the existing issuer-specific search section for recent filings by ticker and form type. Both sections show impact classification metadata, affected tickers, and links to EDGAR. |
 
-**Key components:** `PaywallOverlay`, `Card`, `Badge`, `Table`, `Input`, `Select`, `Button`
+**Key components:** `PaywallOverlay`, `SecFilingsTable`, `Card`, `Badge`, `Table`, `Input`, `Select`, `Button`, `EmptyState`
+
+**Page structure:**
+- **Market impact feed** — global latest medium/high impact filings, newest first
+- **Company search** — existing issuer-specific lookup by ticker and optional form type
 
 **Backend endpoints:**
+- `GET /api/sec-filings/impact-feed?limit=...&offset=...`
 - `GET /api/edgar/filings?symbol=...&cik=...&type=...&limit=...`
 
 ---

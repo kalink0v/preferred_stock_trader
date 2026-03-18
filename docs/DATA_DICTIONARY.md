@@ -454,7 +454,7 @@ Classified SEC filings. One row per filing, keyed by `filing_url`.
 | symbol | String(20) | no | | INDEX | Resolved common-stock symbol |
 | form_type | String(20) | yes | | | e.g. `8-K`, `10-K`, `424B5` |
 | filing_date | String(10) | yes | | | ISO date string `YYYY-MM-DD` |
-| impact_level | String(10) | yes | | INDEX | `high`, `medium`, `low` |
+| impact_level | String(10) | yes | | INDEX | `high`, `medium`, `low`; used by the SEC Filings page global impact feed and issuer-specific filters |
 | impact_category | String(100) | yes | | | e.g. `redemption_notice`, `new_issuance` |
 | impact_reason | Text | yes | | | LLM-generated explanation |
 | affected_preferred_tickers | ARRAY(String) | yes | | | Specific preferred tickers affected |

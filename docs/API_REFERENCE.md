@@ -25,14 +25,14 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 7. [ETF Holdings (3 endpoints)](#etf-holdings)
 8. [Portfolios (8 endpoints)](#portfolios)
 9. [News (3 endpoints)](#news)
-10. [EDGAR / SEC Filings (1 endpoint)](#edgar)
+10. [EDGAR / SEC Filings (2 endpoints)](#edgar)
 11. [Yield Calculator (1 endpoint)](#yield-calculator)
 12. [Maps (1 endpoint)](#maps)
 13. [Groups (1 endpoint)](#groups)
 14. [Admin (43 endpoints)](#admin)
 15. [Utility (3 endpoints)](#utility)
 
-**Total: 94 endpoints** (91 router + 3 utility)
+**Total: 95 endpoints** (92 router + 3 utility)
 
 ---
 
@@ -392,11 +392,12 @@ All endpoints require Pro tier.
 
 ## EDGAR
 
-Router prefix: `/api/edgar` | Tag: `edgar` | File: `backend/routers/edgar.py`
+Router prefixes: `/api/edgar`, `/api/sec-filings` | Tags: `edgar`, `sec-filings` | Files: `backend/routers/edgar.py`, `backend/routers/sec_filings.py`
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | GET | `/api/edgar/filings` | Pro | Search classified SEC filings. |
+| GET | `/api/sec-filings/impact-feed` | Pro | DB-backed latest medium/high impact SEC filings feed. |
 
 ### Parameters
 
@@ -406,6 +407,32 @@ Router prefix: `/api/edgar` | Tag: `edgar` | File: `backend/routers/edgar.py`
 | `cik` | query string | -- | Issuer CIK |
 | `type` | query string | -- | Filing form type (e.g. `8-K`, `10-K`) |
 | `limit` | query int | `20` | 1--100 |
+
+**GET /api/sec-filings/impact-feed**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `limit` | query int | `50` | Maximum filings to return, 1--100 |
+| `offset` | query int | `0` | Number of filings to skip for pagination |
+
+Returns `{ total, limit, offset, filings }` where each filing includes:
+- `symbol`
+- `company_name`
+- `filing_type`
+- `title`
+- `summary`
+- `filing_date`
+- `impact` (explicit medium/high value)
+- `impact_level`
+- `impact_category`
+- `impact_reason`
+- `edgar_url`
+- `affected_preferred_tickers`
+- `expected_price_move`
+- `matched_8k_items`
+- `classified_by`
+
+The impact feed is served entirely from the `sec_filing_classifications` table and does not trigger any external SEC/FMP fetch.
 
 ---
 

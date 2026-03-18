@@ -36,6 +36,7 @@ from routers import (
     maps,
     news,
     portfolios,
+    sec_filings,
     securities,
     yield_calc,
 )
@@ -183,6 +184,7 @@ app.include_router(portfolios.router)
 app.include_router(admin.router)
 app.include_router(news.router)
 app.include_router(edgar.router)
+app.include_router(sec_filings.router)
 app.include_router(maps.router)
 app.include_router(groups.router)
 app.include_router(yield_calc.router)
