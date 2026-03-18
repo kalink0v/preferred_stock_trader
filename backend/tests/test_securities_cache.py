@@ -191,3 +191,48 @@ def test_get_security_returns_cached_payload_on_repeat_call(fake_cache) -> None:
     )
     assert cached_response.headers["X-Cache"] == "HIT"
     assert cached_payload.symbol == "ABRPD"
+
+
+def test_get_securities_allows_optional_auth_for_common_stock_filters(fake_cache, monkeypatch) -> None:
+    row = (_build_security(), _build_price(), _build_calc(), None, None, None, None, *([None] * 28))
+    db = SequenceDB(
+        [
+            FakeScalarResult(1),
+            FakeScalarResult(datetime(2026, 3, 8, 12, 0, tzinfo=timezone.utc)),
+            FakeRowsResult([row]),
+        ]
+    )
+
+    async def fake_fetch_latest_benchmark_rates(_db):
+        return {}
+
+    monkeypatch.setattr(securities, "_fetch_latest_benchmark_rates", fake_fetch_latest_benchmark_rates)
+
+    response = Response()
+    payload = asyncio.run(
+        securities.get_securities(
+            response=response,
+            db=db,
+            page=1,
+            limit=200,
+            sort="symbol",
+            order="asc",
+            search=None,
+            common_stock="ABR",
+            sector=None,
+            gics_industry=None,
+            security_type=None,
+            fi_type=None,
+            rate_type=None,
+            seniority=None,
+            exchange=None,
+            sp_rating_bucket=None,
+            benchmark_type=None,
+            filter_model_json=None,
+            current_user=None,
+        )
+    )
+
+    assert payload.data[0].symbol == "ABRPD"
+    assert payload.limit == 50
+    assert response.headers["X-Tier-Limited"] == "true"

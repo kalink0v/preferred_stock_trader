@@ -31,7 +31,7 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 | `/terms` | -- | -- | Public | -- |
 | `/screener` | Yes | -- | Free | Row limit + banner for Free |
 | `/security/[symbol]` | Yes | -- | Free | News/SEC sections Pro-only |
-| `/stock/[symbol]` | Yes | -- | Free | -- |
+| `/stock/[symbol]` | Yes | -- | Free | News/SEC sections Pro-only |
 | `/maps` | Yes | -- | Free | -- |
 | `/groups` | Yes | -- | Free | -- |
 | `/news` | Yes | PaywallOverlay | Pro | Full page paywall |
@@ -177,14 +177,16 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 |---|---|
 | **File** | `frontend/src/app/stock/[symbol]/page.tsx` |
 | **Tier** | Free (middleware auth) |
-| **Purpose** | Detail page for a parent common stock (e.g. JPM, BAC). Shows OHLC price chart, news event markers, and lists all associated preferred securities. |
+| **Purpose** | Detail page for a parent common stock (e.g. JPM, BAC). The top row pairs the hero card with the related preferred issues / baby bonds table, followed by the OHLC chart, Pro-gated News and SEC Filings previews, and a fundamentals grid. |
 
-**Key components:** `PriceChart`, `DetailBreadcrumb`, `Card`, `Table`
+**Key components:** `PriceChart`, `DetailBreadcrumb`, `IssuerNewsPreviewSection`, `IssuerSecFilingsPreviewSection`, `Card`, `Badge`, `Table`, `StatDisplay`
 
 **Backend endpoints:**
 - `GET /api/stocks/{symbol}?full=true`
-- `GET /api/news/chart-markers?symbol=...`
+- `GET /api/news/chart-markers?symbol=...` (Pro marker overlay / badge)
 - `GET /api/securities?common_stock=...`
+- `GET /api/news?symbol=...` (Pro)
+- `GET /api/edgar/filings?symbol=...` (Pro)
 
 ---
 

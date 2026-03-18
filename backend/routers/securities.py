@@ -541,11 +541,9 @@ async def get_securities(
     Step 10.2: Join prices for Last, Change% columns.
     Step 10.7: Server-side filtering via filter param.
     """
-    if current_user is None:
-        raise HTTPException(status_code=401, detail="Authentication required.")
-
-    is_pro = (
-        hasattr(current_user, "effective_tier")
+    is_pro = bool(
+        current_user is not None
+        and hasattr(current_user, "effective_tier")
         and current_user.effective_tier == "pro"
     )
     if not is_pro:

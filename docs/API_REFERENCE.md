@@ -214,6 +214,8 @@ Router prefix: `/api` | Tag: `securities` | File: `backend/routers/securities.py
 | `benchmark_type` | query string | -- | Filter by floating rate benchmark type |
 | `filter` | query string | -- | AG Grid filter model as JSON string |
 
+`GET /api/securities` accepts anonymous requests as an optional-auth endpoint. When no Pro user is resolved, the response is capped to 50 rows and includes `X-Tier-Limited: true`; this is the path used by common-stock detail pages when loading related preferred issues.
+
 **GET /api/securities/search**
 
 | Param | Type | Default | Description |

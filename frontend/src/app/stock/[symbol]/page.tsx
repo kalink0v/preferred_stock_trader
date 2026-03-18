@@ -4,9 +4,14 @@ import React, { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import Link from "next/link";
+import { useSession } from "next-auth/react";
 import DetailBreadcrumb from "@/components/DetailBreadcrumb";
+import {
+  IssuerNewsPreviewSection,
+  IssuerSecFilingsPreviewSection,
+} from "@/components/IssuerActivityPanels";
 import { Badge, Card, PageShell, SectionHeading, StatDisplay, Table } from "@/components/ui";
-import { apiGet } from "@/lib/apiClient";
+import { apiGet, buildAuthHeaders } from "@/lib/apiClient";
 
 const PriceChart = dynamic(() => import("@/components/PriceChart"), { ssr: false });
 
@@ -335,6 +340,8 @@ function PreferredIssuesTable({ symbol }: PreferredIssuesTableProps) {
 export default function CommonStockPage() {
   const params = useParams<{ symbol: string }>();
   const symbol = (params?.symbol ?? "").toUpperCase();
+  const { data: session } = useSession();
+  const accessToken = session?.accessToken;
 
   const [stockData, setStockData] = useState<CommonStockData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -349,11 +356,12 @@ export default function CommonStockPage() {
     fromDate.setDate(fromDate.getDate() - 30);
     const fromStr = fromDate.toISOString().slice(0, 10);
     apiGet<{ markers: unknown[] }>(
-      `/api/news/chart-markers?symbol=${encodeURIComponent(symbol)}&from_date=${fromStr}`
+      `/api/news/chart-markers?symbol=${encodeURIComponent(symbol)}&from_date=${fromStr}`,
+      { headers: buildAuthHeaders(accessToken) },
     )
       .then((d) => setMarketEventCount(d.markers.length))
       .catch(() => setMarketEventCount(0));
-  }, [symbol]);
+  }, [symbol, accessToken]);
 
   useEffect(() => {
     if (!symbol) return;
@@ -385,89 +393,100 @@ export default function CommonStockPage() {
       <div className="space-y-6">
         <DetailBreadcrumb screenerHref="/screener" />
 
-        {/* Hero Section */}
-        <Card className="p-6" variant="default">
-          {loading ? (
-            <div className="space-y-3">
-              <SkeletonBlock h="h-8" w="w-32" />
-              <SkeletonBlock h="h-5" w="w-64" />
-              <SkeletonBlock h="h-7" w="w-48" />
-            </div>
-          ) : error ? (
-            <div className="text-[var(--ds-status-error)]">
-              <p className="font-medium">Failed to load {symbol}</p>
-              <p className="text-sm mt-1 text-[var(--ds-status-error)]">{error}</p>
-              <button
-                onClick={() => {
-                  setLoading(true);
-                  setError(null);
-                  apiGet<CommonStockData>(`/api/stocks/${encodeURIComponent(symbol)}?full=true`)
-                    .then((data) => setStockData(data))
-                    .catch((e: Error) => {
-                      const msg = e.message.toLowerCase();
-                      if (msg.includes("404") || msg.includes("not found")) {
-                        setError(`Symbol "${symbol}" was not found. Please check the ticker and try again.`);
-                      } else {
-                        setError(e.message);
-                      }
-                    })
-                    .finally(() => setLoading(false));
-                }}
-                className="mt-3 px-3 py-1.5 text-xs bg-[var(--ds-bg-input)] hover:opacity-90 rounded border border-[var(--ds-border-default)] text-[var(--ds-text-primary)] transition-colors"
-              >
-                Retry
-              </button>
-            </div>
-          ) : stockData ? (
-            <div>
-              <SectionHeading heading={symbol} className="mb-2 border-b-0 pb-0" />
-              <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
-                {stockData.sector && (
-                  <Badge variant="category" className="mt-1.5">
-                    {stockData.sector}
-                  </Badge>
-                )}
-                {stockData.exchange && <Badge variant="status">{stockData.exchange}</Badge>}
-                {stockData.industry && <Badge variant="ticker">{stockData.industry}</Badge>}
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.25fr)_minmax(0,0.95fr)]">
+          {/* Hero Section */}
+          <Card className="p-6" variant="default">
+            {loading ? (
+              <div className="space-y-3">
+                <SkeletonBlock h="h-8" w="w-32" />
+                <SkeletonBlock h="h-5" w="w-64" />
+                <SkeletonBlock h="h-7" w="w-48" />
               </div>
-              {stockData.company_name && (
-                <p className="mt-1 text-[var(--ds-text-secondary)] text-base">{stockData.company_name}</p>
-              )}
-              <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                {price != null ? (
-                  <span className="text-2xl font-semibold font-mono text-[var(--ds-text-primary)]">
-                    ${price.toFixed(2)}
-                  </span>
-                ) : (
-                  <span className="text-2xl font-semibold text-[var(--ds-text-muted)]">—</span>
-                )}
-                {changePct != null && (
-                  <span className={`text-base font-medium ${changeColor}`}>
-                    {changeArrow} {netChange != null ? `$${Math.abs(netChange).toFixed(2)}` : ""}{" "}
-                    ({Math.abs(changePct).toFixed(2)}%)
-                  </span>
-                )}
-                {marketEventCount > 0 && (
-                  <a
-                    href="#price-chart"
-                    className="inline-flex"
-                    title="High-impact market events in the last 30 days — click to view on chart"
-                  >
-                    <Badge variant="loss" className="gap-1.5">
-                      <span className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-red-500" />
-                      {marketEventCount} market-moving event{marketEventCount !== 1 ? "s" : ""}
+            ) : error ? (
+              <div className="text-[var(--ds-status-error)]">
+                <p className="font-medium">Failed to load {symbol}</p>
+                <p className="mt-1 text-sm text-[var(--ds-status-error)]">{error}</p>
+                <button
+                  onClick={() => {
+                    setLoading(true);
+                    setError(null);
+                    apiGet<CommonStockData>(`/api/stocks/${encodeURIComponent(symbol)}?full=true`)
+                      .then((data) => setStockData(data))
+                      .catch((e: Error) => {
+                        const msg = e.message.toLowerCase();
+                        if (msg.includes("404") || msg.includes("not found")) {
+                          setError(`Symbol "${symbol}" was not found. Please check the ticker and try again.`);
+                        } else {
+                          setError(e.message);
+                        }
+                      })
+                      .finally(() => setLoading(false));
+                  }}
+                  className="mt-3 rounded border border-[var(--ds-border-default)] bg-[var(--ds-bg-input)] px-3 py-1.5 text-xs text-[var(--ds-text-primary)] transition-colors hover:opacity-90"
+                >
+                  Retry
+                </button>
+              </div>
+            ) : stockData ? (
+              <div>
+                <SectionHeading heading={symbol} className="mb-2 border-b-0 pb-0" />
+                <div className="flex flex-wrap items-start gap-x-4 gap-y-1">
+                  {stockData.sector && (
+                    <Badge variant="category" className="mt-1.5">
+                      {stockData.sector}
                     </Badge>
-                  </a>
+                  )}
+                  {stockData.exchange && <Badge variant="status">{stockData.exchange}</Badge>}
+                  {stockData.industry && <Badge variant="ticker">{stockData.industry}</Badge>}
+                </div>
+                {stockData.company_name && (
+                  <p className="mt-1 text-base text-[var(--ds-text-secondary)]">{stockData.company_name}</p>
                 )}
+                <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  {price != null ? (
+                    <span className="font-mono text-2xl font-semibold text-[var(--ds-text-primary)]">
+                      ${price.toFixed(2)}
+                    </span>
+                  ) : (
+                    <span className="text-2xl font-semibold text-[var(--ds-text-muted)]">—</span>
+                  )}
+                  {changePct != null && (
+                    <span className={`text-base font-medium ${changeColor}`}>
+                      {changeArrow} {netChange != null ? `$${Math.abs(netChange).toFixed(2)}` : ""}{" "}
+                      ({Math.abs(changePct).toFixed(2)}%)
+                    </span>
+                  )}
+                  {marketEventCount > 0 && (
+                    <a
+                      href="#price-chart"
+                      className="inline-flex"
+                      title="High-impact market events in the last 30 days — click to view on chart"
+                    >
+                      <Badge variant="loss" className="gap-1.5">
+                        <span className="h-1.5 w-1.5 flex-shrink-0 animate-pulse rounded-full bg-red-500" />
+                        {marketEventCount} market-moving event{marketEventCount !== 1 ? "s" : ""}
+                      </Badge>
+                    </a>
+                  )}
+                </div>
               </div>
-            </div>
-          ) : null}
-        </Card>
+            ) : null}
+          </Card>
+
+          {!error && <PreferredIssuesTable symbol={symbol} />}
+        </div>
 
         {/* Price Chart — hide when there's a terminal error (unknown symbol) */}
         {!error && (
           <div id="price-chart">
             <PriceChart symbol={symbol} />
+          </div>
+        )}
+
+        {!error && (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            <IssuerNewsPreviewSection symbol={symbol} accessToken={accessToken} />
+            <IssuerSecFilingsPreviewSection symbol={symbol} accessToken={accessToken} />
           </div>
         )}
 
@@ -512,9 +531,6 @@ export default function CommonStockPage() {
           loading={loading}
         />
         )}
-
-        {/* Preferred Issues Table — hide when there's a terminal error */}
-        {!error && <PreferredIssuesTable symbol={symbol} />}
       </div>
     </PageShell>
   );
