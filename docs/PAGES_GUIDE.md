@@ -143,6 +143,54 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 
 **Key components:** `ScreenerPaywallBanner`, `PaywallOverlay` (unauthenticated fallback), AG Grid (`AgGridReact`)
 
+**Table layout notes:**
+- Symbol column is pinned left with a fixed width of 105px (min 90px, max 120px) — compact sizing suited to 2–6 character ticker symbols.
+- All other columns use `flex`-based sizing with per-column `minWidth` values.
+- The currently sorted column renders its cell values in accent blue (`--ds-text-accent` / sky-400) to make the active sort dimension immediately visible.
+- Columns are organised into AG Grid column groups: ID, Price, Yield, Dividend, Classification, Fundamentals, Float, Ratings, Earnings, ETF Holdings, ETF % of Issue, ETF MV, ETF Deltas, ETF Aggregate.
+
+**Preset views** — each preset sets visible columns, default sort, and an optional AG Grid filter model:
+
+| Preset | Target User | Columns | Default Sort | Built-in Filter |
+|--------|-------------|---------|-------------|-----------------|
+| Overview | All | Price, yield summary, sector, type, exchange, dates | symbol asc | None |
+| Income | Income investor | CY, CY Stripped, annual amount, coupon, par, cumulative, ex-date | cy desc | None |
+| Yield Analysis | Yield-focused | CY, YTC XIRR, YTM XIRR, YTW, YT30, coupon, par, call/maturity dates | ytw desc | None |
+| Call Risk | Event-driven / trader | Price, par, YTC, YTC30, years-to-call, call date, dividends-to-call | years_until_call asc | call_date not blank |
+| Discount / Premium | Value / relative value | Price, par, par stripped %, last stripped, CY stripped, YTW, seniority | par_stripped_pct asc | None |
+| Dividend Calendar | Calendar / income | Ex-date, days-to-ex, dividend, accumulated dividend, frequency, cumulative | days_to_ex_dividend asc | ex_dividend not blank |
+| ETF Exposure | Institutional / passive | Issue size, market cap, PFF/PGX/PFFD/FPE/PFFA shares + % of issue, ETF volume % | etf_pff_pct desc | None |
+| Floating Rate | Rate-sensitive / macro | Rate type, benchmark, benchmark rate, fixed rate, ARRC, min/max rate, current annual amount | benchmark_rate desc | rate_type contains "Float" |
+| Credit Quality | Credit-focused | S&P/Moody's/Fitch ratings + outlooks, seniority, cumulative, CY, YTW | sp_rating asc | None |
+| Baby Bonds | Retail / fixed-income | Par, CY, YTM XIRR, YTW, coupon, maturity date, years-to-maturity, seniority, tax deductible | ytm_xirr desc | fi_type = "ETD" |
+
+**Quick Filters** — chip row above the grid; chips toggle on/off a client-side AG Grid filter model. Selecting a quick filter marks the preset as "Custom" (columns unchanged). Chips:
+
+| Chip | Filter Logic |
+|------|-------------|
+| Fixed Rate | rate_type contains "Fix" OR "fixed" |
+| Floating / FTF | rate_type contains "Float" (OR) |
+| Baby Bonds | fi_type = "ETD" (Exchange-Traded Debt) |
+| Preferred Stock | security_type contains "Preferred" |
+| Callable Now | call_date is not blank AND call_date < today (external filter — ISO string comparison) |
+| Near Call (≤1yr) | 0 < years_until_call ≤ 1 |
+| Near Call (≤1yr) | 0 < years_until_call ≤ 1 |
+| Cumulative | is_cumulative = "Yes" |
+| NYSE Listed | exchange = "NYSE" OR "XNYS" |
+| Nasdaq Listed | exchange = "XNAS" OR "NGS" |
+| AMEX Listed | exchange = "XASE" |
+| Below Par | last < par (external filter — JS cross-column comparison) |
+| Ex-Div This Week | 0 ≤ days_to_ex_dividend < 5 |
+
+**Prebuilt group filters (from Groups page):**
+- Clicking a row in the Groups page navigates to `/screener?{dimension}={value}` (e.g. `?sector=Financials`).
+- Supported params: `sector`, `gics_industry`, `security_type`, `fi_type`, `rate_type`, `seniority`, `exchange`, `sp_rating_bucket`, `benchmark_type`.
+- Active group filters are displayed as dismissible chips below the page header; "Clear" links back to `/screener`.
+
+**Saved screeners:**
+- Users can save the current column state + filter model + sort to `localStorage` (key: `preferred_stock_saved_screeners`).
+- Saved configs can be loaded or deleted from the "Load Saved" dropdown.
+
 **Backend endpoints:**
 - `GET /api/securities?page=...&limit=...&sort=...&order=...&search=...&filter=...`
 

@@ -23,11 +23,22 @@ import { useSession } from "next-auth/react";
 import ScreenerPaywallBanner from "@/components/ScreenerPaywallBanner";
 import PaywallOverlay from "@/components/PaywallOverlay";
 
-// Step 10.9: 5 preset column views (using available columns; more columns added in later milestones)
-const PRESETS = [
+type Preset = {
+  id: string;
+  label: string;
+  description: string;
+  columns: string[];
+  sortColId: string;
+  sortOrder: "asc" | "desc";
+  // AG Grid filter model applied when the preset is selected; null = clear all filters
+  filterModel: Record<string, unknown> | null;
+};
+
+const PRESETS: Preset[] = [
   {
     id: "overview",
     label: "Overview",
+    description: "Default view across the full universe",
     columns: [
       "symbol",
       "company_name",
@@ -36,88 +47,396 @@ const PRESETS = [
       "cy",
       "ytw",
       "sector",
-      "sic_classification",
-      "gics_industry",
       "security_type",
       "exchange",
       "par",
       "call_date",
       "maturity_date",
     ],
+    sortColId: "symbol",
+    sortOrder: "asc",
+    filterModel: null,
   },
   {
-    id: "yield",
-    label: "Yield",
+    id: "income",
+    label: "Income",
+    description: "Highest current yield — income-focused",
     columns: [
       "symbol",
       "last",
-      "change_pct",
       "cy",
-      "ytc_simple",
-      "ytc_xirr",
-      "ytc30",
-      "dividends_until_call",
-      "years_until_call",
-      "ytm_simple",
-      "ytm_xirr",
-      "dividends_until_maturity",
-      "years_until_maturity",
-      "yt30",
-      "dividends_until_30",
-      "ytw",
-      "accumulated_dividend",
-      "last_stripped",
-      "par_stripped_pct",
       "cy_stripped",
+      "annual_amount",
+      "current_annual_amount",
       "coupon",
       "par",
-      "annual_amount",
+      "is_cumulative",
       "frequency",
+      "ex_dividend",
+      "days_to_ex_dividend",
     ],
+    sortColId: "cy",
+    sortOrder: "desc",
+    filterModel: null,
   },
   {
-    id: "dividend",
-    label: "Dividend",
+    id: "yield_analysis",
+    label: "Yield Analysis",
+    description: "Full yield suite — CY, YTC, YTM, YTW, YT30",
+    columns: [
+      "symbol",
+      "last",
+      "cy",
+      "ytc_xirr",
+      "ytm_xirr",
+      "ytw",
+      "yt30",
+      "coupon",
+      "par",
+      "call_date",
+      "maturity_date",
+      "years_until_call",
+      "years_until_maturity",
+    ],
+    sortColId: "ytw",
+    sortOrder: "desc",
+    filterModel: null,
+  },
+  {
+    id: "call_risk",
+    label: "Call Risk",
+    description: "Near-term call events sorted by call date",
+    columns: [
+      "symbol",
+      "last",
+      "par",
+      "cy",
+      "ytc_xirr",
+      "ytc30",
+      "years_until_call",
+      "call_date",
+      "dividends_until_call",
+      "par_stripped_pct",
+    ],
+    sortColId: "years_until_call",
+    sortOrder: "asc",
+    // Only show securities that have a call date
+    filterModel: {
+      call_date: { filterType: "text", type: "notBlank" },
+    },
+  },
+  {
+    id: "discount",
+    label: "Discount / Premium",
+    description: "Value screen — price vs par (stripped)",
+    columns: [
+      "symbol",
+      "last",
+      "par",
+      "par_stripped_pct",
+      "last_stripped",
+      "cy_stripped",
+      "cy",
+      "ytw",
+      "coupon",
+      "seniority",
+    ],
+    sortColId: "par_stripped_pct",
+    sortOrder: "asc",
+    filterModel: null,
+  },
+  {
+    id: "dividend_calendar",
+    label: "Dividend Calendar",
+    description: "Upcoming ex-dates sorted chronologically",
     columns: [
       "symbol",
       "last",
       "ex_dividend",
       "days_to_ex_dividend",
       "dividend",
+      "accumulated_dividend",
       "annual_amount",
-      "distribution_dates",
       "frequency",
       "is_cumulative",
       "call_date",
-      "maturity_date",
     ],
+    sortColId: "days_to_ex_dividend",
+    sortOrder: "asc",
+    // Only rows with an upcoming ex-dividend date
+    filterModel: {
+      ex_dividend: { filterType: "text", type: "notBlank" },
+    },
   },
   {
     id: "etf_exposure",
     label: "ETF Exposure",
-    columns: ["symbol", "last", "change_pct", "sector"],
-  },
-  {
-    id: "fundamentals",
-    label: "Fundamentals",
+    description: "ETF holdings and passive flow analysis",
     columns: [
       "symbol",
       "last",
-      "par",
-      "coupon",
-      "annual_amount",
-      "seniority",
-      "security_type",
-      "rate_type",
-      "exchange",
-      "frequency",
-      "is_cumulative",
-      "call_date",
-      "maturity_date",
-      "company_name",
+      "change_pct",
+      "issue_size",
+      "market_cap",
+      "etf_pff",
+      "etf_pff_pct",
+      "etf_pgx",
+      "etf_pgx_pct",
+      "etf_pffd",
+      "etf_pffd_pct",
+      "etf_fpe",
+      "etf_fpe_pct",
+      "etf_pffa",
+      "etf_pffa_pct",
+      "etf_volume_pct",
     ],
+    sortColId: "etf_pff_pct",
+    sortOrder: "desc",
+    filterModel: null,
   },
-] as const;
+  {
+    id: "floating_rate",
+    label: "Floating Rate",
+    description: "Floating / fixed-to-float — rate-sensitive",
+    columns: [
+      "symbol",
+      "last",
+      "cy",
+      "rate_type",
+      "benchmark_type",
+      "benchmark_rate",
+      "fixed_rate",
+      "arrc_value",
+      "min_rate",
+      "max_rate",
+      "coupon",
+      "par",
+      "current_annual_amount",
+      "call_date",
+    ],
+    sortColId: "benchmark_rate",
+    sortOrder: "desc",
+    filterModel: {
+      rate_type: {
+        filterType: "text",
+        operator: "OR",
+        conditions: [
+          { filterType: "text", type: "contains", filter: "Float" },
+          { filterType: "text", type: "contains", filter: "float" },
+        ],
+      },
+    },
+  },
+  {
+    id: "credit_quality",
+    label: "Credit Quality",
+    description: "Credit ratings with yield — find IG at attractive yields",
+    columns: [
+      "symbol",
+      "last",
+      "cy",
+      "ytw",
+      "sp_rating",
+      "sp_outlook",
+      "moodys_rating",
+      "moodys_outlook",
+      "fitch_rating",
+      "seniority",
+      "is_cumulative",
+      "sector",
+      "maturity_date",
+    ],
+    sortColId: "sp_rating",
+    sortOrder: "asc",
+    filterModel: null,
+  },
+  {
+    id: "baby_bonds",
+    label: "Baby Bonds",
+    description: "Exchange-Traded Debt (ETD) — $25 par, maturity date, bond-like",
+    columns: [
+      "symbol",
+      "company_name",
+      "last",
+      "par",
+      "cy",
+      "ytm_xirr",
+      "ytw",
+      "coupon",
+      "maturity_date",
+      "years_until_maturity",
+      "seniority",
+      "exchange",
+      "is_tax_deductible",
+    ],
+    sortColId: "ytm_xirr",
+    sortOrder: "desc",
+    filterModel: {
+      fi_type: { filterType: "text", type: "equals", filter: "ETD" },
+    },
+  },
+];
+
+// Quick filters: client-side AG Grid filter models applied as dismissible chips.
+// Filters with an `externalTest` function use AG Grid's external filter API
+// (isExternalFilterPresent / doesExternalFilterPass) instead of setFilterModel,
+// which allows arbitrary cross-column JS logic that the column filter model cannot express.
+type QuickFilter = {
+  id: string;
+  label: string;
+  description: string;
+  // Standard AG Grid column filter model — used when externalTest is absent.
+  filterModel: Record<string, unknown>;
+  // Optional: JS predicate run against each row for cross-column or computed logic.
+  externalTest?: (row: Security) => boolean;
+};
+
+const QUICK_FILTERS: QuickFilter[] = [
+  {
+    id: "fixed_rate",
+    label: "Fixed Rate",
+    description: "Fixed coupon only",
+    filterModel: {
+      rate_type: {
+        filterType: "text",
+        operator: "OR",
+        conditions: [
+          { filterType: "text", type: "contains", filter: "Fix" },
+          { filterType: "text", type: "contains", filter: "fixed" },
+        ],
+      },
+    },
+  },
+  {
+    id: "floating",
+    label: "Floating / FTF",
+    description: "Floating and fixed-to-float",
+    filterModel: {
+      rate_type: {
+        filterType: "text",
+        operator: "OR",
+        conditions: [
+          { filterType: "text", type: "contains", filter: "Float" },
+          { filterType: "text", type: "contains", filter: "float" },
+        ],
+      },
+    },
+  },
+  {
+    id: "baby_bonds",
+    label: "Baby Bonds",
+    description: "Exchange-Traded Debt (ETD) — fi_type = ETD",
+    filterModel: {
+      fi_type: { filterType: "text", type: "equals", filter: "ETD" },
+    },
+  },
+  {
+    id: "preferred_only",
+    label: "Preferred Stock",
+    description: "Preferred stock only — excludes baby bonds",
+    filterModel: {
+      security_type: { filterType: "text", type: "contains", filter: "Preferred" },
+    },
+  },
+  {
+    id: "callable_now",
+    label: "Callable Now",
+    description: "Call date is in the past — issuer may redeem at any time",
+    // AG Grid text filters don't support lessThan, so we use the external
+    // filter API to compare the ISO date string directly against today.
+    filterModel: {},
+    externalTest: (row: Security) => {
+      if (!row.call_date) return false;
+      return row.call_date < new Date().toISOString().slice(0, 10);
+    },
+  },
+  {
+    id: "near_call",
+    label: "Near Call (≤1yr)",
+    description: "Call date within 12 months",
+    filterModel: {
+      years_until_call: {
+        filterType: "number",
+        operator: "AND",
+        conditions: [
+          { filterType: "number", type: "greaterThan", filter: 0 },
+          { filterType: "number", type: "lessThanOrEqual", filter: 1 },
+        ],
+      },
+    },
+  },
+  {
+    id: "cumulative",
+    label: "Cumulative",
+    description: "Cumulative dividend preferred",
+    filterModel: {
+      is_cumulative: { filterType: "text", type: "equals", filter: "Yes" },
+    },
+  },
+  {
+    id: "nyse",
+    label: "NYSE Listed",
+    description: "NYSE / XNYS exchange — higher liquidity",
+    filterModel: {
+      exchange: {
+        filterType: "text",
+        operator: "OR",
+        conditions: [
+          { filterType: "text", type: "equals", filter: "NYSE" },
+          { filterType: "text", type: "equals", filter: "XNYS" },
+        ],
+      },
+    },
+  },
+  {
+    id: "nasdaq",
+    label: "Nasdaq Listed",
+    description: "Nasdaq (XNAS / NGS) exchange",
+    filterModel: {
+      exchange: {
+        filterType: "text",
+        operator: "OR",
+        conditions: [
+          { filterType: "text", type: "equals", filter: "XNAS" },
+          { filterType: "text", type: "equals", filter: "NGS" },
+        ],
+      },
+    },
+  },
+  {
+    id: "amex",
+    label: "AMEX Listed",
+    description: "NYSE American / XASE exchange",
+    filterModel: {
+      exchange: { filterType: "text", type: "equals", filter: "XASE" },
+    },
+  },
+  {
+    id: "below_par",
+    label: "Below Par",
+    description: "Last price is strictly below par value",
+    // AG Grid column filters cannot do cross-column comparisons, so we use
+    // the external filter API (isExternalFilterPresent / doesExternalFilterPass).
+    filterModel: {},
+    externalTest: (row: Security) =>
+      row.last != null && row.par != null && row.last < row.par,
+  },
+  {
+    id: "ex_div_week",
+    label: "Ex-Div This Week",
+    description: "Ex-dividend within 5 days",
+    filterModel: {
+      days_to_ex_dividend: {
+        filterType: "number",
+        operator: "AND",
+        conditions: [
+          { filterType: "number", type: "greaterThanOrEqual", filter: 0 },
+          { filterType: "number", type: "lessThan", filter: 5 },
+        ],
+      },
+    },
+  },
+];
 
 // Step 10.10: localStorage key for saved screeners (no auth yet; API + user_id in later milestone)
 const SAVED_SCREENERS_KEY = "preferred_stock_saved_screeners";
@@ -511,8 +830,9 @@ const COLUMN_DEFS = [
         colId: "symbol",
         field: "symbol" as const,
         headerName: "Symbol",
-        flex: 1,
+        width: 105,
         minWidth: 90,
+        maxWidth: 120,
         pinned: "left" as const,
         cellClass: (p: CellClassParams<Security>) =>
           p.data?.price_stale ? "text-[var(--ds-status-error)] font-semibold" : "font-semibold",
@@ -1338,9 +1658,15 @@ function ScreenerPageContent() {
   const [loadDropdownOpen, setLoadDropdownOpen] = useState(false);
   const [savedScreeners, setSavedScreeners] = useState<SavedScreener[]>([]);
   const [columnVisibilityVersion, setColumnVisibilityVersion] = useState(0);
+  const [activeQuickFilterId, setActiveQuickFilterId] = useState<string | null>(null);
   const gridApiRef = useRef<GridApi<Security> | null>(null);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const filterDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Ref used by defaultColDef cellClass so it reads the latest sort column
+  // without needing to recreate columnDefs on every sort change.
+  const sortColumnRef = useRef<string>("symbol");
+  // Holds the active external-filter test function (for cross-column filters like Below Par).
+  const externalFilterRef = useRef<((row: Security) => boolean) | null>(null);
   const [total, setTotal] = useState(0);
   const [pages, setPages] = useState(1);
   const limit = 50;
@@ -1368,6 +1694,13 @@ function ScreenerPageContent() {
   const groupPrefilterKey = groupPrefilters
     .map((prefilter) => `${prefilter.key}:${prefilter.value}`)
     .join("|");
+
+  // Keep ref in sync with state so defaultColDef.cellClass reads the latest value.
+  useEffect(() => {
+    sortColumnRef.current = sortColumn;
+    // Refresh cells so the accent colour updates immediately after a sort change.
+    gridApiRef.current?.refreshCells({ force: true });
+  }, [sortColumn]);
 
   const fetchSecurities = useCallback(() => {
     if (sessionStatus === "loading") return;
@@ -1444,12 +1777,16 @@ function ScreenerPageContent() {
     const newState = state.map((c) => ({
       ...c,
       hide: !visibleSet.has(String(c.colId)),
+      sort: c.colId === preset.sortColId ? preset.sortOrder : null,
     }));
-    e.api.applyColumnState({ state: newState });
+    e.api.applyColumnState({ state: newState, defaultState: { sort: null } });
+    if (preset.filterModel) {
+      e.api.setFilterModel(preset.filterModel);
+    }
   }, []);
 
   const applyPreset = useCallback(
-    (preset: (typeof PRESETS)[number]) => {
+    (preset: Preset) => {
       const api = gridApiRef.current;
       if (!api) return;
       const state = api.getColumnState();
@@ -1457,9 +1794,20 @@ function ScreenerPageContent() {
       const newState = state.map((c) => ({
         ...c,
         hide: !visibleSet.has(String(c.colId)),
+        sort: c.colId === preset.sortColId ? preset.sortOrder : null,
       }));
-      api.applyColumnState({ state: newState });
+      api.applyColumnState({ state: newState, defaultState: { sort: null } });
+      // Apply or clear the preset's built-in filter model
+      api.setFilterModel(preset.filterModel ?? {});
+      const model = api.getFilterModel();
+      setFilterModel(Object.keys(model).length > 0 ? model : null);
+      setSortColumn(preset.sortColId);
+      setSortOrder(preset.sortOrder);
+      setPage(1);
       setPresetId(preset.id);
+      externalFilterRef.current = null;
+      api.onFilterChanged();
+      setActiveQuickFilterId(null);
       setColumnVisibilityVersion((v) => v + 1);
     },
     []
@@ -1471,10 +1819,57 @@ function ScreenerPageContent() {
       if (!api) return;
       api.setColumnsVisible([colId], visible);
       setPresetId("custom"); // User customized, no longer a preset
+      setActiveQuickFilterId(null);
       setColumnVisibilityVersion((v) => v + 1); // Force re-render to update checkboxes, keep panel open
     },
     []
   );
+
+  const applyQuickFilter = useCallback(
+    (qf: QuickFilter) => {
+      const api = gridApiRef.current;
+      if (!api) return;
+      if (activeQuickFilterId === qf.id) {
+        // Toggle off: clear the filter
+        externalFilterRef.current = null;
+        api.onFilterChanged();
+        api.setFilterModel({});
+        setFilterModel(null);
+        setActiveQuickFilterId(null);
+        setPage(1);
+        return;
+      }
+      if (qf.externalTest) {
+        // External filter path — clear any column filter model first, then
+        // install the predicate and notify AG Grid.
+        api.setFilterModel({});
+        setFilterModel(null);
+        externalFilterRef.current = qf.externalTest;
+        api.onFilterChanged();
+      } else {
+        externalFilterRef.current = null;
+        api.onFilterChanged();
+        api.setFilterModel(qf.filterModel);
+        const model = api.getFilterModel();
+        setFilterModel(Object.keys(model).length > 0 ? model : null);
+      }
+      setActiveQuickFilterId(qf.id);
+      setPresetId("custom");
+      setPage(1);
+    },
+    [activeQuickFilterId]
+  );
+
+  const clearQuickFilter = useCallback(() => {
+    const api = gridApiRef.current;
+    if (!api) return;
+    externalFilterRef.current = null;
+    api.onFilterChanged();
+    api.setFilterModel({});
+    setFilterModel(null);
+    setActiveQuickFilterId(null);
+    setPage(1);
+  }, []);
 
   const getColumnVisibility = useCallback((colId: string): boolean => {
     const api = gridApiRef.current;
@@ -1521,6 +1916,8 @@ function ScreenerPageContent() {
       }
       setPage(1);
       setPresetId("custom");
+      setActiveQuickFilterId(null);
+      externalFilterRef.current = null;
       setColumnVisibilityVersion((v) => v + 1);
       setLoadDropdownOpen(false);
     },
@@ -1601,7 +1998,7 @@ function ScreenerPageContent() {
                 onClick={() => setPresetDropdownOpen(false)}
               />
               <ul
-                className="absolute left-0 top-full z-20 mt-1 min-w-[10rem] rounded-lg border border-slate-600 bg-slate-800 py-1 shadow-lg"
+                className="absolute left-0 top-full z-20 mt-1 min-w-[14rem] rounded-lg border border-slate-600 bg-slate-800 py-1 shadow-lg"
                 role="listbox"
               >
                 {PRESETS.map((preset) => (
@@ -1619,7 +2016,8 @@ function ScreenerPageContent() {
                         : "text-slate-200"
                     }`}
                   >
-                    {preset.label}
+                    <span className="block font-medium">{preset.label}</span>
+                    <span className="block text-xs text-slate-400">{preset.description}</span>
                   </li>
                 ))}
               </ul>
@@ -1731,6 +2129,42 @@ function ScreenerPageContent() {
           )}
         </div>
       </div>
+      {/* Quick Filters chip row */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium uppercase tracking-wide text-slate-400">
+          Quick Filters:
+        </span>
+        {QUICK_FILTERS.map((qf) => {
+          const isActive = activeQuickFilterId === qf.id;
+          return (
+            <button
+              key={qf.id}
+              type="button"
+              title={qf.description}
+              onClick={() => applyQuickFilter(qf)}
+              className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                isActive
+                  ? "border-sky-500 bg-sky-900/60 text-sky-200"
+                  : "border-slate-600 bg-slate-800 text-slate-300 hover:border-slate-400 hover:bg-slate-700 hover:text-slate-100"
+              }`}
+            >
+              {qf.label}
+              {isActive && (
+                <span className="ml-1 text-sky-400" aria-hidden="true">×</span>
+              )}
+            </button>
+          );
+        })}
+        {activeQuickFilterId && (
+          <button
+            type="button"
+            onClick={clearQuickFilter}
+            className="text-xs text-slate-400 underline hover:text-slate-200"
+          >
+            Clear filter
+          </button>
+        )}
+      </div>
       <AgGridProvider modules={[AllCommunityModule]}>
         <div
           className={agTheme}
@@ -1748,11 +2182,22 @@ function ScreenerPageContent() {
             onGridReady={handleGridReady}
             onSortChanged={handleSortChanged}
             onFilterChanged={handleFilterChanged}
+            isExternalFilterPresent={() => externalFilterRef.current !== null}
+            doesExternalFilterPass={(params) =>
+              externalFilterRef.current ? externalFilterRef.current(params.data as Security) : true
+            }
             defaultColDef={{
               sortable: true,
               filter: true,
               wrapHeaderText: true,
               autoHeaderHeight: true,
+              cellClass: (p: CellClassParams<Security>) => {
+                const classes: string[] = [];
+                if (p.colDef.colId === sortColumnRef.current || p.colDef.field === sortColumnRef.current) {
+                  classes.push("text-[var(--ds-text-accent)]");
+                }
+                return classes.join(" ") || undefined;
+              },
             }}
             defaultColGroupDef={{
               wrapHeaderText: true,
