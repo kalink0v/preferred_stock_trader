@@ -208,7 +208,7 @@ All service modules live in `backend/services/`. They are used by both scheduled
 | Service | File | External API | Purpose |
 |---------|------|-------------|---------|
 | **FMPService** | `fmp_service.py` | FMP Cloud (`financialmodelingprep.com`) | Prices, dividends, earnings, news, ETF holdings, SEC filings, economic calendar, company profiles |
-| **FredService** | `fred_service.py` | FRED (`api.stlouisfed.org`) | Benchmark rates: SOFR, SOFR3M, Treasury 5Y/10Y, PRIME |
+| **FredService** | `fred_service.py` | FRED (`api.stlouisfed.org`) | Benchmark rates: SOFR, SOFR3M, Treasury 5Y/10Y, 3-month T-bill |
 | **YahooFinanceService** | `yahoo_service.py` | Yahoo Finance (via `yahooquery`) | Fallback price provider for symbols missing from FMP |
 
 ### Classification Services
@@ -233,7 +233,7 @@ All service modules live in `backend/services/`. They are used by both scheduled
 
 | Service | File | Purpose |
 |---------|------|---------|
-| **api_cache** | `api_cache.py` | Redis-based API response caching. Key prefixes: `api:securities:list`, `api:securities:detail`. Provides `get_json`, `set_json`, `delete_pattern`, and cache invalidation helpers. |
+| **api_cache** | `api_cache.py` | Redis-based API response caching. Key prefixes include `api:securities:list`, `api:securities:detail`, `api:calendar:economic:*`, `api:economic-calendar:upcoming`, and `api:stock-chart:*`. Provides `get_json`, `set_json`, `delete_pattern`, and cache invalidation helpers. |
 | **circuit_breaker** | `circuit_breaker.py` | Circuit breaker pattern for external API calls. States: closed → open (after N failures) → half_open (after cooldown). Prevents cascading failures. |
 | **retry** | `retry.py` | Generic async retry with configurable backoff delays and retryable exception types. Used by scheduler job wrappers. |
 | **alert_sender** | `alert_sender.py` | Sends operational alerts via webhook (`ALERT_WEBHOOK_URL`). Used by freshness monitor and job failure handlers. |

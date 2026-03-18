@@ -15,6 +15,7 @@ import {
   EmptyState,
 } from "@/components/ui";
 import { useSubscription } from "@/hooks/useSubscription";
+import { useSecImpactFeed } from "@/hooks/useSecImpactFeed";
 import PaywallOverlay from "@/components/PaywallOverlay";
 import SecFilingsTable, { SecFilingListItem } from "@/components/SecFilingsTable";
 
@@ -28,13 +29,6 @@ type FilingsResponse = {
   company_name: string | null;
   cik: string | null;
   filings: FilingItem[];
-};
-
-type ImpactFeedResponse = {
-  total: number;
-  limit: number;
-  offset: number;
-  filings: SecFilingListItem[];
 };
 
 const FORM_TYPES = ["", "8-K", "10-K", "10-Q", "S-3", "424B5", "DEF 14A"];
@@ -53,9 +47,15 @@ function SecFilingsPageContent() {
   const [response, setResponse] = useState<FilingsResponse | null>(null);
   const [loading, setLoading] = useState(Boolean(initialSymbol));
   const [error, setError] = useState<string | null>(null);
-  const [impactFeed, setImpactFeed] = useState<ImpactFeedResponse | null>(null);
-  const [impactFeedLoading, setImpactFeedLoading] = useState(true);
-  const [impactFeedError, setImpactFeedError] = useState<string | null>(null);
+  const {
+    data: impactFeed,
+    loading: impactFeedLoading,
+    error: impactFeedError,
+  } = useSecImpactFeed({
+    accessToken,
+    enabled: Boolean(accessToken),
+    limit: 50,
+  });
 
   useEffect(() => {
     const nextSymbol = (searchParams.get("symbol") ?? "").toUpperCase();
@@ -65,18 +65,6 @@ function SecFilingsPageContent() {
     setAppliedSymbol(nextSymbol);
     setAppliedType(nextType);
   }, [searchParams]);
-
-  useEffect(() => {
-    setImpactFeedLoading(true);
-    setImpactFeedError(null);
-
-    apiGet<ImpactFeedResponse>("/api/sec-filings/impact-feed?limit=50", {
-      headers: buildAuthHeaders(accessToken),
-    })
-      .then(setImpactFeed)
-      .catch((e: Error) => setImpactFeedError(e.message))
-      .finally(() => setImpactFeedLoading(false));
-  }, [accessToken]);
 
   useEffect(() => {
     if (!appliedSymbol) {

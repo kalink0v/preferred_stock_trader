@@ -286,7 +286,7 @@ Floating rate benchmark parameters for fixed-to-float and floating securities. O
 |--------|------|------|---------|-------------|-------------|
 | id | Integer | no | auto | PK | |
 | security_id | Integer | no | | UNIQUE, INDEX, FK → securities.id | |
-| benchmark_type | String(20) | yes | | | Benchmark name (e.g. `SOFR`, `SOFR3M`) |
+| benchmark_type | String(20) | yes | | | Benchmark name (e.g. `SOFR`, `SOFR3M`, `TY5Y`, `TY10Y`, `TB3M`) |
 | benchmark_rate | Numeric(8,4) | yes | | | Current benchmark rate (%) |
 | fixed_rate | Numeric(8,4) | yes | | | Spread added to benchmark (%) |
 | arrc_value | Numeric(8,4) | yes | | | ARRC transition adjustment (%) |
@@ -316,12 +316,12 @@ Date-tiered benchmark/spread rules for special variable-rate issues.
 
 ## benchmark_rates
 
-Historical and current floating rate benchmark values. Updated daily by the FRED service.
+Historical and current floating rate benchmark values. Updated daily by the FRED service. The current scheduled fetch populates `SOFR`, `SOFR3M`, `TY5Y`, `TY10Y`, and `TB3M`; other benchmark types may still exist in the table if inserted manually or retained from older data.
 
 | Column | Type | Null | Default | Constraints | Description |
 |--------|------|------|---------|-------------|-------------|
 | id | Integer | no | auto | PK | |
-| benchmark_type | String(20) | no | | INDEX | `SOFR`, `SOFR3M`, `TY5Y`, `TY10Y`, `PRIME` |
+| benchmark_type | String(20) | no | | INDEX | `SOFR`, `SOFR3M`, `TY5Y`, `TY10Y`, `TB3M` (and legacy/manual values such as `PRIME` if present) |
 | rate_date | Date | no | | | Observation date |
 | rate_value | Numeric(8,4) | no | | | Rate value (%) |
 | source | String(20) | yes | | | e.g. `fred` |
@@ -454,7 +454,7 @@ Classified SEC filings. One row per filing, keyed by `filing_url`.
 | symbol | String(20) | no | | INDEX | Resolved common-stock symbol |
 | form_type | String(20) | yes | | | e.g. `8-K`, `10-K`, `424B5` |
 | filing_date | String(10) | yes | | | ISO date string `YYYY-MM-DD` |
-| impact_level | String(10) | yes | | INDEX | `high`, `medium`, `low`; used by the SEC Filings page global impact feed and issuer-specific filters |
+| impact_level | String(10) | yes | | INDEX | `high`, `medium`, `low`; used by the SEC Filings page global impact feed, the Home dashboard SEC filings panel, and issuer-specific filters |
 | impact_category | String(100) | yes | | | e.g. `redemption_notice`, `new_issuance` |
 | impact_reason | Text | yes | | | LLM-generated explanation |
 | affected_preferred_tickers | ARRAY(String) | yes | | | Specific preferred tickers affected |

@@ -52,9 +52,9 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 |---|---|
 | **File** | `frontend/src/app/page.tsx` |
 | **Tier** | Public (unauthenticated → landing) / Free (authenticated → dashboard) |
-| **Purpose** | Marketing landing page for visitors; interactive dashboard for logged-in users showing market breadth, top movers, upcoming dividends, earnings, benchmarks, and economic calendar. Pro users also see a market-moving news section. |
+| **Purpose** | Marketing landing page for visitors; interactive dashboard for logged-in users showing benchmark charts, market breadth, benchmark rates, top movers, upcoming dividends, earnings, economic events, and benchmark rates. Pro users also see market-moving news, latest news, and a Home SEC filings panel. |
 
-**Key components:** `LandingPage`, `WelcomeBanner`, `PriceChart`, `Card`, `Badge`, `Table`
+**Key components:** `LandingPage`, `WelcomeBanner`, `HomeSecFilingsPanel`, `Card`, `Badge`, `Table`, `StatDisplay`
 
 **Backend endpoints:**
 - `GET /api/securities/breadth`
@@ -65,7 +65,26 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 - `GET /api/calendar/earnings`
 - `GET /api/benchmarks`
 - `GET /api/economic-calendar`
+- `GET /api/sec-filings/impact-feed` (Pro only)
 - `GET /api/news/market-moving` (Pro only)
+
+**Dashboard layout:**
+- **Row 1** — Three equal-width benchmark cards (`PFF`, `SPY`, `TLT`) with 3-month OHLCV charts and per-day volume bars.
+- **Row 2** — `Market Breadth · DB Preferred Universe` takes two-thirds of the row; `Benchmark Rates` takes one-third. The benchmark widget hides empty rows, so only populated benchmarks render.
+- **Row 3** — Three top-mover cards: gainers, losers, unusual volume.
+- **Row 4** — Three equal-width event cards in this order: `Economic Calendar`, `Nearest Ex-Dividend`, `Nearest Earnings`.
+- **Row 5** — Pro-only `News & Filings` row: `Market-Moving Alerts`, `SEC Filings`, and `Latest News`.
+
+**Home Economic Calendar:**
+- Uses the same data conventions as the Calendars page Economic Calendar tab.
+- Displays a compact event feed instead of a wide table so it fits a one-third dashboard card without horizontal scrolling.
+- Each item shows date, time, country/currency context, impact, and metrics for `Prev`, `Est`, `Act`, `Vs Est`, and `Vs Est%`.
+- US events are visually identifiable via the primary market badge treatment.
+
+**Home SEC Filings panel (Pro):**
+- Reuses the same `GET /api/sec-filings/impact-feed` source as the `/sec-filings` page.
+- Shows only medium/high impact filings in a compact list suitable for dashboard scanning.
+- Includes date, ticker, filing type, headline/summary, impact badge, and links to both the full SEC Filings page and the SEC document.
 
 ---
 

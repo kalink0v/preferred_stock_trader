@@ -11,6 +11,13 @@ import {
 import { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { apiGet } from "@/lib/apiClient";
+import {
+  ECONOMIC_IMPACT_BADGE_CLASS,
+  formatEconomicChange,
+  formatEconomicChangePct,
+  formatEconomicValue,
+  isPrimaryEconomicCountry,
+} from "@/lib/economicCalendar";
 import { useSubscription } from "@/hooks/useSubscription";
 import PaywallOverlay from "@/components/PaywallOverlay";
 
@@ -119,36 +126,6 @@ function formatSurprise(s: number | null): { text: string; cls: string } {
   const cls = s > 0 ? "text-[var(--ds-financial-gain)]" : s < 0 ? "text-[var(--ds-financial-loss)]" : "text-[var(--ds-text-muted)]";
   return { text, cls };
 }
-
-function formatEconomicValue(v: number | null): string {
-  if (v == null) return "—";
-  return v.toLocaleString("en-US", { maximumFractionDigits: 4 });
-}
-
-function formatChange(v: number | null): { text: string; cls: string } {
-  if (v == null) return { text: "—", cls: "text-[var(--ds-text-muted)]" };
-  const text = v > 0 ? `+${v.toFixed(4)}` : v.toFixed(4);
-  const cls = v > 0 ? "text-[var(--ds-financial-gain)]" : v < 0 ? "text-[var(--ds-financial-loss)]" : "text-[var(--ds-text-muted)]";
-  return { text, cls };
-}
-
-function formatChangePct(v: number | null): { text: string; cls: string } {
-  if (v == null) return { text: "—", cls: "text-[var(--ds-text-muted)]" };
-  const text = `${v > 0 ? "+" : ""}${v.toFixed(2)}%`;
-  const cls = v > 0 ? "text-[var(--ds-financial-gain)]" : v < 0 ? "text-[var(--ds-financial-loss)]" : "text-[var(--ds-text-muted)]";
-  return { text, cls };
-}
-
-function isPrimaryEconomicCountry(country: string | null): boolean {
-  const normalized = (country ?? "").trim().toUpperCase();
-  return normalized === "US" || normalized === "USA";
-}
-
-const IMPACT_BADGE_CLASS: Record<string, string> = {
-  High: "bg-[var(--ds-bg-card-elevated)] text-[var(--ds-status-error)] border border-[var(--ds-status-error)]",
-  Medium: "bg-[var(--ds-bg-card-elevated)] text-[var(--ds-status-warning)] border border-[var(--ds-status-warning)]",
-  Low: "bg-[var(--ds-bg-card-elevated)] text-[var(--ds-text-muted)] border border-[var(--ds-border-muted)]",
-};
 
 // Compute days away from today for a date string
 function daysFromToday(dateStr: string, todayStr: string): number {
@@ -459,9 +436,9 @@ function EconomicDaySection({
       {open && (
         <div className="divide-y divide-[var(--ds-border-muted)]">
           {events.map((ev) => {
-            const changeFmt = formatChange(ev.change);
-            const changePctFmt = formatChangePct(ev.change_percentage);
-            const impactCls = IMPACT_BADGE_CLASS[ev.impact ?? ""] ?? IMPACT_BADGE_CLASS.Low;
+            const changeFmt = formatEconomicChange(ev.change);
+            const changePctFmt = formatEconomicChangePct(ev.change_percentage);
+            const impactCls = ECONOMIC_IMPACT_BADGE_CLASS[ev.impact ?? ""] ?? ECONOMIC_IMPACT_BADGE_CLASS.Low;
             const primary = isPrimaryEconomicCountry(ev.country);
 
             return (

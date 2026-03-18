@@ -1,6 +1,7 @@
 "use client";
 
 import { apiGet, buildAuthHeaders } from "@/lib/apiClient";
+import HomeSecFilingsPanel from "@/components/HomeSecFilingsPanel";
 import {
   Badge,
   Card,
@@ -10,6 +11,13 @@ import {
   StatDisplay,
   Table,
 } from "@/components/ui";
+import {
+  ECONOMIC_IMPACT_BADGE_CLASS,
+  formatEconomicChange,
+  formatEconomicChangePct,
+  formatEconomicValue,
+  isPrimaryEconomicCountry,
+} from "@/lib/economicCalendar";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
@@ -82,9 +90,13 @@ type EconomicEvent = {
   time: string | null;
   event: string;
   country: string | null;
+  currency: string | null;
   previous: number | null;
   estimate: number | null;
   actual: number | null;
+  change: number | null;
+  impact: string | null;
+  change_percentage: number | null;
 };
 
 type NewsItem = {
@@ -293,6 +305,8 @@ function CandlestickChart({ candles }: { candles: OHLCBar[] }) {
   const W = 420;
   const H = 140;
   const PAD = { top: 8, bottom: 4, left: 4, right: 4 };
+  const VOLUME_GAP = 8;
+  const VOLUME_HEIGHT = 28;
 
   const valid = useMemo(
     () =>
@@ -315,10 +329,12 @@ function CandlestickChart({ candles }: { candles: OHLCBar[] }) {
   const minPrice = Math.min(...allLows);
   const maxPrice = Math.max(...allHighs);
   const priceRange = maxPrice - minPrice || 1;
+  const chartH = H - PAD.top - PAD.bottom - VOLUME_HEIGHT - VOLUME_GAP;
+  const volumeTop = PAD.top + chartH + VOLUME_GAP;
+  const volumeValues = valid.map((c) => c.volume ?? 0);
+  const maxVolume = Math.max(...volumeValues, 1);
 
   const chartW = W - PAD.left - PAD.right;
-  const chartH = H - PAD.top - PAD.bottom;
-
   const candleW = Math.max(1, Math.floor(chartW / valid.length) - 1);
   const wickW = Math.max(1, Math.round(candleW / 5));
 
@@ -345,9 +361,20 @@ function CandlestickChart({ candles }: { candles: OHLCBar[] }) {
         const bodyTop = Math.min(openY, closeY);
         const bodyH = Math.max(Math.abs(closeY - openY), 1);
         const midX = x + candleW / 2;
+        const volumeHeight = Math.max(((c.volume ?? 0) / maxVolume) * VOLUME_HEIGHT, 1);
+        const volumeY = volumeTop + (VOLUME_HEIGHT - volumeHeight);
+        const volumeColor = isUp ? "rgba(34, 197, 94, 0.35)" : "rgba(248, 113, 113, 0.35)";
 
         return (
           <g key={c.date}>
+            {/* Volume */}
+            <rect
+              x={x}
+              y={volumeY}
+              width={candleW}
+              height={volumeHeight}
+              fill={volumeColor}
+            />
             {/* Wick */}
             <line
               x1={midX}
@@ -379,17 +406,18 @@ const CHART_NAMES: Record<string, string> = {
   SPY: "S&P 500 ETF",
   TLT: "20+ Yr Treasury ETF",
 };
+const BENCHMARK_SYMBOLS = ["PFF", "SPY", "TLT"] as const;
+type BenchmarkSymbol = typeof BENCHMARK_SYMBOLS[number];
 
-function BenchmarkCard({ symbol }: { symbol: string }) {
-  const [data, setData] = useState<StockChart | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    apiGet<StockChart>(`/api/stocks/${symbol}`)
-      .then(setData)
-      .catch(() => setData(null))
-      .finally(() => setLoading(false));
-  }, [symbol]);
+function BenchmarkCard({
+  symbol,
+  data,
+  loading,
+}: {
+  symbol: BenchmarkSymbol;
+  data: StockChart | null;
+  loading: boolean;
+}) {
 
   return (
     <Card className="flex flex-col gap-2 p-4" variant="default">
@@ -411,7 +439,7 @@ function BenchmarkCard({ symbol }: { symbol: string }) {
           />
           <CandlestickChart candles={data.candles} />
           <div className="text-[10px] text-[var(--ds-text-muted)] text-right">
-            3-month OHLC · {data.candles.length} trading days
+            3-month OHLCV · {data.candles.length} trading days
           </div>
         </>
       ) : (
@@ -470,18 +498,22 @@ function BreadthBar({
 export default function HomePage() {
   const { data: session, status } = useSession();
   const { isPro } = useSubscription();
+  const accessToken = session?.accessToken;
+  const canFetchProData = status === "authenticated" && isPro && Boolean(accessToken?.trim());
   const [breadth, setBreadth] = useState<Breadth | null>(null);
   const [gainers, setGainers] = useState<TopMover[]>([]);
   const [losers, setLosers] = useState<TopMover[]>([]);
   const [unusualVol, setUnusualVol] = useState<TopMover[]>([]);
   const [exDiv, setExDiv] = useState<UpcomingDividend[]>([]);
   const [earnings, setEarnings] = useState<EarningsItem[]>([]);
+  const [benchmarkCharts, setBenchmarkCharts] = useState<Partial<Record<BenchmarkSymbol, StockChart | null>>>({});
   const [benchmarks, setBenchmarks] = useState<BenchmarkRate[]>([]);
   const [econCal, setEconCal] = useState<EconomicEvent[]>([]);
   const [news, setNews] = useState<NewsItem[]>([]);
   const [marketMoving, setMarketMoving] = useState<NewsItem[]>([]);
 
   const [loading, setLoading] = useState({
+    charts: true,
     breadth: true,
     movers: true,
     events: true,
@@ -492,6 +524,26 @@ export default function HomePage() {
   });
 
   useEffect(() => {
+    if (status !== "authenticated") return;
+
+    let cancelled = false;
+
+    Promise.allSettled(BENCHMARK_SYMBOLS.map((symbol) => apiGet<StockChart>(`/api/stocks/${symbol}`)))
+      .then((results) => {
+        if (cancelled) return;
+        const nextCharts: Partial<Record<BenchmarkSymbol, StockChart | null>> = {};
+        results.forEach((result, index) => {
+          const symbol = BENCHMARK_SYMBOLS[index];
+          nextCharts[symbol] = result.status === "fulfilled" ? result.value : null;
+        });
+        setBenchmarkCharts(nextCharts);
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoading((p) => ({ ...p, charts: false }));
+        }
+      });
+
     apiGet<Breadth>("/api/securities/breadth")
       .then(setBreadth)
       .catch(() => {})
@@ -530,9 +582,17 @@ export default function HomePage() {
       .then(setEconCal)
       .catch(() => {})
       .finally(() => setLoading((p) => ({ ...p, econ: false })));
+    
+    return () => {
+      cancelled = true;
+    };
+  }, [status]);
 
-    if (isPro) {
-      const authHeaders = buildAuthHeaders(session?.accessToken);
+  useEffect(() => {
+    if (status !== "authenticated") return;
+
+    if (canFetchProData) {
+      const authHeaders = buildAuthHeaders(accessToken);
       apiGet<NewsPageResponse>("/api/news?limit=10", { headers: authHeaders })
         .then((res) => setNews(res.data))
         .catch(() => {})
@@ -545,7 +605,7 @@ export default function HomePage() {
     } else {
       setLoading((p) => ({ ...p, news: false, marketMoving: false }));
     }
-  }, [isPro, session]);
+  }, [accessToken, canFetchProData, status]);
 
   const today = new Date().toDateString();
 
@@ -570,53 +630,107 @@ export default function HomePage() {
       <section>
         <SectionHeading heading="Benchmark Charts · 3-Month OHLC" className="mb-3" />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <BenchmarkCard symbol="PFF" />
-          <BenchmarkCard symbol="SPY" />
-          <BenchmarkCard symbol="TLT" />
+          {BENCHMARK_SYMBOLS.map((symbol) => (
+            <BenchmarkCard
+              key={symbol}
+              symbol={symbol}
+              data={benchmarkCharts[symbol] ?? null}
+              loading={loading.charts}
+            />
+          ))}
         </div>
       </section>
 
-      {/* ── Row 2: Market Breadth ── */}
+      {/* ── Row 2: Market Breadth + Benchmark Rates ── */}
       <section>
-        <Card className="p-4" variant="default">
-          <SectionHeading heading="Market Breadth · DB Preferred Universe" className="mb-4" />
-          {loading.breadth ? (
-            <TableRowsSkeleton rows={4} columns={4} />
-          ) : breadth ? (
-            <div className="space-y-3">
-              <BreadthBar
-                label="Advance / Decline"
-                left={breadth.advance_decline.advancing}
-                right={breadth.advance_decline.declining}
-                leftLabel="▲"
-                rightLabel="▼"
-              />
-              <BreadthBar
-                label="New Highs / New Lows"
-                left={breadth.new_highs_lows.new_highs}
-                right={breadth.new_highs_lows.new_lows}
-                leftLabel="H"
-                rightLabel="L"
-              />
-              <BreadthBar
-                label="Above / Below SMA20"
-                left={breadth.sma20.above}
-                right={breadth.sma20.below}
-                leftLabel="A"
-                rightLabel="B"
-              />
-              <BreadthBar
-                label="Above / Below SMA200"
-                left={breadth.sma200.above}
-                right={breadth.sma200.below}
-                leftLabel="A"
-                rightLabel="B"
-              />
-            </div>
-          ) : (
-            <p className="text-sm text-[var(--ds-text-muted)]">No breadth data available.</p>
-          )}
-        </Card>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
+          <Card className="p-4" variant="default">
+            <SectionHeading heading="Market Breadth · DB Preferred Universe" className="mb-4" />
+            {loading.breadth ? (
+              <TableRowsSkeleton rows={4} columns={4} />
+            ) : breadth ? (
+              <div className="space-y-3">
+                <BreadthBar
+                  label="Advance / Decline"
+                  left={breadth.advance_decline.advancing}
+                  right={breadth.advance_decline.declining}
+                  leftLabel="▲"
+                  rightLabel="▼"
+                />
+                <BreadthBar
+                  label="New Highs / New Lows"
+                  left={breadth.new_highs_lows.new_highs}
+                  right={breadth.new_highs_lows.new_lows}
+                  leftLabel="H"
+                  rightLabel="L"
+                />
+                <BreadthBar
+                  label="Above / Below SMA20"
+                  left={breadth.sma20.above}
+                  right={breadth.sma20.below}
+                  leftLabel="A"
+                  rightLabel="B"
+                />
+                <BreadthBar
+                  label="Above / Below SMA200"
+                  left={breadth.sma200.above}
+                  right={breadth.sma200.below}
+                  leftLabel="A"
+                  rightLabel="B"
+                />
+              </div>
+            ) : (
+              <p className="text-sm text-[var(--ds-text-muted)]">No breadth data available.</p>
+            )}
+          </Card>
+
+          <Card header={<h3 className="text-sm font-semibold text-[var(--ds-text-primary)]">📉 Benchmark Rates</h3>}>
+            {loading.rates ? (
+              <div className="p-3">
+                <TableRowsSkeleton />
+              </div>
+            ) : benchmarks.length === 0 ? (
+              <p className="p-3 text-sm text-[var(--ds-text-muted)]">No rate data</p>
+            ) : (
+              <Table density="compact" className="rounded-none border-0">
+                <Table.Table>
+                  <Table.Head>
+                    <Table.Row>
+                      <Table.HeaderCell>Rate</Table.HeaderCell>
+                      <Table.HeaderCell className="text-right">Value</Table.HeaderCell>
+                      <Table.HeaderCell className="text-right">Chg</Table.HeaderCell>
+                    </Table.Row>
+                  </Table.Head>
+                  <Table.Body>
+                  {benchmarks.filter((b) => b.rate != null).map((b) => (
+                    <Table.Row key={b.benchmark}>
+                      <Table.Cell className="py-1 font-medium text-[var(--ds-text-primary)]">{b.benchmark}</Table.Cell>
+                      <Table.Cell className="text-right font-semibold text-[var(--ds-text-primary)]">
+                        {b.rate != null ? b.rate.toFixed(2) + "%" : "—"}
+                      </Table.Cell>
+                      <Table.Cell
+                        className={`text-right text-xs ${
+                          b.change == null
+                            ? "text-[var(--ds-text-muted)]"
+                            : b.change > 0
+                            ? "text-[var(--ds-financial-gain)]"
+                            : b.change < 0
+                            ? "text-[var(--ds-financial-loss)]"
+                            : "text-[var(--ds-text-muted)]"
+                        }`}
+                      >
+                        {b.change != null
+                          ? (b.change >= 0 ? "+" : "") + (b.change * 100).toFixed(1) + "bp"
+                          : "—"}
+                      </Table.Cell>
+                    </Table.Row>
+                  ))}
+                  </Table.Body>
+                </Table.Table>
+              </Table>
+            )}
+          </Card>
+        </div>
       </section>
 
       {/* ── Row 3: Top Movers ── */}
@@ -808,7 +922,117 @@ export default function HomePage() {
       {/* ── Row 4: Upcoming Events ── */}
       <section>
         <SectionHeading heading="Upcoming Events · DB Preferred Universe" className="mb-3" />
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+          {/* Economic Calendar */}
+          <Card
+            header={<h3 className="text-sm font-semibold text-[var(--ds-text-primary)]">🗓 Economic Calendar</h3>}
+            footer={(
+              <Link href="/calendar" className="text-xs text-[var(--ds-status-info)] hover:opacity-80">
+                View Full Calendar →
+              </Link>
+            )}
+          >
+            {loading.econ ? (
+              <div className="p-3">
+                <TableRowsSkeleton rows={5} columns={2} />
+              </div>
+            ) : econCal.length === 0 ? (
+              <p className="p-3 text-sm text-[var(--ds-text-muted)]">No upcoming events</p>
+            ) : (
+              <div className="divide-y divide-[var(--ds-border-muted)]">
+                {econCal.slice(0, 6).map((ev, i) => {
+                  const isToday = ev.date
+                    ? new Date(ev.date + "T00:00:00").toDateString() === today
+                    : false;
+                  const isPrimary = isPrimaryEconomicCountry(ev.country);
+                  const impactCls =
+                    ECONOMIC_IMPACT_BADGE_CLASS[ev.impact ?? ""] ??
+                    ECONOMIC_IMPACT_BADGE_CLASS.Low;
+                  const changeFmt = formatEconomicChange(ev.change);
+                  const changePctFmt = formatEconomicChangePct(ev.change_percentage);
+
+                  return (
+                    <div
+                      key={i}
+                      className={`px-4 py-3 ${isToday ? "bg-sky-900/20" : ""}`.trim()}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span className="text-[var(--ds-text-muted)]">
+                              {ev.date ? fmtDate(ev.date) : "—"}
+                            </span>
+                            <span className="text-[var(--ds-border-muted)]">•</span>
+                            <span className="text-[var(--ds-text-secondary)]">
+                              {ev.time ?? "—"}
+                            </span>
+                            {isToday && (
+                              <Badge variant="status" className="px-1.5 py-0.5 text-[10px]">
+                                Today
+                              </Badge>
+                            )}
+                          </div>
+                          <p className="mt-1 text-sm font-medium leading-snug text-[var(--ds-text-primary)] line-clamp-2">
+                            {ev.event}
+                          </p>
+                        </div>
+
+                        <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                          <Badge variant={isPrimary ? "ticker" : "category"} className="px-1.5 py-0.5 text-[10px]">
+                            {ev.country ?? "—"}
+                          </Badge>
+                          {!isPrimary && ev.currency && (
+                            <Badge variant="category" className="px-1.5 py-0.5 text-[10px]">
+                              {ev.currency}
+                            </Badge>
+                          )}
+                          {ev.impact && (
+                            <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium ${impactCls}`}>
+                              {ev.impact}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs sm:grid-cols-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[var(--ds-text-muted)]">Prev</span>
+                          <span className="font-medium text-[var(--ds-text-secondary)]">
+                            {formatEconomicValue(ev.previous)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[var(--ds-text-muted)]">Est</span>
+                          <span className="font-medium text-[var(--ds-text-secondary)]">
+                            {formatEconomicValue(ev.estimate)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[var(--ds-text-muted)]">Act</span>
+                          <span className="font-medium text-[var(--ds-text-primary)]">
+                            {formatEconomicValue(ev.actual)}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[var(--ds-text-muted)]">Vs Est</span>
+                          <span className={`font-medium ${changeFmt.cls}`}>
+                            {changeFmt.text}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[var(--ds-text-muted)]">Vs Est%</span>
+                          <span className={`font-medium ${changePctFmt.cls}`}>
+                            {changePctFmt.text}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Card>
+
           {/* Nearest Ex-Dividend */}
           <Card
             header={<h3 className="text-sm font-semibold text-[var(--ds-text-primary)]">📅 Nearest Ex-Dividend</h3>}
@@ -895,7 +1119,6 @@ export default function HomePage() {
                       <Table.HeaderCell>Sector</Table.HeaderCell>
                       <Table.HeaderCell className="text-right">Date</Table.HeaderCell>
                       <Table.HeaderCell className="text-right">EPS Est.</Table.HeaderCell>
-                      <Table.HeaderCell className="text-right">Issues</Table.HeaderCell>
                     </Table.Row>
                   </Table.Head>
                   <Table.Body>
@@ -916,125 +1139,12 @@ export default function HomePage() {
                       <Table.Cell className="text-right text-[var(--ds-text-secondary)]">
                         {e.eps_estimated != null ? "$" + e.eps_estimated.toFixed(2) : "—"}
                       </Table.Cell>
-                      <Table.Cell className="text-right text-[var(--ds-text-muted)]">{e.preferred_count}</Table.Cell>
                     </Table.Row>
                   ))}
                   </Table.Body>
                 </Table.Table>
               </Table>
               </div>
-            )}
-          </Card>
-        </div>
-      </section>
-
-      {/* ── Row 5: Economic Calendar + Benchmark Rates ── */}
-      <section>
-        <SectionHeading heading="Market Context" className="mb-3" />
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-[2fr_1fr]">
-          {/* Economic Calendar */}
-          <Card header={<h3 className="text-sm font-semibold text-[var(--ds-text-primary)]">🗓 Economic Calendar</h3>}>
-            {loading.econ ? (
-              <div className="p-3">
-                <TableRowsSkeleton rows={6} columns={6} />
-              </div>
-            ) : econCal.length === 0 ? (
-              <p className="p-3 text-sm text-[var(--ds-text-muted)]">No upcoming events</p>
-            ) : (
-              <Table density="compact" hoverable className="rounded-none border-0">
-                <Table.Table>
-                  <Table.Head>
-                    <Table.Row>
-                      <Table.HeaderCell>Date</Table.HeaderCell>
-                      <Table.HeaderCell>Time</Table.HeaderCell>
-                      <Table.HeaderCell>Event</Table.HeaderCell>
-                      <Table.HeaderCell className="text-right">Prev</Table.HeaderCell>
-                      <Table.HeaderCell className="text-right">Est</Table.HeaderCell>
-                      <Table.HeaderCell className="text-right">Actual</Table.HeaderCell>
-                    </Table.Row>
-                  </Table.Head>
-                  <Table.Body>
-                  {econCal.slice(0, 10).map((ev, i) => {
-                    const isToday = ev.date
-                      ? new Date(ev.date + "T00:00:00").toDateString() === today
-                      : false;
-                    return (
-                      <Table.Row
-                        key={i}
-                        className={isToday ? "bg-sky-900/20" : undefined}
-                      >
-                        <Table.Cell className="whitespace-nowrap py-0.5 text-[var(--ds-text-secondary)]">
-                          {ev.date ? fmtDate(ev.date) : "—"}
-                        </Table.Cell>
-                        <Table.Cell className="whitespace-nowrap py-0.5 text-[var(--ds-text-muted)]">
-                          {ev.time ?? "—"}
-                        </Table.Cell>
-                        <Table.Cell className="max-w-[200px] truncate py-0.5 text-[var(--ds-text-primary)]">
-                          {ev.event}
-                        </Table.Cell>
-                        <Table.Cell className="text-right text-[var(--ds-text-muted)]">
-                          {ev.previous != null ? ev.previous : "—"}
-                        </Table.Cell>
-                        <Table.Cell className="text-right text-[var(--ds-text-muted)]">
-                          {ev.estimate != null ? ev.estimate : "—"}
-                        </Table.Cell>
-                        <Table.Cell className="text-right text-[var(--ds-text-secondary)]">
-                          {ev.actual != null ? ev.actual : "—"}
-                        </Table.Cell>
-                      </Table.Row>
-                    );
-                  })}
-                  </Table.Body>
-                </Table.Table>
-              </Table>
-            )}
-          </Card>
-
-          {/* Benchmark Rates */}
-          <Card header={<h3 className="text-sm font-semibold text-[var(--ds-text-primary)]">📉 Benchmark Rates</h3>}>
-            {loading.rates ? (
-              <div className="p-3">
-                <TableRowsSkeleton />
-              </div>
-            ) : benchmarks.length === 0 ? (
-              <p className="p-3 text-sm text-[var(--ds-text-muted)]">No rate data</p>
-            ) : (
-              <Table density="compact" className="rounded-none border-0">
-                <Table.Table>
-                  <Table.Head>
-                    <Table.Row>
-                      <Table.HeaderCell>Rate</Table.HeaderCell>
-                      <Table.HeaderCell className="text-right">Value</Table.HeaderCell>
-                      <Table.HeaderCell className="text-right">Chg</Table.HeaderCell>
-                    </Table.Row>
-                  </Table.Head>
-                  <Table.Body>
-                  {benchmarks.map((b) => (
-                    <Table.Row key={b.benchmark}>
-                      <Table.Cell className="py-1 font-medium text-[var(--ds-text-primary)]">{b.benchmark}</Table.Cell>
-                      <Table.Cell className="text-right font-semibold text-[var(--ds-text-primary)]">
-                        {b.rate != null ? b.rate.toFixed(2) + "%" : "—"}
-                      </Table.Cell>
-                      <Table.Cell
-                        className={`text-right text-xs ${
-                          b.change == null
-                            ? "text-[var(--ds-text-muted)]"
-                            : b.change > 0
-                            ? "text-[var(--ds-financial-gain)]"
-                            : b.change < 0
-                            ? "text-[var(--ds-financial-loss)]"
-                            : "text-[var(--ds-text-muted)]"
-                        }`}
-                      >
-                        {b.change != null
-                          ? (b.change >= 0 ? "+" : "") + (b.change * 100).toFixed(1) + "bp"
-                          : "—"}
-                      </Table.Cell>
-                    </Table.Row>
-                  ))}
-                  </Table.Body>
-                </Table.Table>
-              </Table>
             )}
           </Card>
         </div>
@@ -1042,11 +1152,11 @@ export default function HomePage() {
 
       {/* ── Row 6: Market-Moving Alerts + Latest News ── */}
       <section>
-        <SectionHeading heading="News" className="mb-3" />
+        <SectionHeading heading="News & Filings" className="mb-3" />
         {!isPro ? (
           <div className="relative overflow-hidden rounded-xl border border-[var(--ds-border-default)]">
             <div className="pointer-events-none select-none blur-sm" aria-hidden="true">
-              <div className="grid grid-cols-1 gap-4 p-4 lg:grid-cols-[1fr_2fr]">
+              <div className="grid grid-cols-1 gap-4 p-4 xl:grid-cols-3">
                 <div className="space-y-3">
                   {[1, 2, 3].map((i) => (
                     <div key={i} className="h-16 rounded-lg bg-[var(--ds-bg-card-elevated)]" />
@@ -1057,11 +1167,16 @@ export default function HomePage() {
                     <div key={i} className="h-12 rounded-lg bg-[var(--ds-bg-card-elevated)]" />
                   ))}
                 </div>
+                <div className="space-y-3">
+                  {[1, 2, 3].map((i) => (
+                    <div key={i} className="h-16 rounded-lg bg-[var(--ds-bg-card-elevated)]" />
+                  ))}
+                </div>
               </div>
             </div>
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[var(--ds-bg-page)]/70">
               <p className="text-sm font-medium text-[var(--ds-text-primary)]">
-                News is a Pro feature
+                News and SEC filings are Pro features
               </p>
               <Link
                 href="/pricing"
@@ -1072,7 +1187,7 @@ export default function HomePage() {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_2fr]">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_1.15fr_1.15fr]">
           {/* 39.33 — Market-Moving Alerts widget */}
           <div className="rounded-xl border border-[color-mix(in_oklab,var(--ds-status-error)_30%,transparent)] bg-[var(--ds-bg-card-elevated)]/60 overflow-hidden flex flex-col">
             <div className="px-4 py-3 border-b border-[color-mix(in_oklab,var(--ds-status-error)_30%,transparent)] bg-[color-mix(in_oklab,var(--ds-status-error)_8%,transparent)] flex items-center justify-between shrink-0">
@@ -1242,6 +1357,8 @@ export default function HomePage() {
               )}
             </div>
           </div>
+
+          <HomeSecFilingsPanel accessToken={accessToken} />
 
         </div>
         )}

@@ -37,6 +37,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api", tags=["dashboard"])
 
 BENCHMARK_ORDER = ["SOFR", "SOFR3M", "TY5Y", "TY10Y", "PRIME"]
+ECONOMIC_RELEVANT_KEYWORDS = {
+    "fomc", "federal reserve", "fed", "cpi", "inflation", "payroll",
+    "employment", "jobs", "jobless", "gdp", "pce", "treasury",
+    "interest rate", "retail sales", "housing",
+}
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -186,9 +191,13 @@ class EconomicEventItem(BaseModel):
     time: str | None
     event: str
     country: str | None
+    currency: str | None
     previous: float | None
     estimate: float | None
     actual: float | None
+    change: float | None
+    impact: str | None
+    change_percentage: float | None
 
 
 class CalendarEconomicEvent(BaseModel):
@@ -227,6 +236,13 @@ async def get_stock_chart(
     Tries to use FMP API; falls back to price_history table if FMP is unavailable.
     """
     sym = symbol.strip().upper()
+    cache = get_api_cache()
+    cache_key = f"api:stock-chart:{sym}:full:{int(full)}"
+    if not full:
+        cached_payload = cache.get_json(cache_key)
+        if isinstance(cached_payload, dict):
+            return StockChartResponse.model_validate(cached_payload)
+
     today = date.today()
     from_date = (today - timedelta(days=100)).isoformat()  # ~3 months back (covers weekends)
     to_date = today.isoformat()
@@ -435,7 +451,7 @@ async def get_stock_chart(
             from fastapi import HTTPException
             raise HTTPException(status_code=404, detail=f"Symbol '{sym}' not found.")
 
-    return StockChartResponse(
+    response = StockChartResponse(
         symbol=sym,
         company_name=company_name,
         price=price,
@@ -469,6 +485,9 @@ async def get_stock_chart(
         description=description,
         sparkline_30d=sparkline_30d,
     )
+    if not full:
+        cache.set_json(cache_key, response.model_dump(mode="json"), ttl_seconds=60)
+    return response
 
 
 # ---------------------------------------------------------------------------
@@ -862,6 +881,22 @@ def _economic_impact_priority(impact: str | None) -> int:
     }.get((impact or "").strip().upper(), 3)
 
 
+def _to_calendar_economic_event(ev: Any) -> CalendarEconomicEvent:
+    time_str = ev.date.strftime("%H:%M") if isinstance(ev.date, datetime) else None
+    return CalendarEconomicEvent(
+        time=time_str,
+        event=ev.event,
+        country=ev.country,
+        currency=ev.currency,
+        previous=ev.previous,
+        estimate=ev.estimate,
+        actual=ev.actual,
+        change=_actual_vs_estimate_change(ev.actual, ev.estimate, ev.change),
+        impact=ev.impact,
+        change_percentage=_actual_vs_estimate_change_percentage(ev.actual, ev.estimate),
+    )
+
+
 def _build_calendar_economic_response(
     events: list,
     *,
@@ -879,22 +914,8 @@ def _build_calendar_economic_response(
             continue
 
         date_str = ev_date.isoformat()
-        time_str = ev.date.strftime("%H:%M") if isinstance(ev.date, datetime) else None
         items = events_by_date.setdefault(date_str, [])
-        items.append(
-            CalendarEconomicEvent(
-                time=time_str,
-                event=ev.event,
-                country=ev.country,
-                currency=ev.currency,
-                previous=ev.previous,
-                estimate=ev.estimate,
-                actual=ev.actual,
-                change=_actual_vs_estimate_change(ev.actual, ev.estimate, ev.change),
-                impact=ev.impact,
-                change_percentage=_actual_vs_estimate_change_percentage(ev.actual, ev.estimate),
-            )
-        )
+        items.append(_to_calendar_economic_event(ev))
 
     for items in events_by_date.values():
         items.sort(
@@ -907,6 +928,60 @@ def _build_calendar_economic_response(
         )
 
     return CalendarEconomicResponse(year=year, month=month, events=dict(sorted(events_by_date.items())))
+
+
+def _build_upcoming_economic_events(
+    events: list,
+    *,
+    today: date,
+    future_days: int = 60,
+    limit: int = 20,
+) -> list[EconomicEventItem]:
+    future = today + timedelta(days=future_days)
+    result: list[EconomicEventItem] = []
+
+    for ev in events:
+        if ev.date is None:
+            continue
+
+        ev_date = ev.date.date() if isinstance(ev.date, datetime) else ev.date
+        if not (today <= ev_date <= future):
+            continue
+
+        country = (ev.country or "").upper()
+        event_lower = ev.event.lower()
+        if country not in ("", "US", "USA") and not any(
+            keyword in event_lower for keyword in ECONOMIC_RELEVANT_KEYWORDS
+        ):
+            continue
+
+        item = _to_calendar_economic_event(ev)
+        result.append(
+            EconomicEventItem(
+                date=ev_date.isoformat(),
+                time=item.time,
+                event=item.event,
+                country=item.country,
+                currency=item.currency,
+                previous=item.previous,
+                estimate=item.estimate,
+                actual=item.actual,
+                change=item.change,
+                impact=item.impact,
+                change_percentage=item.change_percentage,
+            )
+        )
+
+    result.sort(
+        key=lambda item: (
+            item.date or "",
+            _economic_country_priority(item.country),
+            _economic_impact_priority(item.impact),
+            item.time or "99:99",
+            item.event.lower(),
+        )
+    )
+    return result[:limit]
 
 
 @router.get("/calendar/earnings/month", response_model=CalendarEarningsResponse)
@@ -1041,6 +1116,12 @@ async def get_economic_calendar() -> list[EconomicEventItem]:
     Proxies FMP's /stable/economic-calendar endpoint.
     Falls back to an empty list if FMP is unavailable.
     """
+    cache = get_api_cache()
+    cache_key = "api:economic-calendar:upcoming"
+    cached_payload = cache.get_json(cache_key)
+    if isinstance(cached_payload, list):
+        return [EconomicEventItem.model_validate(item) for item in cached_payload]
+
     fmp = _get_fmp()
     if fmp is None:
         return []
@@ -1051,51 +1132,18 @@ async def get_economic_calendar() -> list[EconomicEventItem]:
         logger.warning("FMP economic calendar error: %s", exc)
         return []
 
-    today = datetime.now(timezone.utc).date()
-    future = today + timedelta(days=60)
-    relevant_keywords = {
-        "fomc", "federal reserve", "fed", "cpi", "inflation", "payroll",
-        "employment", "jobs", "jobless", "gdp", "pce", "treasury",
-        "interest rate", "retail sales", "housing",
-    }
-
-    result: list[EconomicEventItem] = []
-    for ev in events:
-        if ev.date is None:
-            continue
-        ev_date = ev.date.date() if isinstance(ev.date, datetime) else ev.date
-        if not (today <= ev_date <= future):
-            continue
-        # Filter to US events only or relevant event names
-        country = (ev.country or "").upper()
-        event_lower = ev.event.lower()
-        if country not in ("", "US", "USA") and not any(k in event_lower for k in relevant_keywords):
-            continue
-
-        dt_str = ev.date.isoformat() if ev.date else None
-        time_str: str | None = None
-        date_str: str | None = None
-        if ev.date:
-            if isinstance(ev.date, datetime):
-                date_str = ev.date.strftime("%Y-%m-%d")
-                time_str = ev.date.strftime("%H:%M")
-            else:
-                date_str = ev.date.isoformat()
-
-        result.append(
-            EconomicEventItem(
-                date=date_str,
-                time=time_str,
-                event=ev.event,
-                country=ev.country,
-                previous=ev.previous,
-                estimate=ev.estimate,
-                actual=ev.actual,
-            )
-        )
-
-    result.sort(key=lambda e: (e.date or "", e.time or ""))
-    return result[:20]
+    result = _build_upcoming_economic_events(
+        events,
+        today=datetime.now(timezone.utc).date(),
+        future_days=60,
+        limit=20,
+    )
+    cache.set_json(
+        cache_key,
+        [item.model_dump(mode="json") for item in result],
+        ttl_seconds=300,
+    )
+    return result
 
 
 # ---------------------------------------------------------------------------

@@ -42,7 +42,7 @@ Router prefix: `/api` | Tag: `dashboard` | File: `backend/routers/dashboard.py`
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/api/stocks/{symbol}` | None | OHLC chart + current quote for benchmark symbols (PFF, SPY, TLT) |
+| GET | `/api/stocks/{symbol}` | None | OHLCV chart + current quote for benchmark symbols (PFF, SPY, TLT) |
 | GET | `/api/securities/breadth` | None | Market breadth: advance/decline ratio, 52-week highs/lows, SMA20/200 |
 | GET | `/api/securities/top` | None | Top movers: gainers, losers, or unusual volume |
 | GET | `/api/dividends/upcoming` | None | Nearest upcoming ex-dividend dates |
@@ -50,8 +50,8 @@ Router prefix: `/api` | Tag: `dashboard` | File: `backend/routers/dashboard.py`
 | GET | `/api/calendar/earnings` | None | Nearest upcoming earnings reports for parent companies |
 | GET | `/api/calendar/earnings/month` | None | Monthly earnings calendar |
 | GET | `/api/calendar/economic` | None | Monthly economic calendar grouped by date for Calendars page |
-| GET | `/api/benchmarks` | None | Latest benchmark rates (SOFR, SOFR3M, TY5Y, TY10Y, PRIME) |
-| GET | `/api/economic-calendar` | None | Upcoming macro economic events from FMP (dashboard widget) |
+| GET | `/api/benchmarks` | None | Latest benchmark rates in dashboard order (SOFR, SOFR3M, TY5Y, TY10Y, PRIME when present) |
+| GET | `/api/economic-calendar` | None | Upcoming macro economic events for the Home dashboard widget |
 
 ### Parameters
 
@@ -61,6 +61,8 @@ Router prefix: `/api` | Tag: `dashboard` | File: `backend/routers/dashboard.py`
 |-------|------|---------|-------------|
 | `symbol` | path | required | Ticker symbol (e.g. PFF, SPY, TLT) |
 | `full` | query bool | `false` | If true, return extended history |
+
+When `full=false`, the response is cached briefly for dashboard benchmark cards. `candles` include per-day `volume` alongside OHLC data, which is used by the Home page benchmark volume overlay.
 
 **GET /api/securities/top**
 
@@ -104,6 +106,12 @@ Router prefix: `/api` | Tag: `dashboard` | File: `backend/routers/dashboard.py`
 | `month` | query int | required | 1--12 |
 
 Returns monthly macro economic events grouped by date. Powers the Calendars page Economic Calendar tab. Response shape: `{ year, month, events }` where `events` is a map of `YYYY-MM-DD` to arrays of event objects with `time`, `event`, `country`, `currency`, `previous`, `estimate`, `actual`, `change`, `impact`, and `change_percentage`. Within each day, US events are sorted first, and `change` / `change_percentage` are derived from `actual` vs `estimate` when both values are present.
+
+**GET /api/economic-calendar**
+
+No parameters.
+
+Returns the upcoming Home dashboard economic feed. Response shape: `EconomicEventItem[]` where each item includes `date`, `time`, `event`, `country`, `currency`, `previous`, `estimate`, `actual`, `change`, `impact`, and `change_percentage`. The feed prioritizes US events, keeps only near-term relevant events, and is cached briefly for dashboard performance.
 
 ---
 
