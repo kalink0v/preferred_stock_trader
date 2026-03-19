@@ -145,3 +145,4 @@ websockets==16.0
     # via uvicorn
 wrapt==2.1.2
     # via deprecated
+sentry-sdk[fastapi]>=2.0.0
