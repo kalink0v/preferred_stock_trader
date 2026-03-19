@@ -174,7 +174,7 @@ async def confirm_checkout_session(
     sc = _get_stripe_client()
     session = sc.checkout.sessions.retrieve(body.session_id)
 
-    customer_id: str | None = session.get("customer")
+    customer_id: str | None = session.customer
     if not customer_id:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -183,28 +183,26 @@ async def confirm_checkout_session(
 
     # Guard against confirming another user's checkout session.
     if current_user.stripe_customer_id:
-        # User already has a Stripe customer — must match the session's customer.
         if current_user.stripe_customer_id != customer_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Checkout session does not belong to the current user.",
             )
     else:
-        # User has no Stripe customer yet — verify via Stripe customer metadata.
         customer_obj = sc.customers.retrieve(customer_id)
-        metadata_user_id = (customer_obj.get("metadata") or {}).get("user_id")
+        metadata_user_id = (customer_obj.metadata or {}).get("user_id")
         if metadata_user_id != str(current_user.id):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Checkout session does not belong to the current user.",
             )
 
-    subscription_id: str | None = session.get("subscription")
+    subscription_id: str | None = session.subscription
     valid_until: datetime | None = None
     if subscription_id:
         sub = sc.subscriptions.retrieve(subscription_id)
-        sub_status = sub.get("status", "")
-        valid_until = _ts_to_datetime(sub.get("current_period_end"))
+        sub_status: str = sub.status or ""
+        valid_until = _ts_to_datetime(sub.current_period_end)
         if sub_status not in ("active", "trialing"):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -329,7 +327,7 @@ async def _handle_checkout_completed(db: AsyncSession, session_obj: dict) -> Non
         sc = stripe.StripeClient(secret_key)
         try:
             sub = sc.subscriptions.retrieve(subscription_id)
-            valid_until = _ts_to_datetime(sub.get("current_period_end"))
+            valid_until = _ts_to_datetime(sub.current_period_end)
         except Exception as exc:
             logger.warning("Could not retrieve subscription %s: %s", subscription_id, exc)
 
