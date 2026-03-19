@@ -26,6 +26,7 @@ interface ConfirmCheckoutRequest {
 interface ConfirmCheckoutResponse {
   subscription_tier: string;
   subscription_valid_until: string | null;
+  access_token: string;
 }
 
 /**

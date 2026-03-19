@@ -113,6 +113,7 @@ function PricingContent() {
             await update({
               subscriptionTier: result.subscription_tier,
               subscriptionValidUntil: result.subscription_valid_until,
+              accessToken: result.access_token,
             });
             router.replace("/pricing");
             router.refresh();
