@@ -44,6 +44,16 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 
 ---
 
+## Navigation Header
+
+The global `Header` component (`frontend/src/components/Header.tsx`) renders on every page and contains:
+
+- **Logo** — "Preferred Stock Trader" brand mark (always visible)
+- **Primary nav** — Desktop link list with tier-locked items; sub-menus via `NavDropdown`
+- **Global search** — `GlobalSearch` component (desktop only; also in mobile drawer)
+- **Account dropdown** — For authenticated users: Profile, **Light/Dark Mode toggle**, and Logout. Admin users also see an Admin link. The theme toggle is located in this dropdown only; it is not available to logged-out users on desktop (they can use the mobile menu theme control).
+- **Mobile hamburger** — Opens `MobileMenu` drawer which includes nav links, search, a standalone theme toggle, and auth controls.
+
 ## Page Details
 
 ### `/` -- Home / Landing Page
@@ -158,9 +168,13 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 |---|---|
 | **File** | `frontend/src/app/screener/page.tsx` |
 | **Tier** | Free (middleware auth required) |
-| **Purpose** | AG Grid-powered data table of all preferred stocks and baby bonds. Supports sorting, filtering, search, and column customization. Free users see 50-row limit with upgrade banner; Pro users see all rows. |
+| **Purpose** | AG Grid-powered data table of all preferred stocks and baby bonds. Supports sorting, filtering, search, and column customization. Free users see a fixed 50-row view with upgrade banner and no pagination controls; Pro users get full pagination and a configurable page size of 50, 100, or 200 rows. |
 
 **Key components:** `ScreenerPaywallBanner`, `PaywallOverlay` (unauthenticated fallback), AG Grid (`AgGridReact`)
+
+**Pagination and row limits by tier:**
+- **Free / unauthenticated** — Always shows 50 rows. Pagination buttons (Previous / Next) and the row-size selector are hidden. The footer reads "Showing 50 of N+ securities".
+- **Pro** — Full pagination with Previous / Next buttons and a compact "Rows: 50 / 100 / 200" selector. Changing the row size resets to page 1 and triggers a new API fetch with the selected limit.
 
 **Table layout notes:**
 - Symbol column is pinned left with a fixed width of 105px (min 90px, max 120px) — compact sizing suited to 2–6 character ticker symbols.
@@ -224,6 +238,15 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 | **Purpose** | Comprehensive detail page for a single preferred stock or baby bond: price chart, yield metrics, dividend history, credit ratings, floating rate params, related securities, comments, and (Pro) news/SEC filings. |
 
 **Key components:** `PriceChart`, `DetailBreadcrumb`, `PaywallOverlay` (in News/SEC sections), `Card`, `Badge`, `Table`, `StatDisplay`
+
+**Page layout:**
+- **Row 1 (Hero + Related)** — Equal-width two-column grid (`lg:grid-cols-2`): left column contains the `HeroSection` card with fundamentals and credit ratings, plus the `PriceAlertButton` below it; right column contains the `RelatedSecuritiesSection` showing all preferred issues and baby bonds from the same parent company.
+  - The currently-viewed security is highlighted with a blue-tinted row and blue symbol text in the Related Securities table. The table supports vertical scrolling (max height 400px) but does not show a horizontal scrollbar at normal desktop widths.
+- **Row 2** — Full-width price chart (`PriceChart`).
+- **Row 3** — Two-column grid: `IssuerNewsPreviewSection` and `IssuerSecFilingsPreviewSection` (both Pro-gated).
+- **Row 4** — Two-column grid: `YieldBreakdownCard` and `DividendSection`.
+- **Row 5** — Full-width `EtfExposureTable`.
+- **Row 6** — Full-width `CommentsSection`.
 
 **Backend endpoints:**
 - `GET /api/securities/{symbol}`

@@ -4,11 +4,33 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
-import ThemeToggle from "@/components/ThemeToggle";
 import GlobalSearch from "@/components/GlobalSearch";
 import NavDropdown from "@/components/NavDropdown";
 import MobileMenu from "@/components/MobileMenu";
 import { useSubscription } from "@/hooks/useSubscription";
+
+type Theme = "light" | "dark";
+
+function applyTheme(theme: Theme): void {
+  document.documentElement.classList.toggle("dark", theme === "dark");
+  localStorage.setItem("theme", theme);
+}
+
+function useTheme(): [Theme, () => void] {
+  const [theme, setTheme] = useState<Theme>(() => {
+    if (typeof window === "undefined") return "dark";
+    const stored = localStorage.getItem("theme");
+    return stored === "light" ? "light" : "dark";
+  });
+
+  const toggle = () => {
+    const next: Theme = theme === "dark" ? "light" : "dark";
+    applyTheme(next);
+    setTheme(next);
+  };
+
+  return [theme, toggle];
+}
 
 export type NavSubItem = { href: string; label: string };
 export type NavItem = {
@@ -73,6 +95,7 @@ export default function Header() {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const [theme, toggleTheme] = useTheme();
 
   const visibleLinks = NAV_CONFIG.filter(
     (link) =>
@@ -196,10 +219,6 @@ export default function Header() {
 
           {/* Controls zone */}
           <div className="flex shrink-0 items-center gap-2">
-            {/* ThemeToggle hidden on mobile — available in hamburger menu */}
-            <div className="hidden lg:block">
-              <ThemeToggle />
-            </div>
             {/* Auth buttons hidden on mobile — available in hamburger menu */}
             <div className="hidden lg:flex lg:items-center lg:gap-2">
               {status === "authenticated" ? (
@@ -257,6 +276,23 @@ export default function Header() {
                         </svg>
                         Profile
                       </Link>
+                      <div className="border-t border-[var(--ds-border-muted)]" />
+                      <button
+                        type="button"
+                        onClick={toggleTheme}
+                        className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-[var(--ds-text-secondary)] transition-colors hover:bg-[var(--ds-bg-card-elevated)]"
+                      >
+                        {theme === "dark" ? (
+                          <svg className="h-4 w-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707M17.657 17.657l-.707-.707M6.343 6.343l-.707-.707M12 7a5 5 0 100 10A5 5 0 0012 7z" />
+                          </svg>
+                        ) : (
+                          <svg className="h-4 w-4 opacity-60" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+                          </svg>
+                        )}
+                        {theme === "dark" ? "Light Mode" : "Dark Mode"}
+                      </button>
                       <div className="border-t border-[var(--ds-border-muted)]" />
                       <button
                         type="button"

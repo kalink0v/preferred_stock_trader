@@ -857,7 +857,7 @@ function RelatedSecuritiesSection({ sec, accessToken }: { sec: SecurityDetail; a
         }
       />
 
-      <div className="min-h-0 max-h-[400px] overflow-x-auto overflow-y-auto">
+      <div className="min-h-0 max-h-[400px] overflow-y-auto">
         {loading && <div className="h-24 animate-pulse rounded bg-[var(--ds-bg-card-elevated)]" />}
         {error && <p className="text-sm text-[var(--ds-status-error)]">Failed to load: {error}</p>}
         {!loading && !error && related.length === 0 && (
@@ -906,9 +906,6 @@ function RelatedSecuritiesSection({ sec, accessToken }: { sec: SecurityDetail; a
                       <span className={`font-mono font-semibold ${isCurrent ? "text-blue-300" : "text-[var(--ds-text-primary)]"}`}>
                         {r.symbol}
                       </span>
-                      {isCurrent && (
-                        <Badge variant="status" className="ml-2 px-1.5 py-0.5 text-[10px] uppercase tracking-wide">current</Badge>
-                      )}
                     </Table.Cell>
                     <Table.Cell className="text-right text-[var(--ds-text-secondary)]">
                       {r.last != null ? `$${fmt2(r.last)}` : "—"}
@@ -1558,7 +1555,7 @@ export default function SecurityDetailPage() {
             screenerHref="/screener"
           />
           {/* Row 1: Hero + Related */}
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_minmax(0,0.65fr)]">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="space-y-3">
               <HeroSection sec={data} />
               <PriceAlertButton

@@ -1669,7 +1669,7 @@ function ScreenerPageContent() {
   const externalFilterRef = useRef<((row: Security) => boolean) | null>(null);
   const [total, setTotal] = useState(0);
   const [pages, setPages] = useState(1);
-  const limit = 50;
+  const [limit, setLimit] = useState(50);
   const staleVisibleCount = securities.filter((row) => row.price_stale).length;
 
   // T6E.5.3: AG Grid theme switches with app dark/light mode
@@ -1731,6 +1731,10 @@ function ScreenerPageContent() {
   useEffect(() => {
     setPage(1);
   }, [groupPrefilterKey]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [limit]);
 
   useEffect(() => {
     setSavedScreeners(loadSavedScreeners());
@@ -2216,30 +2220,52 @@ function ScreenerPageContent() {
       </p>
       <div className="mt-4 flex items-center justify-between text-sm text-slate-400">
         <span>
-          Showing {(page - 1) * limit + 1}–
-          {Math.min(page * limit, total)} of {total}
+          {isPro
+            ? `Showing ${(page - 1) * limit + 1}–${Math.min(page * limit, total)} of ${total}`
+            : `Showing 50 of ${total}+ securities`}
         </span>
-        <div className="flex gap-2">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            disabled={page <= 1 || loading}
-          >
-            Previous
-          </Button>
-          <span className="px-2 py-1">
-            Page {page} of {pages}
-          </span>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => setPage((p) => Math.min(pages, p + 1))}
-            disabled={page >= pages || loading}
-          >
-            Next
-          </Button>
-        </div>
+        {isPro && (
+          <div className="flex items-center gap-3">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs text-slate-500">Rows:</span>
+              {([50, 100, 200] as const).map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  onClick={() => setLimit(n)}
+                  className={`rounded px-2 py-0.5 text-xs font-medium transition-colors ${
+                    limit === n
+                      ? "bg-slate-600 text-white"
+                      : "text-slate-400 hover:text-slate-200"
+                  }`}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                disabled={page <= 1 || loading}
+              >
+                Previous
+              </Button>
+              <span className="px-2 py-1">
+                Page {page} of {pages}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => setPage((p) => Math.min(pages, p + 1))}
+                disabled={page >= pages || loading}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
     </PageShell>
   );
