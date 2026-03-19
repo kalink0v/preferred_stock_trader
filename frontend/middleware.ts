@@ -13,6 +13,7 @@ const AUTH_REQUIRED_PATHS = [
   "/calendar",
   "/etf-holdings",
   "/portfolio",
+  "/watchlist",
   "/yield-calculator",
 ];
 
@@ -62,6 +63,7 @@ export const config = {
     "/calendar",
     "/etf-holdings",
     "/portfolio",
+    "/watchlist",
     "/yield-calculator",
   ],
 };

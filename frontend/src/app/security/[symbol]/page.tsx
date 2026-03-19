@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
+import { useSubscription } from "@/hooks/useSubscription";
 import { apiDelete, apiGet, apiPost, buildAuthHeaders } from "@/lib/apiClient";
 import DetailBreadcrumb from "@/components/DetailBreadcrumb";
 import {
@@ -13,9 +14,12 @@ import {
 } from "@/components/IssuerActivityPanels";
 import {
   Badge,
+  Button,
   Card,
+  Input,
   PageShell,
   SectionHeading,
+  Select,
   StatDisplay,
   Table,
 } from "@/components/ui";
@@ -359,6 +363,120 @@ function HeroSection({ sec }: { sec: SecurityDetail }) {
     </Card>
   );
 }
+
+// ---------------------------------------------------------------------------
+// Price Alert Button (Phase 3B)
+// ---------------------------------------------------------------------------
+
+function PriceAlertButton({
+  symbol,
+  currentPrice,
+  accessToken,
+}: {
+  symbol: string;
+  currentPrice: number | null;
+  accessToken: string | undefined;
+}) {
+  const { isPro, isAuthenticated } = useSubscription();
+  const [open, setOpen] = useState(false);
+  const [direction, setDirection] = useState<"above" | "below">("above");
+  const [threshold, setThreshold] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState<{ text: string; type: "success" | "error" } | null>(null);
+
+  if (!isAuthenticated || !isPro) return null;
+
+  function handleOpen() {
+    setOpen(true);
+    setResult(null);
+    const defaultPrice = currentPrice
+      ? (Math.round(currentPrice * 4) / 4).toFixed(2)
+      : "";
+    setThreshold(defaultPrice);
+    setDirection(currentPrice && currentPrice < 25 ? "above" : "below");
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!threshold.trim()) return;
+    setSubmitting(true);
+    setResult(null);
+    try {
+      await apiPost(
+        "/api/price-alerts",
+        { symbol, direction, threshold_price: parseFloat(threshold) },
+        { headers: buildAuthHeaders(accessToken) },
+      );
+      setResult({ text: "Alert created! Manage all alerts on your Watchlist.", type: "success" });
+      setTimeout(() => setOpen(false), 3000);
+    } catch (err) {
+      setResult({
+        text: err instanceof Error ? err.message : "Failed to create alert.",
+        type: "error",
+      });
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  if (!open) {
+    return (
+      <button
+        onClick={handleOpen}
+        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ds-border-muted)] bg-[var(--ds-bg-card)] px-3 py-1.5 text-xs font-medium text-[var(--ds-text-secondary)] hover:border-[var(--ds-text-accent)] hover:text-[var(--ds-text-accent)] transition-colors"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5">
+          <path fillRule="evenodd" d="M10 2a6 6 0 00-6 6c0 1.887-.454 3.665-1.257 5.234a.75.75 0 00.515 1.076 32.91 32.91 0 003.256.508 3.5 3.5 0 006.972 0 32.903 32.903 0 003.256-.508.75.75 0 00.515-1.076A11.448 11.448 0 0116 8a6 6 0 00-6-6zM8.05 14.943a33.54 33.54 0 003.9 0 2 2 0 01-3.9 0z" clipRule="evenodd" />
+        </svg>
+        Set Price Alert
+      </button>
+    );
+  }
+
+  return (
+    <div className="rounded-lg border border-[var(--ds-border-muted)] bg-[var(--ds-bg-card)] p-3">
+      <form onSubmit={handleSubmit} className="flex flex-wrap items-end gap-2">
+        <div className="w-24">
+          <label className="block text-[10px] text-[var(--ds-text-muted)] mb-0.5">Direction</label>
+          <Select
+            value={direction}
+            onChange={(e) => setDirection(e.target.value as "above" | "below")}
+            className="text-xs"
+          >
+            <option value="above">Above</option>
+            <option value="below">Below</option>
+          </Select>
+        </div>
+        <div className="w-28">
+          <label className="block text-[10px] text-[var(--ds-text-muted)] mb-0.5">Price ($)</label>
+          <Input
+            type="number"
+            step="0.01"
+            min="0.01"
+            value={threshold}
+            onChange={(e) => setThreshold(e.target.value)}
+            className="text-xs"
+          />
+        </div>
+        <Button type="submit" variant="primary" size="sm" disabled={submitting || !threshold.trim()}>
+          {submitting ? "…" : "Create"}
+        </Button>
+        <Button type="button" variant="ghost" size="sm" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </form>
+      {result && (
+        <p className={`mt-1.5 text-xs ${result.type === "success" ? "text-[var(--ds-status-success)]" : "text-[var(--ds-status-error)]"}`}>
+          {result.text}
+          {result.type === "success" && (
+            <>{" "}<Link href="/watchlist" className="underline text-[var(--ds-text-accent)]">Manage alerts</Link></>
+          )}
+        </p>
+      )}
+    </div>
+  );
+}
+
 
 // ---------------------------------------------------------------------------
 // Yield Breakdown (Step 29.3)
@@ -1441,7 +1559,14 @@ export default function SecurityDetailPage() {
           />
           {/* Row 1: Hero + Related */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_minmax(0,0.65fr)]">
-            <HeroSection sec={data} />
+            <div className="space-y-3">
+              <HeroSection sec={data} />
+              <PriceAlertButton
+                symbol={data.symbol}
+                currentPrice={data.last}
+                accessToken={accessToken}
+              />
+            </div>
             <RelatedSecuritiesSection sec={data} accessToken={accessToken} />
           </div>
 

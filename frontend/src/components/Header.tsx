@@ -41,6 +41,7 @@ export const NAV_CONFIG: NavItem[] = [
     requiredTier: "pro",
     subItems: [
       { href: "/portfolio", label: "Portfolio" },
+      { href: "/watchlist", label: "Watchlist" },
       { href: "/yield-calculator", label: "Yield Calculator" },
     ],
   },
@@ -89,6 +90,7 @@ export default function Header() {
     "/maps": "/screener",
     "/groups": "/screener",
     "/yield-calculator": "/portfolio",
+    "/watchlist": "/portfolio",
   };
 
   const isLinkActive = (href: string): boolean => {

@@ -23,6 +23,8 @@ from apscheduler.triggers.cron import CronTrigger
 from jobs.classify_news import classify_unprocessed_news
 from jobs.scrape_ipo_listings import scrape_ipo_listings
 from jobs.classify_sec_filings import classify_recent_sec_filings
+from jobs.send_alert_emails import send_alert_emails
+from jobs.send_price_alerts import send_price_alerts
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
 from jobs.fetch_earnings import fetch_and_store_earnings
 from jobs.fetch_etf_holdings import fetch_and_store_all_tracked_etf_holdings
@@ -53,6 +55,8 @@ _JOB_TIMEOUTS: dict[str, float] = {
     "job_log_purge": 60.0,
     "freshness_monitor": 30.0,
     "ipo_scrape": 600.0,
+    "send_alert_emails": 300.0,
+    "send_price_alerts": 300.0,
 }
 
 
@@ -62,6 +66,10 @@ def _has_fmp_api_key() -> bool:
 
 def _has_llm_api_key() -> bool:
     return bool((settings.llm_api_key or "").strip())
+
+
+def _has_resend_api_key() -> bool:
+    return bool((settings.resend_api_key or "").strip())
 
 
 def _has_qol_credentials() -> bool:
@@ -524,6 +532,88 @@ async def run_scheduled_sec_filings_classify() -> None:
     )
 
 
+async def run_scheduled_send_alert_emails() -> None:
+    """Send alert emails for recently classified news and SEC filings."""
+    if not _has_resend_api_key():
+        logger.debug("Skipping send_alert_emails: RESEND_API_KEY is not configured.")
+        return
+
+    t0 = _time.monotonic()
+    try:
+        result = await _with_timeout(send_alert_emails(), "send_alert_emails")
+    except asyncio.TimeoutError:
+        await job_log.record("send_alert_emails", "scheduled", "error", {}, error_message="Job timed out")
+        return
+    except Exception as exc:
+        await job_log.record("send_alert_emails", "scheduled", "error", {}, error_message=str(exc))
+        raise
+    duration_ms = int((_time.monotonic() - t0) * 1000)
+    logger.info(
+        "Scheduled send_alert_emails completed: news=%d sec=%d sent=%d "
+        "dedup=%d capped=%d failed=%d",
+        result.news_events,
+        result.sec_events,
+        result.emails_sent,
+        result.emails_skipped_dedup,
+        result.emails_skipped_cap,
+        result.emails_failed,
+    )
+    await job_log.record(
+        "send_alert_emails", "scheduled",
+        "error" if result.emails_failed else "ok",
+        {
+            "news_events": result.news_events,
+            "sec_events": result.sec_events,
+            "emails_sent": result.emails_sent,
+            "dedup_skips": result.emails_skipped_dedup,
+            "cap_skips": result.emails_skipped_cap,
+            "failed": result.emails_failed,
+        },
+        duration_ms=duration_ms,
+    )
+
+
+async def run_scheduled_send_price_alerts() -> None:
+    """Send price threshold alert emails during market hours."""
+    if not _has_resend_api_key():
+        logger.debug("Skipping send_price_alerts: RESEND_API_KEY is not configured.")
+        return
+
+    t0 = _time.monotonic()
+    try:
+        result = await _with_timeout(send_price_alerts(), "send_price_alerts")
+    except asyncio.TimeoutError:
+        await job_log.record("send_price_alerts", "scheduled", "error", {}, error_message="Job timed out")
+        return
+    except Exception as exc:
+        await job_log.record("send_price_alerts", "scheduled", "error", {}, error_message=str(exc))
+        raise
+    duration_ms = int((_time.monotonic() - t0) * 1000)
+    logger.info(
+        "Scheduled send_price_alerts completed: checked=%d triggered=%d sent=%d "
+        "failed=%d cooldown=%d no_price=%d",
+        result.alerts_checked,
+        result.alerts_triggered,
+        result.emails_sent,
+        result.emails_failed,
+        result.skipped_cooldown,
+        result.skipped_no_price,
+    )
+    await job_log.record(
+        "send_price_alerts", "scheduled",
+        "error" if result.emails_failed else "ok",
+        {
+            "alerts_checked": result.alerts_checked,
+            "alerts_triggered": result.alerts_triggered,
+            "emails_sent": result.emails_sent,
+            "failed": result.emails_failed,
+            "cooldown_skips": result.skipped_cooldown,
+            "no_price_skips": result.skipped_no_price,
+        },
+        duration_ms=duration_ms,
+    )
+
+
 async def run_scheduled_news_scout() -> None:
     if not _has_fmp_api_key():
         logger.warning("Skipping scheduled news scout: FMP_API_KEY is not configured.")
@@ -868,6 +958,33 @@ def start_scheduler() -> None:
             "news classification job is not scheduled."
         )
 
+    # Alert email delivery: every 5 min at :05 offset. Runs after classify jobs.
+    if _has_resend_api_key():
+        _scheduler.add_job(
+            run_scheduled_send_alert_emails,
+            trigger=CronTrigger(minute="5-59/5", timezone=EASTERN_TZ),
+            id="send_alert_emails_5min",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=120,
+        )
+        # Price alerts: every 5 min at :02 during market hours Mon-Fri.
+        _scheduler.add_job(
+            run_scheduled_send_price_alerts,
+            trigger=CronTrigger(
+                day_of_week="mon-fri",
+                hour="9-16",
+                minute="2-59/5",
+                timezone=EASTERN_TZ,
+            ),
+            id="send_price_alerts_5min",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=120,
+        )
+
     _scheduler.start()
     fmp_jobs = (
         "fetch_earnings_daily at 7:00 AM ET weekdays, "
@@ -879,13 +996,15 @@ def start_scheduler() -> None:
     ) if has_fmp_key else "(FMP jobs disabled — no FMP_API_KEY) "
     llm_job = "classify_news_5min every 5 min at :03 (offset +3 min). " if _has_llm_api_key() else "(LLM classify disabled — no LLM_API_KEY) "
     qol_job = "scrape_ipo_listings_daily at 08:00 AM ET weekdays. " if has_qol else "(QOL IPO scraper disabled — no QOL credentials) "
+    email_job = "send_alert_emails every 5 min at :05, send_price_alerts every 5 min at :02 (market hours). " if _has_resend_api_key() else "(Alert emails disabled — no RESEND_API_KEY) "
     logger.info(
-        "APScheduler started: %s%s%s(fetch_etf_holdings_daily at 06:00 AM ET weekdays, "
+        "APScheduler started: %s%s%s%s(fetch_etf_holdings_daily at 06:00 AM ET weekdays, "
         "purge_job_logs_daily at 02:00 AM, freshness_monitor_market every 15 min "
         "Mon-Fri 9AM-4PM ET, freshness_monitor_hourly at :00 hourly.)",
         fmp_jobs,
         llm_job,
         qol_job,
+        email_job,
     )
 
 
