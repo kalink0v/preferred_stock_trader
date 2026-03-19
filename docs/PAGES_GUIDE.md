@@ -1,6 +1,6 @@
 # Pages Guide
 
-> Last updated: March 2026
+> Last updated: March 2026 (pricing: confirm-checkout JWT)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -152,12 +152,12 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 |---|---|
 | **File** | `frontend/src/app/pricing/page.tsx` |
 | **Tier** | Public |
-| **Purpose** | Displays Free vs Pro plan comparison. Handles Stripe checkout redirect confirmation (`?session_id=...`). Shows current plan badge for authenticated users. |
+| **Purpose** | Displays Free vs Pro plan comparison. Handles Stripe checkout redirect confirmation (`?success=true&session_id=...`): calls confirm, then `session.update` with tier, validity, and **new `accessToken`** from the API. Shows current plan badge for authenticated users. |
 
 **Key components:** `Card`, `Button`, `Badge`
 
 **Backend endpoints:**
-- `POST /api/billing/confirm-checkout-session` (after Stripe redirect)
+- `POST /api/billing/confirm-checkout-session` (after Stripe redirect — returns fresh JWT)
 - `startCheckout()` (via `billingClient.ts`)
 
 ---

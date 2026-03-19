@@ -1,6 +1,6 @@
 # Architecture
 
-> Last updated: March 2026
+> Last updated: March 2026 (billing checkout diagram + confirm JWT)
 
 Preferred Stock Trader is a full-stack web application for screening, analyzing, and tracking preferred stocks and baby bonds. This document describes how the system is built and how the pieces fit together.
 
@@ -353,17 +353,18 @@ sequenceDiagram
     S->>BE: POST /api/billing/webhook (checkout.session.completed)
     BE->>BE: Update user: tier=pro, stripe_customer_id, subscription_valid_until
 
-    S-->>B: Redirect to /profile?session_id=cs_xxx
-    B->>FE: GET /profile?session_id=cs_xxx
+    S-->>B: Redirect to /pricing?success=true&session_id=cs_xxx
+    B->>FE: GET /pricing?success=true&session_id=cs_xxx
     FE->>BE: POST /api/billing/confirm-checkout-session
-    BE-->>FE: { subscription_tier: "pro", subscription_valid_until }
-    FE->>FE: NextAuth session.update({ subscriptionTier: "pro" })
+    BE-->>FE: { subscription_tier, subscription_valid_until, access_token }
+    FE->>FE: NextAuth session.update({ subscriptionTier, subscriptionValidUntil, accessToken })
 ```
 
 **Key points:**
 - Checkout creates a Stripe session with a 7-day trial and returns the hosted checkout URL.
 - The webhook handler (`checkout.session.completed`, `customer.subscription.updated`, `invoice.paid`, `customer.subscription.deleted`) keeps the DB in sync with Stripe.
-- After redirect, the frontend calls `confirm-checkout-session` and triggers a NextAuth session update so the UI reflects Pro immediately without a page reload.
+- After redirect, the frontend calls `confirm-checkout-session`; the backend returns a **fresh JWT** (`access_token`) with updated claims so API calls immediately use Pro tier without re-login.
+- Subscription period end is read safely from Stripe (`current_period_end` with `trial_end` fallback); see `docs/BILLING_AND_TIERS.md`.
 - A 3-day grace period prevents instant downgrade on payment failures (`effective_tier` property on `User` model + `useSubscription` hook).
 
 ### Data Pipeline Flow

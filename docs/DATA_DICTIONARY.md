@@ -1,6 +1,6 @@
 # Data Dictionary
 
-> Last updated: March 2026
+> Last updated: March 2026 (users: `subscription_valid_until` semantics)
 
 All PostgreSQL 16 database models defined in `backend/models/`. Each table is documented with column name, SQL type, nullability, default value, constraints, and description.
 
@@ -92,7 +92,7 @@ User accounts for authentication and subscription management.
 | notify_sec_categories | ARRAY(String) | yes | | | Subscribed SEC filing categories |
 | notify_price_enabled | Boolean | no | `false` | | Price alert opt-in |
 
-**Property:** `effective_tier` -- returns `"pro"` if within subscription validity + 3-day grace period, otherwise `"free"`.
+**Property:** `effective_tier` -- if `subscription_tier != "pro"`, returns the stored tier; if Pro with `subscription_valid_until` still `NULL`, returns `"pro"` (brief window around checkout); if Pro with a date, returns `"free"` only after **period end + 3-day grace**, otherwise `"pro"`.
 
 ---
 

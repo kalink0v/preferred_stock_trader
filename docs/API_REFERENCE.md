@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: March 2026
+> Last updated: March 2026 (billing: confirm-checkout response includes `access_token`)
 
 All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
 
@@ -186,7 +186,7 @@ Router prefix: `/api/billing` | Tag: `billing` | File: `backend/routers/billing.
 |--------|------|------|-------------|
 | POST | `/api/billing/create-checkout-session` | Auth | Start Stripe Checkout for Pro subscription. Returns `{ checkout_url }`. |
 | GET | `/api/billing/portal-session` | Auth | Generate Stripe Customer Portal URL. Returns `{ portal_url }`. |
-| POST | `/api/billing/confirm-checkout-session` | Auth | Confirm a completed checkout and sync subscription to session. |
+| POST | `/api/billing/confirm-checkout-session` | Auth | Confirm a completed checkout: updates DB, returns tier + validity + **new JWT** for immediate Pro API access. |
 | POST | `/api/billing/webhook` | None* | Stripe webhook receiver. Validates `stripe-signature` header. |
 
 *The webhook endpoint does not use JWT auth; it authenticates via the Stripe signature header.
@@ -198,6 +198,16 @@ Router prefix: `/api/billing` | Tag: `billing` | File: `backend/routers/billing.
 ```json
 { "session_id": "cs_test_..." }
 ```
+
+**200 response** — body includes:
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `subscription_tier` | string | Usually `"pro"` after successful checkout. |
+| `subscription_valid_until` | string \| null | ISO 8601 end of current period (from Stripe `current_period_end` or `trial_end`, or a short fallback window if still unknown). |
+| `access_token` | string | New JWT — client should pass this to NextAuth `session.update` so subsequent `Authorization` headers match the upgraded user row. |
+
+**Errors:** 400 if the checkout session is invalid or subscription not `active`/`trialing`; 403 if the Stripe customer on the session does not match the logged-in user. Implementation details (period-end fallbacks, logging) are documented in `docs/BILLING_AND_TIERS.md`.
 
 ### Webhook Events Handled
 

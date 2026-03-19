@@ -227,6 +227,14 @@ Do **not** override the backend `entrypoint` or `command` in production compose 
 
 ## Deploying Updates
 
+**Backend-only code changes** (Python/FastAPI, billing, jobs): the running container must use a **new image**. A `git pull` alone does not change behavior until you rebuild:
+
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build backend
+```
+
+Use the same `--env-file` and compose file paths your server uses (project may live under `/opt/pst` or `/opt/preferred-stock-trader`). Frontend-only changes require rebuilding the `frontend` service (or full stack) because `NEXT_PUBLIC_*` is baked at build time.
+
 ### From VPS
 
 ```bash
@@ -338,6 +346,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod restart nginx
 | Scraper job failure | backend job logs | Upstream site blocking, HTML changes, region issue | Retry from US region; check Playwright deps; inspect errors |
 | Migration fails | deploy logs (alembic error) | Bad migration, schema drift | Rollback to last good SHA; fix migration; redeploy |
 | Frontend 500 | frontend container logs | Build-time env vars stale | Rebuild frontend with correct `NEXT_PUBLIC_API_URL` |
+| Checkout succeeds but “could not sync” / confirm 500 | backend logs for `confirm-checkout-session`, Stripe | Stale backend image, or Stripe subscription missing `current_period_end` on trialing subs | `docker compose ... up -d --build backend`; ensure latest billing code (safe period-end + `trial_end` fallback) is deployed |
 
 ---
 

@@ -1,6 +1,6 @@
 # Billing and Tiers
 
-> Last updated: March 2026
+> Last updated: March 2026 (billing: Stripe period-end handling, confirm-checkout JWT)
 
 How the subscription system works, including the tier hierarchy, Stripe integration, access control, grace period logic, and session refresh pattern.
 
@@ -108,8 +108,8 @@ sequenceDiagram
     FE->>BE: POST /api/billing/confirm-checkout-session { session_id }
     BE->>S: Retrieve checkout session + subscription
     BE->>BE: Update user tier=pro, valid_until
-    BE-->>FE: { subscription_tier: "pro", subscription_valid_until: "..." }
-    FE->>FE: session.update({ subscriptionTier: "pro" })
+    BE-->>FE: { subscription_tier, subscription_valid_until, access_token }
+    FE->>FE: session.update({ subscriptionTier, accessToken })
     Note over FE: NextAuth JWT updated —<br/>UI immediately reflects Pro
 ```
 
@@ -145,6 +145,16 @@ The webhook endpoint (`POST /api/billing/webhook`) validates the `stripe-signatu
 
 All other event types are logged at debug level and ignored.
 
+### Subscription period end (`current_period_end` vs `trial_end`)
+
+Stripe subscription objects do not always include `current_period_end` when the subscription is **trialing** or when the Python Stripe SDK returns a **minimal** object (missing keys raise `AttributeError` on access). The backend therefore:
+
+1. Reads period end safely (no bare `sub.current_period_end` on SDK objects).
+2. Uses **`current_period_end` first**, then falls back to **`trial_end`** when building `subscription_valid_until` (confirm route, webhooks, and `customer.subscription.updated` payloads).
+3. If the period end is still unknown when upgrading to Pro (e.g. retrieve error), sets **`subscription_valid_until` to now + 30 days** and logs a warning so the column is never left `NULL` for a Pro row while Stripe data is catching up.
+
+This matches production behavior where trialing checkouts could previously 500 on `confirm-checkout-session` if `current_period_end` was absent.
+
 ---
 
 ## Grace Period
@@ -160,15 +170,17 @@ GRACE_PERIOD_DAYS = 3
 def effective_tier(self) -> str:
     if self.subscription_tier != "pro":
         return self.subscription_tier
+    # Pro with no end date yet (e.g. checkout race) — treat as Pro until a date exists.
     if self.subscription_valid_until is None:
-        return "free"   # was "pro" — require explicit validity date
+        return "pro"
     now = datetime.now(timezone.utc)
-    if now > self.subscription_valid_until + timedelta(days=GRACE_PERIOD_DAYS):
+    expires = self.subscription_valid_until
+    if now > expires + timedelta(days=GRACE_PERIOD_DAYS):
         return "free"
     return "pro"
 ```
 
-The `require_tier("pro")` dependency in `auth.py` uses `user.effective_tier`, not `user.subscription_tier`.
+The `require_tier("pro")` dependency in `auth.py` uses `user.effective_tier`, not `user.subscription_tier`. When a Pro request is denied for insufficient tier, the backend logs a **warning** with stored tier, `subscription_valid_until`, effective tier, and required tier (useful when debugging 403s in production).
 
 ### Frontend Implementation (`useSubscription`)
 
@@ -193,9 +205,9 @@ After a successful Stripe Checkout, the user's session needs to reflect their ne
 
 1. **Stripe redirects** to `/pricing?success=true&session_id=cs_xxx`
 2. **Frontend calls** `POST /api/billing/confirm-checkout-session` with the session ID
-3. **Backend retrieves** the Stripe session, updates the user's tier in the database, and returns the new tier + validity date
-4. **Frontend calls** `session.update({ subscriptionTier, subscriptionValidUntil })` which triggers NextAuth's `jwt` callback with `trigger === "update"`
-5. **NextAuth updates** the JWT token with the new tier, which propagates to all components via `useSession()`
+3. **Backend retrieves** the Stripe session and subscription, updates the user's tier in the database, and returns **`subscription_tier`**, **`subscription_valid_until`**, and a **fresh `access_token`** (JWT) reflecting the new subscription fields
+4. **Frontend calls** `session.update({ subscriptionTier, subscriptionValidUntil, accessToken })` which triggers NextAuth's `jwt` callback with `trigger === "update"`
+5. **NextAuth updates** the session cookie with the new tier and bearer token, which propagates to all components via `useSession()`
 
 This avoids requiring a full page reload or re-login after purchase.
 

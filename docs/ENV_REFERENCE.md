@@ -37,6 +37,8 @@ When these are not set, the email system operates in log-only mode (emails are l
 
 When these are not set, the billing system is disabled and all authenticated users are treated as Pro tier (convenient for local development without Stripe).
 
+**Production:** Changing billing logic in `backend/routers/billing.py` (or any Python) requires **rebuilding and restarting the backend container** — see `docs/DEPLOYMENT.md`.
+
 | Variable | Description | Example |
 |----------|-------------|---------|
 | `STRIPE_SECRET_KEY` | Stripe secret API key | `sk_test_...` |
