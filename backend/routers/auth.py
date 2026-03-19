@@ -1,22 +1,42 @@
 """
 Authentication API router.
 M40: added password change, profile update, notification preferences endpoints.
+Email: welcome email on registration (Phase 2, Step 2.1).
 """
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import logging
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from auth import create_access_token, get_current_user, hash_password, verify_password
+import hashlib
+import secrets
+
+from auth import (
+    create_access_token,
+    create_email_verification_token,
+    decode_email_verification_token,
+    get_current_user,
+    hash_password,
+    verify_password,
+)
+from jwt.exceptions import PyJWTError
 from database import get_db
+from models.email_log import EmailLog
+from models.password_reset_token import PasswordResetToken
 from models.user import User
 from rate_limit import limiter
+from services.email_service import EmailMessage, email_service
+from services.email_templates import render as render_email
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
@@ -263,6 +283,15 @@ class PasswordChangeRequest(BaseModel):
     new_password: str = Field(..., min_length=12, max_length=255)
 
 
+class ForgotPasswordRequest(BaseModel):
+    email: str = Field(..., min_length=5, max_length=255)
+
+
+class ResetPasswordRequest(BaseModel):
+    token: str = Field(..., min_length=1)
+    new_password: str = Field(..., min_length=12, max_length=255)
+
+
 class NotificationPreferencesUpdate(BaseModel):
     notify_news_enabled: bool | None = None
     notify_news_impact_high: bool | None = None
@@ -306,6 +335,7 @@ class AuthenticatedUserResponse(BaseModel):
     display_name: str | None
     subscription_tier: str
     is_admin: bool
+    email_verified: bool = False
     subscription_valid_until: datetime | None = None
     stripe_customer_id_masked: str | None = None
     notify_news_enabled: bool = False
@@ -421,6 +451,7 @@ def _serialize_authenticated_user(user: User) -> AuthenticatedUserResponse:
         display_name=user.display_name,
         subscription_tier=user.subscription_tier,
         is_admin=user.is_admin,
+        email_verified=user.email_verified,
         subscription_valid_until=user.subscription_valid_until,
         stripe_customer_id_masked=_mask_stripe_id(user.stripe_customer_id),
         notify_news_enabled=user.notify_news_enabled,
@@ -433,6 +464,160 @@ def _serialize_authenticated_user(user: User) -> AuthenticatedUserResponse:
         notify_sec_categories=user.notify_sec_categories,
         notify_price_enabled=user.notify_price_enabled,
     )
+
+
+# ---------------------------------------------------------------------------
+# Email helpers (fire-and-forget: never fail the parent request)
+# ---------------------------------------------------------------------------
+
+
+async def _send_welcome_email(user: User, db: AsyncSession) -> None:
+    """Send welcome email and log the result. Swallows all exceptions."""
+    subject = "Welcome to Preferred Stock Trader!"
+    try:
+        html, text = render_email("welcome.html", {
+            "subject": subject,
+            "display_name": user.display_name,
+        })
+        msg = EmailMessage(
+            to=user.email,
+            subject=subject,
+            html=html,
+            text=text,
+            tags=["welcome"],
+        )
+        provider_id = await email_service.send(msg)
+        db.add(EmailLog(
+            user_id=user.id,
+            email_type="welcome",
+            subject=subject,
+            provider_message_id=provider_id,
+            status="sent",
+        ))
+    except Exception:
+        logger.exception("Failed to send welcome email to user %s", user.id)
+        db.add(EmailLog(
+            user_id=user.id,
+            email_type="welcome",
+            subject=subject,
+            status="failed",
+            error_message="Send exception (see logs)",
+        ))
+
+
+async def _send_verification_email(user: User, db: AsyncSession) -> None:
+    """Send email verification link. Swallows all exceptions."""
+    from config import settings as _settings
+
+    subject = "Verify your email address"
+    try:
+        token = create_email_verification_token(user.id, user.email)
+        verify_url = f"{_settings.app_url.rstrip('/')}/api/auth/verify-email?token={token}"
+
+        html, text = render_email("verify_email.html", {
+            "subject": subject,
+            "display_name": user.display_name,
+            "verify_url": verify_url,
+        })
+        msg = EmailMessage(
+            to=user.email,
+            subject=subject,
+            html=html,
+            text=text,
+            tags=["verify"],
+        )
+        provider_id = await email_service.send(msg)
+        db.add(EmailLog(
+            user_id=user.id,
+            email_type="verify",
+            subject=subject,
+            provider_message_id=provider_id,
+            status="sent",
+        ))
+    except Exception:
+        logger.exception("Failed to send verification email to user %s", user.id)
+        db.add(EmailLog(
+            user_id=user.id,
+            email_type="verify",
+            subject=subject,
+            status="failed",
+            error_message="Send exception (see logs)",
+        ))
+
+
+async def _send_password_reset_email(user: User, reset_url: str, db: AsyncSession) -> None:
+    """Send password reset link. Swallows all exceptions."""
+    subject = "Reset your password"
+    try:
+        html, text = render_email("password_reset.html", {
+            "subject": subject,
+            "reset_url": reset_url,
+        })
+        msg = EmailMessage(
+            to=user.email,
+            subject=subject,
+            html=html,
+            text=text,
+            tags=["password_reset"],
+        )
+        provider_id = await email_service.send(msg)
+        db.add(EmailLog(
+            user_id=user.id,
+            email_type="reset",
+            subject=subject,
+            provider_message_id=provider_id,
+            status="sent",
+        ))
+    except Exception:
+        logger.exception("Failed to send password reset email to user %s", user.id)
+        db.add(EmailLog(
+            user_id=user.id,
+            email_type="reset",
+            subject=subject,
+            status="failed",
+            error_message="Send exception (see logs)",
+        ))
+
+
+async def _send_password_change_confirmation(user: User, db: AsyncSession) -> None:
+    """Send password change confirmation email. Swallows all exceptions."""
+    subject = "Your password has been changed"
+    try:
+        html, text = render_email("password_change_confirmation.html", {
+            "subject": subject,
+        })
+        msg = EmailMessage(
+            to=user.email,
+            subject=subject,
+            html=html,
+            text=text,
+            tags=["password_change"],
+        )
+        provider_id = await email_service.send(msg)
+        db.add(EmailLog(
+            user_id=user.id,
+            email_type="password_change",
+            subject=subject,
+            provider_message_id=provider_id,
+            status="sent",
+        ))
+    except Exception:
+        logger.exception("Failed to send password change confirmation to user %s", user.id)
+        db.add(EmailLog(
+            user_id=user.id,
+            email_type="password_change",
+            subject=subject,
+            status="failed",
+            error_message="Send exception (see logs)",
+        ))
+
+
+def _hash_reset_token(token: str) -> str:
+    """SHA-256 hash a plaintext reset token for storage."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+_RESET_TOKEN_EXPIRY_SECONDS = 60 * 60  # 1 hour
 
 
 # ---------------------------------------------------------------------------
@@ -468,6 +653,9 @@ async def register_user(
     db.add(user)
     await db.flush()
     await db.refresh(user)
+
+    await _send_welcome_email(user, db)
+    await _send_verification_email(user, db)
 
     return _serialize_registered_user(user)
 
@@ -517,6 +705,7 @@ async def change_password(
     _validate_password_strength(body.new_password)
     current_user.hashed_password = hash_password(body.new_password)
     await db.flush()
+    await _send_password_change_confirmation(current_user, db)
     return {"message": "Password updated successfully."}
 
 
@@ -574,3 +763,220 @@ async def get_notification_categories() -> NotificationCategoriesResponse:
         news_categories=[NotificationCategoryMeta(**c) for c in _NEWS_CATEGORY_META],
         sec_categories=[NotificationCategoryMeta(**c) for c in _SEC_CATEGORY_META],
     )
+
+
+# ---------------------------------------------------------------------------
+# Email verification endpoints
+# ---------------------------------------------------------------------------
+
+
+@router.post("/send-verification", status_code=status.HTTP_200_OK)
+@limiter.limit("3/minute")
+async def send_verification_email(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Send (or resend) an email verification link."""
+    _ = request
+    if current_user.email_verified:
+        return {"message": "Email is already verified."}
+
+    await _send_verification_email(current_user, db)
+    return {"message": "Verification email sent."}
+
+
+@router.get("/verify-email", status_code=status.HTTP_200_OK)
+async def verify_email(
+    token: str,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Verify email address using a signed token."""
+    try:
+        payload = decode_email_verification_token(token)
+    except (PyJWTError, Exception):
+        raise HTTPException(status_code=400, detail="Invalid or expired verification link.")
+
+    user_id = int(payload["sub"])
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+
+    if user is None:
+        raise HTTPException(status_code=400, detail="Invalid verification link.")
+
+    if user.email_verified:
+        return {"message": "Email is already verified."}
+
+    if user.email != payload.get("email"):
+        raise HTTPException(status_code=400, detail="Verification link does not match current email.")
+
+    user.email_verified = True
+    user.email_verified_at = datetime.now(timezone.utc)
+    await db.flush()
+
+    return {"message": "Email verified successfully."}
+
+
+# ---------------------------------------------------------------------------
+# Forgot / Reset password endpoints
+# ---------------------------------------------------------------------------
+
+
+@router.post("/forgot-password", status_code=status.HTTP_200_OK)
+@limiter.limit("3/minute")
+async def forgot_password(
+    request: Request,
+    body: ForgotPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Request a password reset email. Always returns 200 to avoid leaking user existence."""
+    _ = request
+    from config import settings as _settings
+
+    email = _normalize_email(body.email)
+    result = await db.execute(select(User).where(func.lower(User.email) == email))
+    user = result.scalar_one_or_none()
+
+    if user is not None:
+        raw_token = secrets.token_urlsafe(48)
+        token_hash = _hash_reset_token(raw_token)
+        expires_at = datetime.now(timezone.utc) + timedelta(seconds=_RESET_TOKEN_EXPIRY_SECONDS)
+
+        db.add(PasswordResetToken(
+            user_id=user.id,
+            token_hash=token_hash,
+            expires_at=expires_at,
+        ))
+
+        reset_url = f"{_settings.app_url.rstrip('/')}/reset-password?token={raw_token}"
+        await _send_password_reset_email(user, reset_url, db)
+
+    return {"message": "If an account with that email exists, a reset link has been sent."}
+
+
+@router.post("/reset-password", status_code=status.HTTP_200_OK)
+@limiter.limit("5/minute")
+async def reset_password(
+    request: Request,
+    body: ResetPasswordRequest,
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """Reset a user's password using a one-time token."""
+    _ = request
+    _validate_password_strength(body.new_password)
+
+    token_hash = _hash_reset_token(body.token)
+    result = await db.execute(
+        select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash)
+    )
+    reset_token = result.scalar_one_or_none()
+
+    if reset_token is None:
+        raise HTTPException(status_code=400, detail="Invalid or expired reset link.")
+
+    now = datetime.now(timezone.utc)
+
+    if reset_token.used_at is not None:
+        raise HTTPException(status_code=400, detail="This reset link has already been used.")
+
+    expires = reset_token.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=timezone.utc)
+    if now > expires:
+        raise HTTPException(status_code=400, detail="This reset link has expired.")
+
+    user_result = await db.execute(select(User).where(User.id == reset_token.user_id))
+    user = user_result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=400, detail="Invalid reset link.")
+
+    user.hashed_password = hash_password(body.new_password)
+    reset_token.used_at = now
+    await db.flush()
+
+    await _send_password_change_confirmation(user, db)
+
+    return {"message": "Password has been reset successfully."}
+
+
+# ---------------------------------------------------------------------------
+# One-click unsubscribe (RFC 8058)
+# ---------------------------------------------------------------------------
+
+_UNSUB_VALID_TYPES = {"all", "news", "sec", "price"}
+
+_UNSUB_HTML = """<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Unsubscribed</title>
+<style>body{{font-family:sans-serif;display:flex;justify-content:center;padding:60px 20px;background:#f4f4f7;color:#333}}
+.card{{max-width:480px;background:#fff;border-radius:8px;padding:32px;box-shadow:0 1px 3px rgba(0,0,0,.08);text-align:center}}
+h1{{font-size:20px;margin:0 0 12px}}p{{font-size:14px;color:#666;margin:0 0 20px}}
+a{{color:#4f46e5;text-decoration:none}}</style></head>
+<body><div class="card"><h1>Unsubscribed</h1>
+<p>{message}</p>
+<p><a href="{app_url}/profile">Manage notification preferences</a></p>
+</div></body></html>"""
+
+
+async def _handle_unsubscribe(token: str, unsub_type: str, db: AsyncSession) -> str:
+    """Core unsubscribe logic shared by GET and POST handlers. Returns HTML."""
+    from config import settings as _settings
+
+    if unsub_type not in _UNSUB_VALID_TYPES:
+        unsub_type = "all"
+
+    result = await db.execute(
+        select(User).where(User.unsubscribe_token == token)
+    )
+    user = result.scalar_one_or_none()
+
+    if user is None:
+        return _UNSUB_HTML.format(
+            message="Invalid unsubscribe link.",
+            app_url=_settings.app_url.rstrip("/"),
+        )
+
+    if unsub_type == "all":
+        user.notify_news_enabled = False
+        user.notify_sec_enabled = False
+        user.notify_price_enabled = False
+        msg = "You have been unsubscribed from all email alerts."
+    elif unsub_type == "news":
+        user.notify_news_enabled = False
+        msg = "You have been unsubscribed from news email alerts."
+    elif unsub_type == "sec":
+        user.notify_sec_enabled = False
+        msg = "You have been unsubscribed from SEC filing email alerts."
+    elif unsub_type == "price":
+        user.notify_price_enabled = False
+        msg = "You have been unsubscribed from price threshold email alerts."
+    else:
+        msg = "Unsubscribe type not recognized."
+
+    await db.flush()
+
+    return _UNSUB_HTML.format(
+        message=msg,
+        app_url=_settings.app_url.rstrip("/"),
+    )
+
+
+@router.get("/unsubscribe", response_class=HTMLResponse)
+async def unsubscribe_get(
+    token: str,
+    type: str = "all",
+    db: AsyncSession = Depends(get_db),
+) -> HTMLResponse:
+    """One-click unsubscribe via link in email footer."""
+    html = await _handle_unsubscribe(token, type, db)
+    return HTMLResponse(content=html)
+
+
+@router.post("/unsubscribe", response_class=HTMLResponse)
+async def unsubscribe_post(
+    token: str,
+    type: str = "all",
+    db: AsyncSession = Depends(get_db),
+) -> HTMLResponse:
+    """RFC 8058 one-click unsubscribe (POST from Gmail/Yahoo)."""
+    html = await _handle_unsubscribe(token, type, db)
+    return HTMLResponse(content=html)

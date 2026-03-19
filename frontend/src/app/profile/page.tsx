@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import RequireAuth from "@/components/RequireAuth";
-import { apiGet, apiPut, buildAuthHeaders } from "@/lib/apiClient";
+import { apiGet, apiPost, apiPut, buildAuthHeaders } from "@/lib/apiClient";
 import { startCheckout, openBillingPortal } from "@/lib/billingClient";
 import { useSession } from "next-auth/react";
 import {
@@ -38,6 +39,7 @@ type UserProfile = {
   display_name: string | null;
   subscription_tier: string;
   is_admin: boolean;
+  email_verified: boolean;
   subscription_valid_until: string | null;
   stripe_customer_id_masked: string | null;
   notify_news_enabled: boolean;
@@ -705,7 +707,11 @@ function NotificationsTab({
           </label>
         </div>
         <p className="mt-3 text-sm text-[var(--ds-text-muted)]">
-          Configure individual price alerts per security from the Watchlist or Security Detail page.
+          Configure individual price alerts from your{" "}
+          <Link href="/watchlist" className="text-[var(--ds-text-accent)] hover:underline">
+            Watchlist
+          </Link>{" "}
+          or any Security Detail page.
         </p>
       </Card>
 
@@ -730,6 +736,67 @@ function NotificationsTab({
 // ---------------------------------------------------------------------------
 
 type Tab = "account" | "billing" | "notifications" | "plan";
+
+function EmailVerificationBanner({
+  accessToken,
+  onVerified,
+}: {
+  accessToken: string;
+  onVerified: () => void;
+}) {
+  const [sending, setSending] = useState(false);
+  const [msg, setMsg] = useState<{ text: string; type: "success" | "error" } | null>(null);
+  const [dismissed, setDismissed] = useState(false);
+
+  if (dismissed) return null;
+
+  async function handleSend() {
+    setSending(true);
+    setMsg(null);
+    try {
+      await apiPost("/api/auth/send-verification", {}, {
+        headers: buildAuthHeaders(accessToken),
+      });
+      setMsg({ text: "Verification email sent! Check your inbox.", type: "success" });
+    } catch (err) {
+      const raw = err instanceof Error ? err.message : String(err);
+      setMsg({ text: raw.replace(/^API error: \d+ /, ""), type: "error" });
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <div className="relative rounded-lg border border-amber-700/40 bg-amber-950/20 px-4 py-3">
+      <button
+        onClick={() => setDismissed(true)}
+        className="absolute right-3 top-3 text-[var(--ds-text-muted)] hover:text-[var(--ds-text-primary)] text-lg leading-none"
+        aria-label="Dismiss"
+      >
+        &times;
+      </button>
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between pr-6">
+        <p className="text-sm text-amber-300">
+          Verify your email to receive alert notifications.
+        </p>
+        <Button
+          size="sm"
+          variant="secondary"
+          onClick={handleSend}
+          disabled={sending}
+          className="shrink-0"
+        >
+          {sending ? "Sending…" : "Send verification email"}
+        </Button>
+      </div>
+      {msg && (
+        <p className={`mt-2 text-xs ${msg.type === "success" ? "text-[var(--ds-status-success)]" : "text-[var(--ds-status-error)]"}`}>
+          {msg.text}
+        </p>
+      )}
+    </div>
+  );
+}
 
 function ProfileContent() {
   const { data: session, status: sessionStatus } = useSession();
@@ -800,6 +867,13 @@ function ProfileContent() {
         title="Profile"
         subtitle="Manage your account, billing, and notification preferences."
       />
+
+      {!profile.email_verified && (
+        <EmailVerificationBanner
+          accessToken={accessToken}
+          onVerified={loadProfile}
+        />
+      )}
 
       <div className="border-b border-[var(--ds-border-muted)]">
         <nav className="flex flex-wrap gap-1">

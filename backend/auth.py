@@ -39,6 +39,9 @@ def verify_password(password: str, hashed_password: str) -> bool:
         return False
 
 
+_VERIFY_EMAIL_EXPIRES = 60 * 60 * 24  # 24 hours
+
+
 def create_access_token(user: User, expires_seconds: int = JWT_EXPIRES_SECONDS) -> tuple[str, int]:
     """Create a signed JWT for a user account."""
     now = datetime.now(timezone.utc)
@@ -52,6 +55,30 @@ def create_access_token(user: User, expires_seconds: int = JWT_EXPIRES_SECONDS) 
     }
     token = jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
     return token, expires_seconds
+
+
+def create_email_verification_token(user_id: int, email: str) -> str:
+    """Create a short-lived JWT for email verification (24h expiry)."""
+    now = datetime.now(timezone.utc)
+    payload = {
+        "sub": str(user_id),
+        "email": email,
+        "purpose": "email_verify",
+        "iat": int(now.timestamp()),
+        "exp": int((now + timedelta(seconds=_VERIFY_EMAIL_EXPIRES)).timestamp()),
+    }
+    return jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
+
+
+def decode_email_verification_token(token: str) -> dict:
+    """Decode and validate an email verification JWT.
+
+    Returns the payload dict. Raises PyJWTError on invalid/expired tokens.
+    """
+    payload = jwt.decode(token, JWT_SECRET, algorithms=[JWT_ALGORITHM])
+    if payload.get("purpose") != "email_verify":
+        raise PyJWTError("Token is not an email verification token")
+    return payload
 
 
 def _unauthorized(detail: str = "Authentication required.") -> HTTPException:

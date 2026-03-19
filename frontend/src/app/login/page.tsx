@@ -107,6 +107,15 @@ export default function LoginPage() {
             />
           </FormField>
 
+          <div className="text-right">
+            <Link
+              href="/forgot-password"
+              className="text-xs font-medium text-[var(--ds-text-accent)] hover:opacity-90"
+            >
+              Forgot password?
+            </Link>
+          </div>
+
           {error && (
             <div className="rounded-lg border border-[var(--ds-status-error)] bg-red-950/20 px-3 py-2 text-sm text-[var(--ds-status-error)]">
               {error}

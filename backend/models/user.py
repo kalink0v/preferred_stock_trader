@@ -3,8 +3,10 @@ User model.
 
 Step 8.9: user accounts for authentication and subscription management.
 M40: added notification preference columns.
+Email: added email_verified, email_verified_at, unsubscribe_token (Phase 2, Step 2.2).
 """
 
+import uuid
 from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import Boolean, DateTime, String, func, text
@@ -51,6 +53,21 @@ class User(Base):
     last_login_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
+    )
+
+    # ---- Email verification & unsubscribe ----
+    email_verified: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    email_verified_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    unsubscribe_token: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        default=lambda: str(uuid.uuid4()),
+        server_default=text("gen_random_uuid()::text"),
+        unique=True,
     )
 
     # ---- Market-Moving News Alert preferences (M40) ----
