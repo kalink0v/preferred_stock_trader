@@ -4,6 +4,7 @@ Authentication helpers and FastAPI auth dependencies.
 
 from __future__ import annotations
 
+import logging
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -24,6 +25,7 @@ JWT_EXPIRES_SECONDS = 60 * 60 * 24
 JWT_SECRET = settings.jwt_secret
 
 _bearer_scheme = HTTPBearer(auto_error=False)
+logger = logging.getLogger(__name__)
 
 
 def hash_password(password: str) -> str:
@@ -148,6 +150,18 @@ def require_tier(minimum_tier: str = "pro"):
 
     async def dependency(user: User = Depends(get_current_user)) -> User:
         if not settings.stripe_secret_key:
+            if settings.sentry_environment == "production":
+                logger.critical(
+                    "STRIPE_SECRET_KEY is not set in production — "
+                    "refusing to bypass tier gating"
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Billing configuration error.",
+                )
+            logger.warning(
+                "STRIPE_SECRET_KEY not set — bypassing tier check (dev mode)"
+            )
             return user
 
         effective = user.effective_tier

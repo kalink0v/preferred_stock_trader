@@ -17,6 +17,7 @@ _UUID_RE = re.compile(
     r"[0-9a-fA-F]{4}-"
     r"[0-9a-fA-F]{12}$"
 )
+_SAFE_ID_RE = re.compile(r"^[a-zA-Z0-9\-]+$")
 
 
 def _is_valid_request_id(value: str) -> bool:
@@ -25,7 +26,7 @@ def _is_valid_request_id(value: str) -> bool:
         return False
     if _UUID_RE.match(stripped):
         return True
-    return True
+    return bool(_SAFE_ID_RE.match(stripped))
 
 
 class RequestIDMiddleware(BaseHTTPMiddleware):

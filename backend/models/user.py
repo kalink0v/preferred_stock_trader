@@ -39,7 +39,7 @@ class User(Base):
         default="free",
         server_default=text("'free'"),
     )
-    stripe_customer_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    stripe_customer_id: Mapped[str | None] = mapped_column(String(50), nullable=True, unique=True)
     stripe_subscription_id: Mapped[str | None] = mapped_column(String(50), nullable=True)
     subscription_valid_until: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
@@ -113,7 +113,7 @@ class User(Base):
         if self.subscription_tier != "pro":
             return self.subscription_tier
         if self.subscription_valid_until is None:
-            return "pro"
+            return "free"
         now = datetime.now(timezone.utc)
         expires = self.subscription_valid_until
         if expires.tzinfo is None:

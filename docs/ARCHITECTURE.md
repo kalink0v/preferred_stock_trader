@@ -470,6 +470,8 @@ Every response from the backend includes security headers via `SecurityHeadersMi
 
 In production, Nginx adds `Strict-Transport-Security` (HSTS) on top.
 
+The `RequestIDMiddleware` validates incoming `X-Request-ID` headers, accepting only UUIDs and safe alphanumeric strings (max 64 characters). Invalid or missing request IDs are replaced with a generated UUID to prevent log injection.
+
 ---
 
 ## Infrastructure

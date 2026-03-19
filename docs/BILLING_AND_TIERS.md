@@ -161,7 +161,7 @@ def effective_tier(self) -> str:
     if self.subscription_tier != "pro":
         return self.subscription_tier
     if self.subscription_valid_until is None:
-        return "pro"
+        return "free"   # was "pro" — require explicit validity date
     now = datetime.now(timezone.utc)
     if now > self.subscription_valid_until + timedelta(days=GRACE_PERIOD_DAYS):
         return "free"
@@ -199,6 +199,8 @@ After a successful Stripe Checkout, the user's session needs to reflect their ne
 
 This avoids requiring a full page reload or re-login after purchase.
 
+The `confirm-checkout-session` endpoint validates ownership by checking the Stripe Customer's `metadata.user_id` field. This prevents one user from confirming another user's checkout session. If the user already has a `stripe_customer_id`, it must match the session's customer directly.
+
 ---
 
 ## Local Development Without Stripe
@@ -209,6 +211,8 @@ When `STRIPE_SECRET_KEY` is not set (or empty), the billing system degrades grac
 - Billing API endpoints return 503 ("Billing is not configured")
 - The `useSubscription()` hook uses the tier from the session (which stays `free` since no upgrade can happen)
 - Free-tier users see paywall overlays on Pro pages, but the backend doesn't enforce tier gating
+
+**Production safety:** When `SENTRY_ENVIRONMENT=production` and `STRIPE_SECRET_KEY` is not set, Pro endpoints return 503 instead of bypassing the paywall. This prevents accidental free access in production.
 
 This allows full Pro feature development without Stripe credentials. To test the billing flow locally:
 
@@ -239,7 +243,7 @@ The subscription state is stored on the `users` table:
 | Column | Type | Purpose |
 |--------|------|---------|
 | `subscription_tier` | String(20) | Stored tier: `free` or `pro` |
-| `stripe_customer_id` | String(50) | Stripe Customer ID (`cus_...`). Created on first checkout. |
+| `stripe_customer_id` | String(50), unique | Stripe Customer ID (`cus_...`). Created on first checkout. One-to-one with users. |
 | `stripe_subscription_id` | String(50) | Stripe Subscription ID (`sub_...`). Cleared on deletion. |
 | `subscription_valid_until` | DateTime(tz) | Current period end from Stripe. Used for grace period calculation. |
 

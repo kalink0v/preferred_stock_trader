@@ -98,7 +98,7 @@ Single VPS running Docker Compose with all services:
 | `redis` | `redis:7-alpine` | AOF persistence, healthcheck |
 | `backend` | Custom (Python 3.12-slim) | Multi-stage build with Playwright/Chromium. Entrypoint runs Alembic migrations then Uvicorn. |
 | `frontend` | Custom (Node 20-bookworm-slim) | Multi-stage build. `NEXT_PUBLIC_API_URL` baked at build time. |
-| `nginx` | `nginx:1.27-alpine` | TLS termination, HSTS, gzip, security headers |
+| `nginx` | `nginx:1.27-alpine` | TLS termination, HSTS, gzip, security headers. Uses `envsubst` at startup to inject `DOMAIN_NAME` into `nginx/nginx.conf.template`. Reloads config every 12h for cert renewals. |
 | `certbot` | `certbot/certbot:latest` | Auto-renewal every 12 hours |
 | `backup` | Custom | Scheduled `pg_dump` to rclone remote storage |
 
@@ -350,7 +350,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod restart nginx
 | `backend/Dockerfile` | Multi-stage Python image with Playwright |
 | `frontend/Dockerfile` | Multi-stage Node image |
 | `backend/scripts/start.sh` | Entrypoint: migrations + Uvicorn |
-| `nginx/nginx.conf` | TLS production Nginx config |
+| `nginx/nginx.conf.template` | TLS production Nginx config template (envsubst replaces `$DOMAIN_NAME` at startup) |
 | `nginx/nginx.http.conf` | HTTP-only ACME bootstrap config |
 | `scripts/deploy.sh` | Pull, build, compose up |
 | `scripts/deploy-remote.sh` | SSH wrapper for remote deploy |

@@ -181,17 +181,36 @@ async def confirm_checkout_session(
         )
 
     # Guard against confirming another user's checkout session.
-    if current_user.stripe_customer_id and current_user.stripe_customer_id != customer_id:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Checkout session does not belong to the current user.",
-        )
+    if current_user.stripe_customer_id:
+        # User already has a Stripe customer — must match the session's customer.
+        if current_user.stripe_customer_id != customer_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Checkout session does not belong to the current user.",
+            )
+    else:
+        # User has no Stripe customer yet — verify via Stripe customer metadata.
+        customer_obj = sc.customers.retrieve(customer_id)
+        metadata_user_id = (customer_obj.get("metadata") or {}).get("user_id")
+        if metadata_user_id != str(current_user.id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Checkout session does not belong to the current user.",
+            )
 
     subscription_id: str | None = session.get("subscription")
     valid_until: datetime | None = None
     if subscription_id:
         sub = sc.subscriptions.retrieve(subscription_id)
+        sub_status = sub.get("status", "")
         valid_until = _ts_to_datetime(sub.get("current_period_end"))
+        if sub_status not in ("active", "trialing"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Subscription is not active.",
+            )
+    else:
+        valid_until = None
 
     current_user.stripe_customer_id = customer_id
     current_user.subscription_tier = "pro"
