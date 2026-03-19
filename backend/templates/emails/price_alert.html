@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Price Alert Triggered</h2>
+<div class="alert-card">
+  <div class="label">Symbol</div>
+  <div class="value">{{ symbol }}</div>
+</div>
+<div class="alert-card">
+  <div class="label">Condition</div>
+  <div class="value">Price moved {{ direction }} your threshold of ${{ "%.2f" | format(threshold_price) }}</div>
+</div>
+<div class="alert-card">
+  <div class="label">Current Price</div>
+  <div class="value">${{ "%.2f" | format(current_price) }}</div>
+</div>
+<p style="text-align: center; margin-top: 24px;">
+  <a href="{{ app_url }}/security/{{ symbol }}" class="btn">View {{ symbol }}</a>
+</p>
+<p style="font-size: 13px; color: #6b7280; text-align: center;">This alert will not fire again for 24 hours.</p>
+{% endblock %}

@@ -42,6 +42,7 @@ from jobs.scout_news_publishers import scout_news_publishers
 from calculations.batch_cy import run_cy_batch
 from models.calculated_metric import CalculatedMetric
 from models.credit_rating import CreditRating
+from models.email_log import EmailLog
 from models.dividend import Dividend
 from models.etf_holding import EtfHolding
 from models.news_article import NewsArticle
@@ -2973,5 +2974,112 @@ async def override_user_subscription(
             user.subscription_valid_until.isoformat() if user.subscription_valid_until else None
         ),
         message=f"User {user.email} subscription updated to {body.subscription_tier}",
+    )
+
+
+# ---------------------------------------------------------------------------
+# Email log admin endpoints
+# ---------------------------------------------------------------------------
+
+
+class EmailLogItem(BaseModel):
+    id: int
+    user_id: int
+    email_type: str
+    event_id: str | None
+    subject: str
+    provider_message_id: str | None
+    status: str
+    error_message: str | None
+    created_at: str
+
+
+class EmailLogListResponse(BaseModel):
+    items: list[EmailLogItem]
+    total: int
+    page: int
+    page_size: int
+
+
+class EmailLogStatsResponse(BaseModel):
+    total_sent: int
+    total_failed: int
+    total_skipped: int
+    by_type: dict[str, int]
+
+
+@router.get("/email-log", response_model=EmailLogListResponse)
+async def admin_email_log(
+    page: int = Query(1, ge=1),
+    page_size: int = Query(50, ge=1, le=200),
+    email_type: str | None = Query(None),
+    status_filter: str | None = Query(None, alias="status"),
+    user_id: int | None = Query(None),
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Paginated email log with optional filters."""
+    query = select(EmailLog).order_by(EmailLog.created_at.desc())
+    count_query = select(func.count(EmailLog.id))
+
+    if email_type:
+        query = query.where(EmailLog.email_type == email_type)
+        count_query = count_query.where(EmailLog.email_type == email_type)
+    if status_filter:
+        query = query.where(EmailLog.status == status_filter)
+        count_query = count_query.where(EmailLog.status == status_filter)
+    if user_id is not None:
+        query = query.where(EmailLog.user_id == user_id)
+        count_query = count_query.where(EmailLog.user_id == user_id)
+
+    total = (await db.execute(count_query)).scalar() or 0
+    rows = (await db.execute(query.offset((page - 1) * page_size).limit(page_size))).scalars().all()
+
+    return EmailLogListResponse(
+        items=[
+            EmailLogItem(
+                id=r.id,
+                user_id=r.user_id,
+                email_type=r.email_type,
+                event_id=r.event_id,
+                subject=r.subject,
+                provider_message_id=r.provider_message_id,
+                status=r.status,
+                error_message=r.error_message,
+                created_at=r.created_at.isoformat(),
+            )
+            for r in rows
+        ],
+        total=total,
+        page=page,
+        page_size=page_size,
+    )
+
+
+@router.get("/email-log/stats", response_model=EmailLogStatsResponse)
+async def admin_email_log_stats(
+    _: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Aggregate email statistics."""
+    status_counts = (
+        await db.execute(
+            select(EmailLog.status, func.count(EmailLog.id)).group_by(EmailLog.status)
+        )
+    ).all()
+    status_map = {row[0]: row[1] for row in status_counts}
+
+    type_counts = (
+        await db.execute(
+            select(EmailLog.email_type, func.count(EmailLog.id)).group_by(EmailLog.email_type)
+        )
+    ).all()
+    type_map = {row[0]: row[1] for row in type_counts}
+
+    return EmailLogStatsResponse(
+        total_sent=status_map.get("sent", 0),
+        total_failed=status_map.get("failed", 0),
+        total_skipped=status_map.get("skipped", 0),
+        by_type=type_map,
     )
 

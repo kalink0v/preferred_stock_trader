@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>SEC Filing Alert</h2>
+<div class="alert-card">
+  <div class="label">Impact</div>
+  <div class="value {% if impact_level == 'high' %}impact-high{% elif impact_level == 'medium' %}impact-medium{% endif %}">{{ impact_level | upper }}</div>
+</div>
+<div class="alert-card">
+  <div class="label">Filing</div>
+  <div class="value">{{ filing_type }} — {{ company_name }}</div>
+</div>
+{% if impact_category %}
+<div class="alert-card">
+  <div class="label">Category</div>
+  <div class="value">{{ impact_category }}</div>
+</div>
+{% endif %}
+{% if impact_reason %}
+<div class="alert-card">
+  <div class="label">Why This Matters</div>
+  <div class="value">{{ impact_reason }}</div>
+</div>
+{% endif %}
+{% if affected_tickers %}
+<div class="alert-card">
+  <div class="label">Affected Preferred Stocks</div>
+  <div class="value">{{ affected_tickers | join(", ") }}</div>
+</div>
+{% endif %}
+<p style="text-align: center; margin-top: 24px;">
+  <a href="{{ filing_url }}" class="btn">View Filing</a>
+</p>
+{% endblock %}

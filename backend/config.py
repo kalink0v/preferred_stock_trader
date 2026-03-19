@@ -47,6 +47,15 @@ class Settings(BaseSettings):
     stripe_publishable_key: str | None = Field(default=None, alias="STRIPE_PUBLISHABLE_KEY")
     stripe_webhook_secret: str | None = Field(default=None, alias="STRIPE_WEBHOOK_SECRET")
     stripe_pro_price_id: str | None = Field(default=None, alias="STRIPE_PRO_PRICE_ID")
+
+    resend_api_key: str | None = Field(default=None, alias="RESEND_API_KEY")
+    email_from_address: str = Field(
+        default="alerts@preferredstocktrader.com", alias="EMAIL_FROM_ADDRESS"
+    )
+    email_from_name: str = Field(
+        default="Preferred Stock Trader", alias="EMAIL_FROM_NAME"
+    )
+    app_url: str = Field(default="http://localhost:3000", alias="APP_URL")
     allowed_origins_raw: str = Field(
         default="http://localhost:3000,http://127.0.0.1:3000",
         alias="ALLOWED_ORIGINS",

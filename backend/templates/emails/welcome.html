@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Welcome to Preferred Stock Trader!</h2>
+<p>Hi{{ " " + display_name if display_name else "" }},</p>
+<p>Thanks for creating your account. You now have access to our comprehensive preferred stock analytics platform.</p>
+<p>Here's what you can do right away:</p>
+<ul>
+  <li><strong>Screen</strong> the full universe of preferred stocks with advanced filters</li>
+  <li><strong>Track</strong> your portfolio with real-time pricing and yield calculations</li>
+  <li><strong>Analyze</strong> individual securities with detailed fundamentals</li>
+</ul>
+<p>Upgrade to Pro to unlock real-time email alerts, AI-classified SEC filings, and more.</p>
+<p style="text-align: center; margin-top: 24px;">
+  <a href="{{ app_url }}/screener" class="btn">Explore the Screener</a>
+</p>
+{% endblock %}

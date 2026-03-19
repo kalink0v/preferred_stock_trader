@@ -22,6 +22,17 @@ These must be set or the application will fail to start.
 | `FRED_API_KEY` | Federal Reserve Economic Data API key for benchmark rates | `your-fred-api-key` |
 | `REDIS_URL` | Redis connection string for API response caching | `redis://localhost:6379/0` |
 
+### Optional -- Email (Resend)
+
+When these are not set, the email system operates in log-only mode (emails are logged but not delivered). This mirrors the Stripe pattern for convenient local development.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `RESEND_API_KEY` | *(none)* | Resend API key for sending emails |
+| `EMAIL_FROM_ADDRESS` | `alerts@preferredstocktrader.com` | Sender email address |
+| `EMAIL_FROM_NAME` | `Preferred Stock Trader` | Sender display name |
+| `APP_URL` | `http://localhost:3000` | Public app URL used in email links (unsubscribe, verify, reset) |
+
 ### Optional -- Stripe Billing
 
 When these are not set, the billing system is disabled and all authenticated users are treated as Pro tier (convenient for local development without Stripe).
