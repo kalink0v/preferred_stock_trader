@@ -82,3 +82,38 @@ def test_subscription_updated_active_sets_user_pro(monkeypatch: pytest.MonkeyPat
         1_850_000_000, tz=timezone.utc
     )
     assert db.committed is True
+
+
+def test_subscription_updated_trialing_uses_trial_end_when_period_end_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    user = User(
+        email="trial2@example.com",
+        hashed_password="x",
+        subscription_tier="free",
+        stripe_customer_id="cus_789",
+    )
+    db = _DummyDB()
+
+    async def _fake_lookup(_db, customer_id: str) -> User | None:
+        assert customer_id == "cus_789"
+        return user
+
+    monkeypatch.setattr(billing, "_lookup_user_by_customer", _fake_lookup)
+
+    asyncio.run(
+        billing._handle_subscription_updated(
+            db,
+            {
+                "customer": "cus_789",
+                "status": "trialing",
+                "trial_end": 1_860_000_000,
+            },
+        )
+    )
+
+    assert user.subscription_tier == "pro"
+    assert user.subscription_valid_until == datetime.fromtimestamp(
+        1_860_000_000, tz=timezone.utc
+    )
+    assert db.committed is True

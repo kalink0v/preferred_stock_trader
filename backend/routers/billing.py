@@ -54,6 +54,29 @@ def _ts_to_datetime(ts: int | None) -> datetime | None:
     return datetime.fromtimestamp(ts, tz=timezone.utc)
 
 
+def _stripe_subscription_period_end_ts(sub: object) -> int | None:
+    """Period end from a Stripe Subscription object.
+
+    StripeObject omits unknown keys; attribute access raises AttributeError.
+    Trialing subscriptions sometimes omit ``current_period_end`` until the
+    first period is finalized; ``trial_end`` is a usable fallback.
+    """
+    for attr in ("current_period_end", "trial_end"):
+        ts = getattr(sub, attr, None)
+        if ts is not None:
+            return int(ts)
+    return None
+
+
+def _subscription_dict_period_end_ts(obj: dict) -> int | None:
+    """Period end from webhook JSON (e.g. customer.subscription.updated)."""
+    for key in ("current_period_end", "trial_end"):
+        ts = obj.get(key)
+        if ts is not None:
+            return int(ts)
+    return None
+
+
 # ---------------------------------------------------------------------------
 # Response schemas
 # ---------------------------------------------------------------------------
@@ -202,9 +225,10 @@ async def confirm_checkout_session(
     cpe_raw: int | None = None
     if subscription_id:
         sub = sc.subscriptions.retrieve(subscription_id)
+        period_ts = _stripe_subscription_period_end_ts(sub)
         cpe_raw = getattr(sub, "current_period_end", None)
         sub_status: str = sub.status or ""
-        valid_until = _ts_to_datetime(sub.current_period_end)
+        valid_until = _ts_to_datetime(period_ts)
         if sub_status not in ("active", "trialing"):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -344,7 +368,8 @@ async def _handle_checkout_completed(db: AsyncSession, session_obj: dict) -> Non
         sc = stripe.StripeClient(secret_key)
         try:
             sub = sc.subscriptions.retrieve(subscription_id)
-            valid_until = _ts_to_datetime(sub.current_period_end)
+            period_ts = _stripe_subscription_period_end_ts(sub)
+            valid_until = _ts_to_datetime(period_ts)
         except Exception as exc:
             logger.warning("Could not retrieve subscription %s: %s", subscription_id, exc)
 
@@ -374,8 +399,8 @@ async def _handle_subscription_updated(db: AsyncSession, obj: dict) -> None:
         return
 
     sub_status: str = obj.get("status", "")
-    period_end: int | None = obj.get("current_period_end")
-    valid_until = _ts_to_datetime(period_end)
+    period_ts = _subscription_dict_period_end_ts(obj)
+    valid_until = _ts_to_datetime(period_ts)
 
     if sub_status in ("active", "trialing"):
         user.subscription_tier = "pro"
