@@ -10,7 +10,7 @@ Track 7: Stripe integration endpoints.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import stripe
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
@@ -199,8 +199,10 @@ async def confirm_checkout_session(
 
     subscription_id: str | None = session.subscription
     valid_until: datetime | None = None
+    cpe_raw: int | None = None
     if subscription_id:
         sub = sc.subscriptions.retrieve(subscription_id)
+        cpe_raw = getattr(sub, "current_period_end", None)
         sub_status: str = sub.status or ""
         valid_until = _ts_to_datetime(sub.current_period_end)
         if sub_status not in ("active", "trialing"):
@@ -210,6 +212,21 @@ async def confirm_checkout_session(
             )
     else:
         valid_until = None
+
+    logger.info(
+        "User %d confirm-checkout: session.subscription=%r sub.current_period_end=%r valid_until=%r",
+        current_user.id,
+        subscription_id,
+        cpe_raw if subscription_id else "N/A",
+        valid_until,
+    )
+    if valid_until is None:
+        valid_until = datetime.now(timezone.utc) + timedelta(days=30)
+        logger.warning(
+            "User %d: subscription_valid_until was None after checkout, "
+            "falling back to 30 days from now",
+            current_user.id,
+        )
 
     current_user.stripe_customer_id = customer_id
     current_user.subscription_tier = "pro"
@@ -330,6 +347,14 @@ async def _handle_checkout_completed(db: AsyncSession, session_obj: dict) -> Non
             valid_until = _ts_to_datetime(sub.current_period_end)
         except Exception as exc:
             logger.warning("Could not retrieve subscription %s: %s", subscription_id, exc)
+
+    if valid_until is None:
+        valid_until = datetime.now(timezone.utc) + timedelta(days=30)
+        logger.warning(
+            "User %d: subscription_valid_until was None after checkout webhook, "
+            "falling back to 30 days from now",
+            user.id,
+        )
 
     user.subscription_tier = "pro"
     user.stripe_subscription_id = subscription_id

@@ -166,6 +166,14 @@ def require_tier(minimum_tier: str = "pro"):
 
         effective = user.effective_tier
         if _TIER_RANK.get(effective, 0) < _TIER_RANK.get(minimum_tier, 0):
+            logger.warning(
+                "Tier check DENIED: user_id=%d tier_column=%s valid_until=%s effective=%s required=%s",
+                user.id,
+                user.subscription_tier,
+                user.subscription_valid_until,
+                effective,
+                minimum_tier,
+            )
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Subscription required",
