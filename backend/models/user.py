@@ -109,11 +109,15 @@ class User(Base):
 
         If the subscription expired more than GRACE_PERIOD_DAYS ago the user is
         treated as free, otherwise the stored tier is returned unchanged.
+
+        When subscription_valid_until is NULL but tier is pro, we treat the user
+        as pro — this covers the brief window after checkout before Stripe sends
+        the subscription.updated webhook with the period_end date.
         """
         if self.subscription_tier != "pro":
             return self.subscription_tier
         if self.subscription_valid_until is None:
-            return "free"
+            return "pro"
         now = datetime.now(timezone.utc)
         expires = self.subscription_valid_until
         if expires.tzinfo is None:
