@@ -427,8 +427,8 @@ function WatchlistContent() {
         </div>
       ) : alerts.length === 0 ? (
         <EmptyState
-          title="No price alerts configured"
-          description="Add one above or from any Security Detail page."
+          heading="No price alerts configured"
+          message="Add one above or from any Security Detail page."
         />
       ) : (
         <Card className="overflow-x-auto">
