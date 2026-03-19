@@ -64,6 +64,16 @@ services:
       APP_VERSION: ${APP_VERSION:-0.1.0}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PRO_PRICE_ID: ${STRIPE_PRO_PRICE_ID:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS:-alerts@preferredstocktrader.com}
+      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Preferred Stock Trader}
+      APP_URL: ${APP_URL:-https://localhost}
+      QOL_USERNAME: ${QOL_USERNAME:-}
+      QOL_PASSWORD: ${QOL_PASSWORD:-}
       PORT: 8000
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3); sys.exit(0)"]
