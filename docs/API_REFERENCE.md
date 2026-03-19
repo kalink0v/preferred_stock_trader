@@ -17,22 +17,23 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 ## Table of Contents
 
 1. [Dashboard (9 endpoints)](#dashboard)
-2. [Auth (6 endpoints)](#auth)
+2. [Auth (12 endpoints)](#auth)
 3. [Billing (4 endpoints)](#billing)
 4. [Securities (5 endpoints)](#securities)
 5. [Comments (4 endpoints)](#comments)
 6. [Calculations (1 endpoint)](#calculations)
 7. [ETF Holdings (3 endpoints)](#etf-holdings)
 8. [Portfolios (8 endpoints)](#portfolios)
-9. [News (3 endpoints)](#news)
-10. [EDGAR / SEC Filings (2 endpoints)](#edgar)
-11. [Yield Calculator (1 endpoint)](#yield-calculator)
-12. [Maps (1 endpoint)](#maps)
-13. [Groups (1 endpoint)](#groups)
-14. [Admin (43 endpoints)](#admin)
-15. [Utility (3 endpoints)](#utility)
+9. [Price Alerts (4 endpoints)](#price-alerts)
+10. [News (3 endpoints)](#news)
+11. [EDGAR / SEC Filings (2 endpoints)](#edgar)
+12. [Yield Calculator (1 endpoint)](#yield-calculator)
+13. [Maps (1 endpoint)](#maps)
+14. [Groups (1 endpoint)](#groups)
+15. [Admin (45 endpoints)](#admin)
+16. [Utility (3 endpoints)](#utility)
 
-**Total: 95 endpoints** (92 router + 3 utility)
+**Total: 107 endpoints** (104 router + 3 utility)
 
 ---
 
@@ -163,6 +164,17 @@ Router prefix: `/api/auth` | Tag: `auth` | File: `backend/routers/auth.py`
   "notify_price_enabled": false
 }
 ```
+
+### Email Verification & Password Reset
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `POST` | `/api/auth/send-verification` | Auth | Send (or resend) email verification link. Rate-limited 3/min. |
+| `GET` | `/api/auth/verify-email?token=...` | None | Verify email address using a signed JWT token (24h expiry). |
+| `POST` | `/api/auth/forgot-password` | None | Request a password reset email. Always returns 200 (no email leak). Rate-limited 3/min. |
+| `POST` | `/api/auth/reset-password` | None | Reset password using a one-time token (1h expiry). Rate-limited 5/min. |
+| `GET` | `/api/auth/unsubscribe?token=...&type=all\|news\|sec\|price` | None | One-click unsubscribe. Validates `unsubscribe_token`, updates notification preferences. Returns HTML confirmation page. |
+| `POST` | `/api/auth/unsubscribe?token=...&type=...` | None | RFC 8058 one-click unsubscribe (POST variant for Gmail/Yahoo). |
 
 ---
 
@@ -352,6 +364,21 @@ All endpoints require Pro tier.
 | DELETE | `/api/portfolios/{portfolio_id}/holdings/{holding_id}` | Pro | Remove a holding. |
 | DELETE | `/api/portfolios/{portfolio_id}` | Pro | Delete a portfolio. |
 | GET | `/api/portfolios/{portfolio_id}/export` | Pro | Export portfolio as CSV. |
+
+---
+
+## Price Alerts
+
+Router prefix: `/api/price-alerts` | Tag: `price-alerts` | File: `backend/routers/price_alerts.py`
+
+All endpoints require **Pro** tier.
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/api/price-alerts` | Pro | List all of the current user's price alerts. |
+| `POST` | `/api/price-alerts` | Pro | Create a new price alert. Max 20 per user. Body: `{ symbol, direction: "above"|"below", threshold_price }`. |
+| `PUT` | `/api/price-alerts/{id}` | Pro | Update threshold price or toggle `is_active`. Body: `{ threshold_price?, is_active? }`. |
+| `DELETE` | `/api/price-alerts/{id}` | Pro | Delete a price alert. Returns 204. |
 
 ---
 
@@ -625,6 +652,15 @@ All endpoints require admin role. Organized by functional area.
 |--------|------|-------------|
 | GET | `/api/admin/users` | List users. `q`, `limit`, `offset` params. |
 | PUT | `/api/admin/users/{user_id}/subscription` | Override a user's subscription tier. |
+
+---
+
+### Email Log (2 endpoints)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| GET | `/api/admin/email-log` | Paginated email log. Filter by `email_type`, `status`, `user_id`. |
+| GET | `/api/admin/email-log/stats` | Aggregate email stats: total sent/failed/skipped, counts by type. |
 
 ---
 

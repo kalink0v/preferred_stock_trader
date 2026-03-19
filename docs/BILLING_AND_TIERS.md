@@ -16,7 +16,7 @@ Unauthenticated  →  Free (default on registration)  →  Pro ($29.99/mo, 7-day
 |------|------|-------------|
 | **Unauthenticated** | -- | Not logged in. Can only see public pages (landing, login, register, pricing, privacy, terms). |
 | **Free** | $0 | Register an account. Default tier for all new users. |
-| **Pro** | $29.99/mo | Subscribe via Stripe Checkout. First subscription includes a 7-day free trial. |
+| **Pro** | $29.99/mo | Subscribe via Stripe Checkout. First subscription includes a 7-day free trial. Pro features include: full screener, news/SEC filings with AI classification, real-time email alerts (news, SEC filings, price thresholds), portfolio tracker, watchlist, ETF holdings, calendars, and yield calculator. |
 
 ---
 
@@ -41,7 +41,9 @@ Unauthenticated  →  Free (default on registration)  →  Pro ($29.99/mo, 7-day
 | Calendars | -- | Paywall overlay | Full access | Full access |
 | ETF Holdings | -- | Paywall overlay | Full access | Full access |
 | Portfolio | -- | Paywall overlay | Full access | Full access |
+| Watchlist (Price Alerts) | -- | Paywall overlay | Full access | Full access |
 | Yield Calculator | -- | Paywall overlay | Full access | Full access |
+| Forgot / Reset Password | Yes | Yes | Yes | Yes |
 | Admin | -- | -- | -- | Full access |
 
 ### Backend Endpoints
@@ -59,7 +61,9 @@ Unauthenticated  →  Free (default on registration)  →  Pro ($29.99/mo, 7-day
 | News | -- | -- | Yes | Yes |
 | EDGAR / SEC Filings | -- | -- | Yes | Yes |
 | Yield Calculator | -- | -- | Yes | Yes |
+| Price Alerts (`/api/price-alerts`) | -- | -- | Yes | Yes |
 | Calculations (run) | -- | Yes | Yes | Yes |
+| Auth (verify, forgot/reset, unsubscribe) | Yes (forgot/reset/verify/unsub) | Yes | Yes | Yes |
 | Admin (`/api/admin/*`) | -- | -- | -- | Yes |
 
 ---

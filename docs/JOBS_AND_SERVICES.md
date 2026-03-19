@@ -24,6 +24,8 @@ All times are **Eastern Time (America/New_York)**. Jobs are registered in `backe
 | `scout_news_publishers_daily` | Mon--Fri 9:00 AM | FMP key | 300s | Discover and audit news publisher domains |
 | `classify_sec_filings_30min` | Mon--Fri 6--18h at :15/:45 | FMP key | 1200s | Fetch and classify recent SEC filings (8-K, 424B5) |
 | `purge_job_logs_daily` | Daily 2:00 AM | Always | 60s | Delete job_logs entries older than 30 days |
+| `send_alert_emails_5min` | Every 5 min (:05) | RESEND key | 300s | Match classified news/SEC events to user prefs, send alert emails |
+| `send_price_alerts_5min` | Mon--Fri 9--16h every 5 min (:02) | RESEND key | 300s | Check price alerts vs latest prices, send threshold breach emails |
 | `freshness_monitor_market` | Mon--Fri 9--16h every 15 min | Always | 30s | Check data staleness during market hours |
 | `freshness_monitor_hourly` | Every hour at :00 | Always | 30s | Check data staleness (off-hours) |
 
@@ -36,6 +38,7 @@ Jobs are only registered when their required credentials are present at startup:
 | `FMP_API_KEY` set | prices, dividends, earnings, news fetch, news scout, SEC filings classify |
 | `LLM_API_KEY` set | news classify |
 | `QOL_USERNAME` + `QOL_PASSWORD` set | IPO scraper |
+| `RESEND_API_KEY` set | alert emails, price alerts |
 | Always registered | ETF holdings, job log purge, freshness monitors |
 
 ### Timing Offsets
@@ -45,7 +48,9 @@ Jobs are staggered to avoid DB pool contention:
 ```
 :00  fetch_prices_market_hours
 :01  fetch_news_5min
+:02  send_price_alerts_5min
 :03  classify_news_5min
+:05  send_alert_emails_5min
 :15  classify_sec_filings_30min
 :45  classify_sec_filings_30min
 ```
@@ -237,6 +242,8 @@ All service modules live in `backend/services/`. They are used by both scheduled
 | **circuit_breaker** | `circuit_breaker.py` | Circuit breaker pattern for external API calls. States: closed → open (after N failures) → half_open (after cooldown). Prevents cascading failures. |
 | **retry** | `retry.py` | Generic async retry with configurable backoff delays and retryable exception types. Used by scheduler job wrappers. |
 | **alert_sender** | `alert_sender.py` | Sends operational alerts via webhook (`ALERT_WEBHOOK_URL`). Used by freshness monitor and job failure handlers. |
+| **email_service** | `email_service.py` | Provider-abstracted email sender (Resend). Graceful degradation to log-only mode when `RESEND_API_KEY` absent. Injects RFC 8058 `List-Unsubscribe` headers. |
+| **email_templates** | `email_templates.py` | Jinja2-based HTML email template rendering with automatic plain-text fallback. Templates in `backend/templates/emails/`. |
 | **data_freshness** | `data_freshness.py` | Checks staleness of prices, dividends, benchmarks, and other data sources against configurable thresholds. Market-hours aware. |
 | **health** | `health.py` | Aggregated health check: tests PostgreSQL and Redis connectivity. Returns status for the `/health` endpoint. |
 | **job_log** | `job_log.py` | Async database-backed job execution logger. Records to `job_logs` table with fallback to local JSONL file. Provides `record()`, `record_nowait()`, and `purge_old()`. |

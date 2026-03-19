@@ -42,14 +42,14 @@ graph TB
     end
 
     subgraph "Backend (FastAPI)"
-        API[FastAPI Routers<br/>14 modules, 91 router endpoints]
+        API[FastAPI Routers<br/>15 modules, 103 router endpoints]
         Auth[JWT Verification<br/>+ Tier Gating]
-        Scheduler[APScheduler<br/>12 cron jobs]
-        Services[19 Service Modules]
+        Scheduler[APScheduler<br/>14 cron jobs]
+        Services[21 Service Modules]
     end
 
     subgraph "Data Stores"
-        PG[(PostgreSQL 16<br/>20+ tables)]
+        PG[(PostgreSQL 16<br/>23+ tables)]
         Redis[(Redis 7<br/>API cache)]
     end
 
@@ -57,6 +57,7 @@ graph TB
         FMP[FMP Cloud]
         FRED[FRED API]
         Stripe[Stripe]
+        Resend[Resend Email]
         Yahoo[Yahoo Finance]
         SEC[SEC EDGAR]
         QOL[QuantumOnline]
@@ -74,6 +75,7 @@ graph TB
     Services --> Redis
     Services --> FMP
     Services --> FRED
+    Services --> Resend
     Services --> Yahoo
     Services --> SEC
     Services --> QOL
@@ -102,7 +104,7 @@ graph TB
 │   ├── requirements.prod.txt       # Pip-compile lockfile
 │   ├── Dockerfile                  # Production container
 │   │
-│   ├── models/                     # SQLAlchemy ORM models (20+ tables)
+│   ├── models/                     # SQLAlchemy ORM models (23+ tables)
 │   │   ├── user.py                 # User, subscription fields, Stripe IDs
 │   │   ├── security.py             # Security (preferred stock / baby bond)
 │   │   ├── price.py                # Live price snapshot
@@ -120,13 +122,16 @@ graph TB
 │   │   ├── etf_holding.py          # ETF constituent holdings
 │   │   ├── floating_rate_param.py  # Floating rate benchmarks
 │   │   ├── job_log.py              # Scheduler execution log
+│   │   ├── email_log.py            # Email audit log (dedup, rate limiting)
+│   │   ├── password_reset_token.py # Hashed one-time reset tokens
+│   │   ├── price_alert.py          # User price threshold alerts
 │   │   ├── rate_reset_schedule.py  # Rate reset dates/spreads
 │   │   ├── saved_screener.py       # Persisted screener configs
 │   │   └── scheduler_override.py   # Admin job pause/cron overrides
 │   │
 │   ├── routers/                    # API route modules
 │   │   ├── dashboard.py            # 10 endpoints: charts, breadth, top movers, benchmarks, calendars
-│   │   ├── auth.py                 # 6 endpoints: login, register, profile, password
+│   │   ├── auth.py                 # 12 endpoints: login, register, profile, password, verify, forgot/reset, unsubscribe
 │   │   ├── billing.py              # 4 endpoints: checkout, portal, confirm, webhook
 │   │   ├── securities.py           # 5 endpoints: list, detail, search, prices
 │   │   ├── comments.py             # 4 endpoints: CRUD + voting
@@ -138,7 +143,8 @@ graph TB
 │   │   ├── yield_calc.py           # 1 endpoint: yield calculator (Pro)
 │   │   ├── maps.py                 # 1 endpoint: treemap data (no auth)
 │   │   ├── groups.py               # 1 endpoint: grouping data (no auth)
-│   │   └── admin.py                # 43 endpoints: full admin CRUD + job control
+│   │   ├── price_alerts.py         # 4 endpoints: CRUD price alerts (Pro)
+│   │   └── admin.py                # 45 endpoints: full admin CRUD + job control + email log
 │   │
 │   ├── services/                   # Business logic + external API clients
 │   │   ├── fmp_service.py          # FMP Cloud: prices, dividends, earnings, news
@@ -154,6 +160,8 @@ graph TB
 │   │   ├── alert_sender.py         # Webhook alerts for monitoring
 │   │   ├── data_freshness.py       # Staleness detection for market data
 │   │   ├── health.py               # Health check aggregation
+│   │   ├── email_service.py        # Resend-powered email sending (provider abstraction)
+│   │   ├── email_templates.py     # Jinja2 email template rendering + plaintext
 │   │   ├── job_log.py              # Job execution logging
 │   │   ├── grouping.py             # Security grouping logic
 │   │   ├── invesco_service.py      # Invesco ETF holdings (Playwright)
@@ -173,6 +181,8 @@ graph TB
 │   │   ├── classify_sec_filings.py # Every 30 min (market hours)
 │   │   ├── scout_news_publishers.py# Daily 9:00 AM ET
 │   │   ├── scrape_ipo_listings.py  # Daily 8:00 AM ET
+│   │   ├── send_alert_emails.py   # Every 5 min at :05 (news/SEC alerts)
+│   │   ├── send_price_alerts.py   # Every 5 min at :02 (price alerts, market hours)
 │   │   ├── backfill_dividends.py   # On-demand backfill
 │   │   ├── backfill_price_history.py
 │   │   └── monitor_data_freshness.py# Every 15 min (market hours)
@@ -220,6 +230,9 @@ graph TB
 │   │   │   ├── calendar/page.tsx
 │   │   │   ├── etf-holdings/page.tsx
 │   │   │   ├── portfolio/page.tsx
+│   │   │   ├── watchlist/page.tsx
+│   │   │   ├── forgot-password/page.tsx
+│   │   │   ├── reset-password/page.tsx
 │   │   │   ├── yield-calculator/page.tsx
 │   │   │   ├── admin/page.tsx
 │   │   │   ├── privacy/page.tsx

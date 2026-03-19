@@ -93,6 +93,14 @@ function FeaturesGrid() {
       href: "/calendar",
       isPro: true,
     },
+    {
+      icon: "🔔",
+      title: "Real-Time Email Alerts",
+      description:
+        "Get instant email notifications for market-moving news, SEC filings, and price threshold breaches on your preferred stocks. AI-classified events delivered to your inbox within minutes.",
+      href: "/profile",
+      isPro: true,
+    },
   ];
 
   return (
@@ -132,12 +140,79 @@ function FeaturesGrid() {
   );
 }
 
+function EmailAlertsSpotlight() {
+  const ALERT_TYPES = [
+    {
+      icon: "📰",
+      title: "News Alerts",
+      description:
+        "AI classifies market-moving news by impact level and category. Get emailed when events affect your preferred stocks — dividend suspensions, credit events, redemptions.",
+    },
+    {
+      icon: "📋",
+      title: "SEC Filing Alerts",
+      description:
+        "8-K, 424B, and other SEC filings classified automatically. Rights modifications, defaults, new issuances — delivered to your inbox with impact analysis.",
+    },
+    {
+      icon: "💲",
+      title: "Price Threshold Alerts",
+      description:
+        "Set custom above/below price thresholds on any security. Get emailed the moment a price crosses your target, with a 24-hour cooldown to avoid spam.",
+    },
+  ];
+
+  return (
+    <section className="relative overflow-hidden px-6 py-16">
+      <div className="absolute inset-0 bg-gradient-to-br from-indigo-950/30 via-transparent to-purple-950/20 pointer-events-none" />
+      <div className="relative mx-auto max-w-5xl text-center">
+        <Badge variant="status" className="mb-4 px-3 py-1 text-xs font-semibold uppercase tracking-wider">
+          Pro Feature
+        </Badge>
+        <h2 className="text-2xl font-bold tracking-tight text-[var(--ds-text-primary)] sm:text-3xl">
+          Real-Time Email Alerts for Preferred Stock Events
+        </h2>
+        <p className="mx-auto mt-3 max-w-2xl text-sm text-[var(--ds-text-secondary)] leading-relaxed">
+          Be the first to know when market-moving news, SEC filings, or price thresholds
+          hit your preferred stocks. AI-classified events delivered straight to your inbox —
+          no other preferred stock platform does this.
+        </p>
+
+        <div className="mt-10 grid grid-cols-1 gap-6 sm:grid-cols-3">
+          {ALERT_TYPES.map((a) => (
+            <div
+              key={a.title}
+              className="rounded-xl border border-[var(--ds-border-muted)] bg-[var(--ds-bg-card)]/60 backdrop-blur-sm p-5 text-left"
+            >
+              <span className="text-2xl" aria-hidden="true">{a.icon}</span>
+              <h3 className="mt-2 text-sm font-semibold text-[var(--ds-text-primary)]">
+                {a.title}
+              </h3>
+              <p className="mt-1.5 text-xs text-[var(--ds-text-secondary)] leading-relaxed">
+                {a.description}
+              </p>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-8">
+          <Link href="/register">
+            <Button variant="primary" size="lg">
+              Get Started
+            </Button>
+          </Link>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 function DataStatsRow() {
   const STATS = [
     { value: "~700", label: "Securities Tracked" },
     { value: "150+", label: "Screener Columns" },
     { value: "14", label: "ETFs Monitored" },
-    { value: "5 min", label: "Price Refresh Rate" },
+    { value: "5 min", label: "Price & Alert Refresh" },
   ];
 
   return (
@@ -189,6 +264,7 @@ export default function LandingPage() {
     <div className="flex flex-col min-h-screen bg-[var(--ds-bg-page)]">
       <HeroSection />
       <FeaturesGrid />
+      <EmailAlertsSpotlight />
       <DataStatsRow />
       <CtaSection />
     </div>

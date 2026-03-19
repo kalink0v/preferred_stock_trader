@@ -390,6 +390,25 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 
 ---
 
+### `/watchlist` -- Watchlist (Price Alerts)
+
+| | |
+|---|---|
+| **File** | `frontend/src/app/watchlist/page.tsx` |
+| **Tier** | Pro (middleware auth + RequireAuth + PaywallOverlay) |
+| **Purpose** | Manage price threshold alerts across all securities. Create, toggle active/paused, and delete alerts. Accessible via Portfolio dropdown in nav. |
+
+**Key components:** `RequireAuth`, `PaywallOverlay`, `Card`, `Button`, `Badge`, `Input`, `Select`, `FormField`, `EmptyState`, `PageShell`, `PageHeader`
+
+**Backend endpoints:**
+- `GET /api/price-alerts`
+- `POST /api/price-alerts`
+- `PUT /api/price-alerts/{id}`
+- `DELETE /api/price-alerts/{id}`
+- `GET /api/securities/search?q=...&limit=8` (symbol autocomplete)
+
+---
+
 ### `/yield-calculator` -- Yield Calculator
 
 | | |
@@ -418,6 +437,36 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 **Key components:** `RequireAdmin`, `AdminTabBar`, `Card`, `Table`, `Button`, `Input`, `Select`, `Textarea`, `Badge`, `SectionHeading`
 
 **Backend endpoints:** Extensive use of `/api/admin/*` endpoints (43 endpoints). See [API Reference](API_REFERENCE.md#admin).
+
+---
+
+### `/forgot-password` -- Forgot Password
+
+| | |
+|---|---|
+| **File** | `frontend/src/app/forgot-password/page.tsx` |
+| **Tier** | Public |
+| **Purpose** | Request a password reset email. Enter email address, receive a one-time reset link (valid for 1 hour). Always shows success to avoid leaking whether the email exists. |
+
+**Key components:** `PageShell`, `Card`, `FormField`, `Input`, `Button`
+
+**Backend endpoints:**
+- `POST /api/auth/forgot-password`
+
+---
+
+### `/reset-password` -- Reset Password
+
+| | |
+|---|---|
+| **File** | `frontend/src/app/reset-password/page.tsx` |
+| **Tier** | Public |
+| **Purpose** | Set a new password using a one-time token from the reset email. Token is validated server-side. Shows success message with login link on completion. |
+
+**Key components:** `PageShell`, `Card`, `FormField`, `Input`, `Button` (wrapped in `Suspense` for `useSearchParams`)
+
+**Backend endpoints:**
+- `POST /api/auth/reset-password`
 
 ---
 

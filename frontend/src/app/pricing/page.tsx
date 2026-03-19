@@ -15,15 +15,20 @@ const FREE_FEATURES = [
   "Groups & Maps views",
 ];
 
-const PRO_FEATURES = [
-  "Everything in Free",
-  "Full screener (700+ preferred securities)",
-  "News feed with AI impact classification",
-  "SEC Filings with AI impact classification",
-  "Dividend calendar",
-  "ETF holdings lookup",
-  "Portfolio tracker",
-  "Yield calculator",
+type ProFeature = { text: string; isNew?: boolean };
+
+const PRO_FEATURES: ProFeature[] = [
+  { text: "Everything in Free" },
+  { text: "Full screener (700+ preferred securities)" },
+  { text: "News feed with AI impact classification" },
+  { text: "SEC Filings with AI impact classification" },
+  { text: "Real-time email alerts for market-moving news", isNew: true },
+  { text: "SEC filing email alerts with AI impact classification", isNew: true },
+  { text: "Custom price threshold email alerts", isNew: true },
+  { text: "Dividend calendar" },
+  { text: "ETF holdings lookup" },
+  { text: "Portfolio tracker & Watchlist" },
+  { text: "Yield calculator" },
 ];
 
 function CheckIcon() {
@@ -225,9 +230,19 @@ function PricingContent() {
 
           <ul className="flex-1 space-y-3">
             {PRO_FEATURES.map((feature) => (
-              <li key={feature} className="flex items-start gap-2 text-sm text-[var(--ds-text-secondary)]">
+              <li key={feature.text} className="flex items-start gap-2 text-sm text-[var(--ds-text-secondary)]">
                 <CheckIcon />
-                {feature}
+                <span>
+                  {feature.text}
+                  {feature.isNew && (
+                    <Badge
+                      variant="gain"
+                      className="ml-1.5 inline-flex px-1.5 py-0 text-[9px] font-bold uppercase tracking-wider align-middle"
+                    >
+                      NEW
+                    </Badge>
+                  )}
+                </span>
               </li>
             ))}
           </ul>
