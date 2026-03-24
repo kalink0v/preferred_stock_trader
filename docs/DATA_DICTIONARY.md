@@ -85,11 +85,11 @@ User accounts for authentication and subscription management.
 | notify_news_enabled | Boolean | no | `false` | | News alert opt-in |
 | notify_news_impact_high | Boolean | no | `true` | | Receive high-impact news alerts |
 | notify_news_impact_medium | Boolean | no | `false` | | Receive medium-impact news alerts |
-| notify_news_categories | ARRAY(String) | yes | | | Subscribed news categories |
+| notify_news_categories | ARRAY(String) | yes | | | Optional allowlist of news `impact_category` keys (see `GET /api/auth/notification-categories`). **Null or empty** means all categories at the impact levels you enabled. Values must match classifier output on `news_articles.impact_category`. |
 | notify_sec_enabled | Boolean | no | `false` | | SEC filing alert opt-in |
 | notify_sec_impact_high | Boolean | no | `true` | | Receive high-impact filing alerts |
 | notify_sec_impact_medium | Boolean | no | `false` | | Receive medium-impact filing alerts |
-| notify_sec_categories | ARRAY(String) | yes | | | Subscribed SEC filing categories |
+| notify_sec_categories | ARRAY(String) | yes | | | Optional allowlist of SEC `impact_category` keys (same endpoint as above). **Null or empty** means all categories at the enabled impact levels. Values match `sec_filing_classifications.impact_category`. |
 | notify_price_enabled | Boolean | no | `false` | | Price alert opt-in |
 
 **Property:** `effective_tier` -- if `subscription_tier != "pro"`, returns the stored tier; if Pro with `subscription_valid_until` still `NULL`, returns `"pro"` (brief window around checkout); if Pro with a date, returns `"free"` only after **period end + 3-day grace**, otherwise `"pro"`.

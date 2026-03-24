@@ -35,232 +35,16 @@ from models.user import User
 from rate_limit import limiter
 from services.email_service import EmailMessage, email_service
 from services.email_templates import render as render_email
+from notification_category_catalog import (
+    ALLOWED_NEWS_CATEGORIES,
+    ALLOWED_SEC_CATEGORIES,
+    NEWS_CATEGORY_META,
+    SEC_CATEGORY_META,
+)
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
-
-# ---------------------------------------------------------------------------
-# Allowed notification categories (sourced from M39 classification systems)
-# ---------------------------------------------------------------------------
-
-ALLOWED_NEWS_CATEGORIES: frozenset[str] = frozenset(
-    [
-        # keyword_prefilter.py HIGH-impact
-        "dividend_action",
-        "credit_event",
-        "restructuring",
-        "tender_exchange",
-        "earnings_transcript",
-        # keyword_prefilter.py MEDIUM-impact
-        "capital_action",
-        "earnings_coverage",
-        "regulatory",
-        # LLM-derived (llm_classifier.py)
-        "dividend_suspension",
-        "redemption_notice",
-        "credit_downgrade",
-        "new_issuance",
-        "general",
-    ]
-)
-
-ALLOWED_SEC_CATEGORIES: frozenset[str] = frozenset(
-    [
-        # _8K_ITEM_RULES HIGH
-        "material_agreement_termination",
-        "bankruptcy_receivership",
-        "default_triggering_event",
-        "delisting_notice",
-        "rights_modification",
-        "financial_restatement",
-        "change_in_control",
-        # _8K_ITEM_RULES MEDIUM
-        "earnings_coverage",
-        "auditor_change",
-        "management_departure",
-        "articles_amendment",
-        "bylaws_amendment",
-        "shareholder_vote",
-        "new_issuance",
-        # content classifier additions
-        "preferred_conversion",
-        "preferred_issuance",
-        "delisting",
-        # LOW / other (may be used in future)
-        "material_agreement_entry",
-        "unregistered_equity_sale",
-        "regulation_fd",
-        "financial_statements",
-        "other_events",
-        "structured_note",
-        "general",
-    ]
-)
-
-# Full canonical category metadata returned by GET /api/auth/notification-categories
-_NEWS_CATEGORY_META: list[dict[str, str]] = [
-    {
-        "key": "dividend_action",
-        "label": "Dividend Actions",
-        "impact": "high",
-        "description": "Suspensions, cuts, deferrals, resumptions, redemptions",
-    },
-    {
-        "key": "credit_event",
-        "label": "Credit Events",
-        "impact": "high",
-        "description": "Downgrades, upgrades, credit watch changes",
-    },
-    {
-        "key": "restructuring",
-        "label": "Restructuring",
-        "impact": "high",
-        "description": "Bankruptcy, chapter 11, liquidation, impairment, write-downs",
-    },
-    {
-        "key": "tender_exchange",
-        "label": "Tender / Exchange Offers",
-        "impact": "high",
-        "description": "Tender offers, exchange offers, consent solicitations",
-    },
-    {
-        "key": "earnings_transcript",
-        "label": "Earnings Transcripts",
-        "impact": "high",
-        "description": "Quarterly and full-year earnings call transcripts",
-    },
-    {
-        "key": "capital_action",
-        "label": "Capital Actions",
-        "impact": "medium",
-        "description": "New issuances, shelf registrations, ATM offerings",
-    },
-    {
-        "key": "earnings_coverage",
-        "label": "Earnings Coverage",
-        "impact": "medium",
-        "description": "Fixed charge coverage, interest coverage, earnings reports",
-    },
-    {
-        "key": "regulatory",
-        "label": "Regulatory",
-        "impact": "medium",
-        "description": "FDIC actions, OCC enforcement, capital requirements",
-    },
-    {
-        "key": "dividend_suspension",
-        "label": "Dividend Suspension",
-        "impact": "high",
-        "description": "LLM-identified dividend suspension events",
-    },
-    {
-        "key": "redemption_notice",
-        "label": "Redemption Notice",
-        "impact": "high",
-        "description": "LLM-identified call or redemption notices",
-    },
-    {
-        "key": "credit_downgrade",
-        "label": "Credit Downgrade",
-        "impact": "high",
-        "description": "LLM-identified credit rating downgrades",
-    },
-    {
-        "key": "new_issuance",
-        "label": "New Issuance",
-        "impact": "medium",
-        "description": "LLM-identified new preferred stock or baby bond issuances",
-    },
-]
-
-_SEC_CATEGORY_META: list[dict[str, str]] = [
-    {
-        "key": "material_agreement_termination",
-        "label": "Material Agreement Termination",
-        "impact": "high",
-        "description": "Termination of agreements affecting debt service or dividend coverage (8-K 1.02)",
-    },
-    {
-        "key": "bankruptcy_receivership",
-        "label": "Bankruptcy / Receivership",
-        "impact": "high",
-        "description": "Filing for bankruptcy or appointment of a receiver (8-K 1.03)",
-    },
-    {
-        "key": "default_triggering_event",
-        "label": "Default Triggering Event",
-        "impact": "high",
-        "description": "Events triggering acceleration or default on obligations (8-K 2.04)",
-    },
-    {
-        "key": "delisting_notice",
-        "label": "Delisting Notice",
-        "impact": "high",
-        "description": "Exchange delisting notifications (8-K 3.01)",
-    },
-    {
-        "key": "rights_modification",
-        "label": "Rights Modification",
-        "impact": "high",
-        "description": "Modification of preferred stockholder rights (8-K 3.03)",
-    },
-    {
-        "key": "financial_restatement",
-        "label": "Financial Restatement",
-        "impact": "high",
-        "description": "Restatement of previously issued financial statements (8-K 4.02)",
-    },
-    {
-        "key": "change_in_control",
-        "label": "Change in Control",
-        "impact": "high",
-        "description": "Merger, acquisition, or change in controlling ownership (8-K 5.01)",
-    },
-    {
-        "key": "earnings_coverage",
-        "label": "Earnings Coverage",
-        "impact": "medium",
-        "description": "Quarterly or annual earnings releases (8-K 2.02)",
-    },
-    {
-        "key": "auditor_change",
-        "label": "Auditor Change",
-        "impact": "medium",
-        "description": "Change in independent auditor (8-K 4.01)",
-    },
-    {
-        "key": "management_departure",
-        "label": "Management Departure",
-        "impact": "medium",
-        "description": "Departure of directors or principal officers (8-K 5.02)",
-    },
-    {
-        "key": "articles_amendment",
-        "label": "Articles Amendment",
-        "impact": "medium",
-        "description": "Amendment to articles of incorporation (8-K 5.03)",
-    },
-    {
-        "key": "bylaws_amendment",
-        "label": "Bylaws Amendment",
-        "impact": "medium",
-        "description": "Amendment to bylaws (8-K 5.04)",
-    },
-    {
-        "key": "shareholder_vote",
-        "label": "Shareholder Vote",
-        "impact": "medium",
-        "description": "Results of shareholder votes (8-K 5.07)",
-    },
-    {
-        "key": "new_issuance",
-        "label": "New Issuance",
-        "impact": "medium",
-        "description": "New preferred stock or baby bond issuance (424B forms)",
-    },
-]
-
 
 # ---------------------------------------------------------------------------
 # Pydantic schemas
@@ -298,14 +82,14 @@ class NotificationPreferencesUpdate(BaseModel):
     notify_news_impact_medium: bool | None = None
     notify_news_categories: list[Annotated[str, Field(max_length=50)]] | None = Field(
         default=None,
-        max_length=20,
+        max_length=64,
     )
     notify_sec_enabled: bool | None = None
     notify_sec_impact_high: bool | None = None
     notify_sec_impact_medium: bool | None = None
     notify_sec_categories: list[Annotated[str, Field(max_length=50)]] | None = Field(
         default=None,
-        max_length=20,
+        max_length=64,
     )
     notify_price_enabled: bool | None = None
 
@@ -760,8 +544,8 @@ async def update_notifications(
 async def get_notification_categories() -> NotificationCategoriesResponse:
     """Return the canonical list of available notification categories (public endpoint)."""
     return NotificationCategoriesResponse(
-        news_categories=[NotificationCategoryMeta(**c) for c in _NEWS_CATEGORY_META],
-        sec_categories=[NotificationCategoryMeta(**c) for c in _SEC_CATEGORY_META],
+        news_categories=[NotificationCategoryMeta(**c) for c in NEWS_CATEGORY_META],
+        sec_categories=[NotificationCategoryMeta(**c) for c in SEC_CATEGORY_META],
     )
 
 

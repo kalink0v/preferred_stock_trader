@@ -5,6 +5,11 @@ Runs every 5 minutes (offset :05). For each recently-classified event with
 impact_level in ('high', 'medium'), finds Pro users with matching notification
 preferences, deduplicates against email_logs, enforces a daily cap, and sends
 via the email_service.
+
+Category matching uses each row's stored ``impact_category`` against the user's
+``notify_*_categories`` list (empty/null means all categories at the selected
+impact levels). Only high- and medium-impact classified rows are loaded here;
+low-impact events never generate emails from this job.
 """
 
 from __future__ import annotations

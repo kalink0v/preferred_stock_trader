@@ -144,6 +144,8 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 - `PUT /api/auth/notifications`
 - Billing: `startCheckout()`, `openBillingPortal()` (via `billingClient.ts`)
 
+**Notifications:** On the Profile tab, news and SEC category chips are driven by `GET /api/auth/notification-categories` (impact labels and descriptions). SEC categories include an optional **Low impact** section so you can set preferences for classifier keys that are usually low severity; the alert email job still only sends mail for high- and medium-impact classified events.
+
 ---
 
 ### `/pricing` -- Pricing Page

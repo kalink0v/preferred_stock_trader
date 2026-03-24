@@ -14,7 +14,7 @@ Covers:
 - Unknown LLM_PROVIDER falls back to groq
 - Retry on 429 rate limit
 - Retry on connection error
-- Exhausted retries raises RuntimeError caught by classify_article
+- Exhausted retries raise LLMTransientError from classify_article
 - Prompt includes matched_categories
 - Prompt truncates long summaries to 500 chars
 """
@@ -28,8 +28,12 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
+from config import settings as app_settings
+
 from services.llm_classifier import (
     LLMClassificationResult,
+    LLMTransientError,
+    _normalize_impact_category,
     _parse_llm_response,
     classify_article,
     classify_sec_filing,
@@ -39,6 +43,27 @@ from services.llm_classifier import (
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+class _StubAsyncClient:
+    """Minimal async context manager matching httpx.AsyncClient usage in llm_classifier."""
+
+    def __init__(self, post_impl: AsyncMock):
+        self.post = post_impl
+        self.aclose = AsyncMock()
+
+    async def __aenter__(self) -> "_StubAsyncClient":
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
+
+def _patch_httpx_client(mock_post: AsyncMock):
+    return patch(
+        "httpx.AsyncClient",
+        side_effect=lambda *args, **kwargs: _StubAsyncClient(mock_post),
+    )
+
 
 def _make_response(content: str, status_code: int = 200, tokens: int = 42) -> MagicMock:
     """Build a mock httpx.Response that looks like a provider chat-completion response."""
@@ -139,6 +164,44 @@ class TestParseLLMResponse:
         result = _parse_llm_response(data, "m", 0, None)
         assert result.affected_tickers == ["ABRA", "ABRB"]
 
+    def test_synonym_regulatory_action_news(self):
+        data = json.dumps({
+            "impact_level": "medium",
+            "impact_category": "regulatory_action",
+            "affected_tickers": [],
+            "expected_price_move": "neutral",
+            "reason": "r",
+        })
+        result = _parse_llm_response(data, "m", 0, None, domain="news")
+        assert result.impact_category == "regulatory"
+
+    def test_synonym_other_event_sec(self):
+        data = json.dumps({
+            "impact_level": "low",
+            "impact_category": "other_event",
+            "affected_tickers": [],
+            "expected_price_move": "neutral",
+            "reason": "r",
+        })
+        result = _parse_llm_response(data, "m", 0, None, domain="sec")
+        assert result.impact_category == "other_events"
+
+    def test_synonym_other_event_news_maps_to_general(self):
+        data = json.dumps({
+            "impact_level": "low",
+            "impact_category": "other_event",
+            "affected_tickers": [],
+            "expected_price_move": "neutral",
+            "reason": "r",
+        })
+        result = _parse_llm_response(data, "m", 0, None, domain="news")
+        assert result.impact_category == "general"
+
+
+class TestNormalizeImpactCategory:
+    def test_hyphen_and_spaces(self):
+        assert _normalize_impact_category("Regulatory Action", domain="news") == "regulatory"
+
 
 # ---------------------------------------------------------------------------
 # classify_article (mocked HTTP, using asyncio.run per project convention)
@@ -148,13 +211,10 @@ class TestClassifyArticle:
     def test_successful_classification(self, monkeypatch):
         monkeypatch.setenv("LLM_API_KEY", "test-key")
         monkeypatch.setenv("LLM_PROVIDER", "groq")
+        monkeypatch.setattr(app_settings, "llm_api_key", "test-key")
 
         mock_post = AsyncMock(return_value=_make_response(_VALID_JSON))
-        with patch("httpx.AsyncClient") as mock_client_cls:
-            mock_client_cls.return_value.__aenter__ = AsyncMock(
-                return_value=MagicMock(post=mock_post)
-            )
-            mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+        with _patch_httpx_client(mock_post):
 
             result = asyncio.run(classify_article(
                 headline="Arbor Realty Suspends Preferred Dividend",
@@ -168,21 +228,19 @@ class TestClassifyArticle:
 
     def test_no_api_key_returns_fallback(self, monkeypatch):
         monkeypatch.delenv("LLM_API_KEY", raising=False)
+        monkeypatch.setattr(app_settings, "llm_api_key", None)
         result = asyncio.run(classify_article("headline", None, []))
-        assert result.impact_level == "medium"
+        assert result.impact_level == "low"
         assert result.parse_error is True
         assert "not configured" in result.reason
 
     def test_unknown_provider_falls_back_to_groq(self, monkeypatch):
         monkeypatch.setenv("LLM_API_KEY", "test-key")
         monkeypatch.setenv("LLM_PROVIDER", "unknown_provider_xyz")
+        monkeypatch.setattr(app_settings, "llm_api_key", "test-key")
 
         mock_post = AsyncMock(return_value=_make_response(_MEDIUM_JSON))
-        with patch("httpx.AsyncClient") as mock_client_cls:
-            mock_client_cls.return_value.__aenter__ = AsyncMock(
-                return_value=MagicMock(post=mock_post)
-            )
-            mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+        with _patch_httpx_client(mock_post):
 
             result = asyncio.run(classify_article("headline", None, []))
 
@@ -191,13 +249,10 @@ class TestClassifyArticle:
     def test_malformed_response_returns_fallback(self, monkeypatch):
         monkeypatch.setenv("LLM_API_KEY", "test-key")
         monkeypatch.setenv("LLM_PROVIDER", "groq")
+        monkeypatch.setattr(app_settings, "llm_api_key", "test-key")
 
         mock_post = AsyncMock(return_value=_make_response("not json"))
-        with patch("httpx.AsyncClient") as mock_client_cls:
-            mock_client_cls.return_value.__aenter__ = AsyncMock(
-                return_value=MagicMock(post=mock_post)
-            )
-            mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+        with _patch_httpx_client(mock_post):
 
             result = asyncio.run(classify_article("headline", None, []))
 
@@ -207,6 +262,7 @@ class TestClassifyArticle:
     def test_summary_truncated_to_500_chars(self, monkeypatch):
         monkeypatch.setenv("LLM_API_KEY", "test-key")
         monkeypatch.setenv("LLM_PROVIDER", "groq")
+        monkeypatch.setattr(app_settings, "llm_api_key", "test-key")
 
         long_summary = "x" * 2000
         captured_payload = {}
@@ -215,11 +271,7 @@ class TestClassifyArticle:
             captured_payload.update(json)
             return _make_response(_MEDIUM_JSON)
 
-        with patch("httpx.AsyncClient") as mock_client_cls:
-            mock_client_cls.return_value.__aenter__ = AsyncMock(
-                return_value=MagicMock(post=AsyncMock(side_effect=mock_post))
-            )
-            mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+        with _patch_httpx_client(AsyncMock(side_effect=mock_post)):
 
             asyncio.run(classify_article("headline", long_summary, []))
 
@@ -230,6 +282,7 @@ class TestClassifyArticle:
     def test_matched_categories_in_prompt(self, monkeypatch):
         monkeypatch.setenv("LLM_API_KEY", "test-key")
         monkeypatch.setenv("LLM_PROVIDER", "groq")
+        monkeypatch.setattr(app_settings, "llm_api_key", "test-key")
 
         captured_payload = {}
 
@@ -237,11 +290,7 @@ class TestClassifyArticle:
             captured_payload.update(json)
             return _make_response(_MEDIUM_JSON)
 
-        with patch("httpx.AsyncClient") as mock_client_cls:
-            mock_client_cls.return_value.__aenter__ = AsyncMock(
-                return_value=MagicMock(post=AsyncMock(side_effect=mock_post))
-            )
-            mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+        with _patch_httpx_client(AsyncMock(side_effect=mock_post)):
 
             asyncio.run(classify_article("headline", None, ["dividend_action", "credit_event"]))
 
@@ -252,6 +301,7 @@ class TestClassifyArticle:
     def test_retry_on_429(self, monkeypatch):
         monkeypatch.setenv("LLM_API_KEY", "test-key")
         monkeypatch.setenv("LLM_PROVIDER", "groq")
+        monkeypatch.setattr(app_settings, "llm_api_key", "test-key")
 
         call_count = 0
 
@@ -262,11 +312,7 @@ class TestClassifyArticle:
                 return _make_response("{}", status_code=429)
             return _make_response(_VALID_JSON)
 
-        with patch("httpx.AsyncClient") as mock_client_cls:
-            mock_client_cls.return_value.__aenter__ = AsyncMock(
-                return_value=MagicMock(post=AsyncMock(side_effect=mock_post))
-            )
-            mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+        with _patch_httpx_client(AsyncMock(side_effect=mock_post)):
 
             with patch("asyncio.sleep", new_callable=AsyncMock):
                 result = asyncio.run(classify_article("headline", None, []))
@@ -277,6 +323,7 @@ class TestClassifyArticle:
     def test_retry_on_connection_error(self, monkeypatch):
         monkeypatch.setenv("LLM_API_KEY", "test-key")
         monkeypatch.setenv("LLM_PROVIDER", "groq")
+        monkeypatch.setattr(app_settings, "llm_api_key", "test-key")
 
         call_count = 0
 
@@ -287,11 +334,7 @@ class TestClassifyArticle:
                 raise httpx.ConnectError("Connection refused")
             return _make_response(_VALID_JSON)
 
-        with patch("httpx.AsyncClient") as mock_client_cls:
-            mock_client_cls.return_value.__aenter__ = AsyncMock(
-                return_value=MagicMock(post=AsyncMock(side_effect=mock_post))
-            )
-            mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+        with _patch_httpx_client(AsyncMock(side_effect=mock_post)):
 
             with patch("asyncio.sleep", new_callable=AsyncMock):
                 result = asyncio.run(classify_article("headline", None, []))
@@ -302,21 +345,16 @@ class TestClassifyArticle:
     def test_exhausted_retries_returns_error_fallback(self, monkeypatch):
         monkeypatch.setenv("LLM_API_KEY", "test-key")
         monkeypatch.setenv("LLM_PROVIDER", "groq")
+        monkeypatch.setattr(app_settings, "llm_api_key", "test-key")
 
         async def always_fail(url, *, json, headers, **kwargs):
             raise httpx.ConnectError("Always fails")
 
-        with patch("httpx.AsyncClient") as mock_client_cls:
-            mock_client_cls.return_value.__aenter__ = AsyncMock(
-                return_value=MagicMock(post=AsyncMock(side_effect=always_fail))
-            )
-            mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+        with _patch_httpx_client(AsyncMock(side_effect=always_fail)):
 
             with patch("asyncio.sleep", new_callable=AsyncMock):
-                result = asyncio.run(classify_article("headline", None, []))
-
-        assert result.impact_level == "medium"
-        assert result.parse_error is True
+                with pytest.raises(LLMTransientError, match="LLM call failed"):
+                    asyncio.run(classify_article("headline", None, []))
 
 
 # ---------------------------------------------------------------------------
@@ -327,6 +365,7 @@ class TestClassifySecFiling:
     def test_successful_sec_classification(self, monkeypatch):
         monkeypatch.setenv("LLM_API_KEY", "test-key")
         monkeypatch.setenv("LLM_PROVIDER", "groq")
+        monkeypatch.setattr(app_settings, "llm_api_key", "test-key")
 
         sec_json = json.dumps({
             "impact_level": "high",
@@ -337,11 +376,7 @@ class TestClassifySecFiling:
         })
 
         mock_post = AsyncMock(return_value=_make_response(sec_json))
-        with patch("httpx.AsyncClient") as mock_client_cls:
-            mock_client_cls.return_value.__aenter__ = AsyncMock(
-                return_value=MagicMock(post=mock_post)
-            )
-            mock_client_cls.return_value.__aexit__ = AsyncMock(return_value=False)
+        with _patch_httpx_client(mock_post):
 
             result = asyncio.run(classify_sec_filing(
                 company="Arbor Realty Trust",
@@ -356,6 +391,7 @@ class TestClassifySecFiling:
 
     def test_no_api_key_returns_fallback(self, monkeypatch):
         monkeypatch.delenv("LLM_API_KEY", raising=False)
+        monkeypatch.setattr(app_settings, "llm_api_key", None)
         result = asyncio.run(classify_sec_filing("Co", "8-K", "2026-01-01", "desc"))
-        assert result.impact_level == "medium"
+        assert result.impact_level == "low"
         assert result.parse_error is True

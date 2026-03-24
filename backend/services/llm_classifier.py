@@ -84,7 +84,7 @@ KEYWORD SIGNALS (from pre-filter): {matched_categories}
 Respond with JSON using exactly these fields:
 {{
   "impact_level": "high" | "medium" | "low",
-  "impact_category": "<short category, e.g. dividend_suspension, redemption_notice, credit_downgrade, new_issuance, earnings_coverage, regulatory_action, general>",
+  "impact_category": "<short category, e.g. dividend_suspension, redemption_notice, credit_downgrade, new_issuance, earnings_coverage, regulatory, general>",
   "affected_tickers": ["<preferred/ETD ticker if identifiable, e.g. ABRA, AGNCZ>"],
   "expected_price_move": "<e.g. -5-10%, +2-4%, neutral, unknown>",
   "reason": "<one sentence explaining why this matters to preferred/ETD holders>"
@@ -124,7 +124,7 @@ DESCRIPTION: {description}
 Respond with JSON using exactly these fields:
 {{
   "impact_level": "high" | "medium" | "low",
-  "impact_category": "<short category, e.g. dividend_suspension, redemption_notice, credit_downgrade, new_issuance, material_agreement_termination, other_event, general>",
+  "impact_category": "<short category, e.g. dividend_suspension, redemption_notice, new_issuance, material_agreement_termination, other_events, general>",
   "affected_tickers": ["<preferred/ETD ticker if identifiable>"],
   "expected_price_move": "<e.g. -5-10%, +2-4%, neutral, unknown>",
   "reason": "<one sentence explaining why this matters to preferred/ETD holders>"
@@ -141,6 +141,33 @@ Impact level definitions:
 # ---------------------------------------------------------------------------
 
 _VALID_IMPACT_LEVELS = {"high", "medium", "low"}
+
+# Map LLM prompt drift / synonyms to canonical keys (see notification_category_catalog).
+_LLM_SYNONYMS_ALL: dict[str, str] = {
+    "regulatory_action": "regulatory",
+}
+_LLM_SYNONYMS_SEC: dict[str, str] = {
+    "other_event": "other_events",
+}
+_LLM_SYNONYMS_NEWS: dict[str, str] = {
+    "other_event": "general",
+    "other_events": "general",
+}
+
+
+def _normalize_impact_category(raw: str, *, domain: str) -> str:
+    """Normalize LLM output to canonical snake_case keys for news vs SEC."""
+    s = raw.strip().lower().replace("-", "_")
+    s = re.sub(r"\s+", "_", s)
+    s = re.sub(r"_+", "_", s).strip("_")
+    if not s:
+        s = "general"
+    s = _LLM_SYNONYMS_ALL.get(s, s)
+    if domain == "sec":
+        s = _LLM_SYNONYMS_SEC.get(s, s)
+    else:
+        s = _LLM_SYNONYMS_NEWS.get(s, s)
+    return s
 
 
 class LLMTransientError(RuntimeError):
@@ -167,7 +194,14 @@ class LLMClassificationResult:
     parse_error: bool = False   # True if JSON parsing failed and we used fallback
 
 
-def _parse_llm_response(raw: str, model: str, latency_ms: int, tokens: int | None) -> LLMClassificationResult:
+def _parse_llm_response(
+    raw: str,
+    model: str,
+    latency_ms: int,
+    tokens: int | None,
+    *,
+    domain: str | None = None,
+) -> LLMClassificationResult:
     """
     Parse JSON from LLM response. Returns a fallback result if parsing fails.
     Strips markdown code fences if the model returned them despite instructions.
@@ -194,9 +228,15 @@ def _parse_llm_response(raw: str, model: str, latency_ms: int, tokens: int | Non
         if not isinstance(tickers, list):
             tickers = []
 
+        raw_cat = str(data.get("impact_category", "general"))
+        category = (
+            _normalize_impact_category(raw_cat, domain=domain)
+            if domain in ("news", "sec")
+            else raw_cat
+        )
         return LLMClassificationResult(
             impact_level=impact,
-            impact_category=str(data.get("impact_category", "general")),
+            impact_category=category,
             affected_tickers=[str(t).upper() for t in tickers if t],
             expected_price_move=str(data.get("expected_price_move", "unknown")),
             reason=str(data.get("reason", "")),
@@ -386,7 +426,7 @@ async def classify_article(
             client=client,
         )
         logger.debug("LLM classify: provider=%s model=%s latency=%dms tokens=%s", provider, model, latency_ms, tokens)
-        return _parse_llm_response(raw, model, latency_ms, tokens)
+        return _parse_llm_response(raw, model, latency_ms, tokens, domain="news")
 
     except Exception as exc:
         logger.error("classify_article failed (will retry on next run): %s", exc)
@@ -436,7 +476,7 @@ async def classify_sec_filing(
             model=model,
             client=client,
         )
-        return _parse_llm_response(raw, model, latency_ms, tokens)
+        return _parse_llm_response(raw, model, latency_ms, tokens, domain="sec")
 
     except Exception as exc:
         logger.error("classify_sec_filing failed (will retry on next run): %s", exc)

@@ -13,12 +13,14 @@ from types import SimpleNamespace
 import pytest
 from fastapi import HTTPException
 
-from routers.auth import (
+from notification_category_catalog import (
     ALLOWED_NEWS_CATEGORIES,
     ALLOWED_SEC_CATEGORIES,
+    NEWS_CATEGORY_META,
+    SEC_CATEGORY_META,
+)
+from routers.auth import (
     NotificationPreferencesUpdate,
-    _NEWS_CATEGORY_META,
-    _SEC_CATEGORY_META,
     _mask_stripe_id,
     _validate_password_strength,
     get_notification_categories,
@@ -90,6 +92,7 @@ def test_allowed_news_categories_contains_expected_keys() -> None:
         "redemption_notice",
         "credit_downgrade",
         "new_issuance",
+        "general",
     }
     assert expected.issubset(ALLOWED_NEWS_CATEGORIES)
 
@@ -110,8 +113,18 @@ def test_allowed_sec_categories_contains_expected_keys() -> None:
         "bylaws_amendment",
         "shareholder_vote",
         "new_issuance",
+        "redemption_notice",
+        "dividend_suspension",
+        "preferred_delisting",
+        "listed_notes",
+        "other_events",
     }
     assert expected.issubset(ALLOWED_SEC_CATEGORIES)
+
+
+def test_allowed_keys_match_catalog_meta_keys() -> None:
+    assert ALLOWED_NEWS_CATEGORIES == {c["key"] for c in NEWS_CATEGORY_META}
+    assert ALLOWED_SEC_CATEGORIES == {c["key"] for c in SEC_CATEGORY_META}
 
 
 def _make_user_with_defaults() -> object:
@@ -170,13 +183,28 @@ def test_update_notifications_accepts_valid_sec_categories() -> None:
     user = _make_user_with_defaults()
     body = NotificationPreferencesUpdate(
         notify_sec_enabled=True,
-        notify_sec_categories=["bankruptcy_receivership", "delisting_notice"],
+        notify_sec_categories=["bankruptcy_receivership", "delisting_notice", "redemption_notice"],
     )
 
     result = _run(update_notifications(body=body, current_user=user, db=_FakeDB()))  # type: ignore[arg-type]
 
     assert result.notify_sec_enabled is True
-    assert result.notify_sec_categories == ["bankruptcy_receivership", "delisting_notice"]
+    assert result.notify_sec_categories == [
+        "bankruptcy_receivership",
+        "delisting_notice",
+        "redemption_notice",
+    ]
+
+
+def test_update_notifications_accepts_long_category_lists() -> None:
+    """List cap raised so users can select most or all catalog keys."""
+    user = _make_user_with_defaults()
+    keys = sorted(ALLOWED_SEC_CATEGORIES)
+    body = NotificationPreferencesUpdate(notify_sec_categories=keys)
+
+    result = _run(update_notifications(body=body, current_user=user, db=_FakeDB()))  # type: ignore[arg-type]
+
+    assert result.notify_sec_categories == keys
 
 
 def test_update_notifications_rejects_invalid_sec_category() -> None:
@@ -224,7 +252,7 @@ def test_get_notification_categories_returns_all_news_categories() -> None:
     result = _run(get_notification_categories())
 
     returned_keys = {c.key for c in result.news_categories}
-    expected_keys = {c["key"] for c in _NEWS_CATEGORY_META}
+    expected_keys = {c["key"] for c in NEWS_CATEGORY_META}
     assert returned_keys == expected_keys
 
 
@@ -232,7 +260,7 @@ def test_get_notification_categories_returns_all_sec_categories() -> None:
     result = _run(get_notification_categories())
 
     returned_keys = {c.key for c in result.sec_categories}
-    expected_keys = {c["key"] for c in _SEC_CATEGORY_META}
+    expected_keys = {c["key"] for c in SEC_CATEGORY_META}
     assert returned_keys == expected_keys
 
 

@@ -493,6 +493,7 @@ function NotificationsTab({
   const highSecCategories = categories?.sec_categories.filter((c) => c.impact === "high") ?? [];
   const mediumSecCategories =
     categories?.sec_categories.filter((c) => c.impact === "medium") ?? [];
+  const lowSecCategories = categories?.sec_categories.filter((c) => c.impact === "low") ?? [];
 
   return (
     <div className="space-y-6">
@@ -646,8 +647,9 @@ function NotificationsTab({
                 Category Filter
               </p>
               <p className="mb-3 text-xs text-[var(--ds-text-muted)]">
-                Select specific SEC filing categories to receive alerts for. When none are selected,
-                all categories at the chosen impact levels are included. Hover for description.
+                Select specific SEC filing categories to track in preferences. When none are
+                selected, all categories at the chosen impact levels are included. Email alerts are
+                only sent for high- and medium-impact filings. Hover for description.
               </p>
               {highSecCategories.length > 0 && (
                 <div className="mb-3">
@@ -667,12 +669,33 @@ function NotificationsTab({
                 </div>
               )}
               {mediumSecCategories.length > 0 && (
-                <div>
+                <div className="mb-3">
                   <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--ds-text-muted)]">
                     Medium Impact
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {mediumSecCategories.map((cat) => (
+                      <CategoryChip
+                        key={cat.key}
+                        cat={cat}
+                        selected={secCategories.includes(cat.key)}
+                        onToggle={(k) => toggleCat(secCategories, setSecCategories, k)}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
+              {lowSecCategories.length > 0 && (
+                <div>
+                  <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-[var(--ds-text-muted)]">
+                    Low Impact
+                  </p>
+                  <p className="mb-2 text-xs text-[var(--ds-text-muted)]">
+                    These preferences apply if we expand alerts later; low-impact filings do not
+                    trigger emails today.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    {lowSecCategories.map((cat) => (
                       <CategoryChip
                         key={cat.key}
                         cat={cat}

@@ -181,7 +181,7 @@ graph TB
 │   │   ├── classify_sec_filings.py # Every 30 min (market hours)
 │   │   ├── scout_news_publishers.py# Daily 9:00 AM ET
 │   │   ├── scrape_ipo_listings.py  # Daily 8:00 AM ET
-│   │   ├── send_alert_emails.py   # Every 5 min at :05 (news/SEC alerts)
+│   │   ├── send_alert_emails.py   # Every 5 min at :05 (news/SEC alerts; high/medium rows only, category match vs user prefs)
 │   │   ├── send_price_alerts.py   # Every 5 min at :02 (price alerts, market hours)
 │   │   ├── backfill_dividends.py   # On-demand backfill
 │   │   ├── backfill_price_history.py

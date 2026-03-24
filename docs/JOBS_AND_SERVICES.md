@@ -24,7 +24,7 @@ All times are **Eastern Time (America/New_York)**. Jobs are registered in `backe
 | `scout_news_publishers_daily` | Mon--Fri 9:00 AM | FMP key | 300s | Discover and audit news publisher domains |
 | `classify_sec_filings_30min` | Mon--Fri 6--18h at :15/:45 | FMP key | 1200s | Fetch and classify recent SEC filings (8-K, 424B5) |
 | `purge_job_logs_daily` | Daily 2:00 AM | Always | 60s | Delete job_logs entries older than 30 days |
-| `send_alert_emails_5min` | Every 5 min (:05) | RESEND key | 300s | Match classified news/SEC events to user prefs, send alert emails |
+| `send_alert_emails_5min` | Every 5 min (:05) | RESEND key | 300s | Match classified news/SEC events to user prefs, send alert emails (see note below) |
 | `send_price_alerts_5min` | Mon--Fri 9--16h every 5 min (:02) | RESEND key | 300s | Check price alerts vs latest prices, send threshold breach emails |
 | `freshness_monitor_market` | Mon--Fri 9--16h every 15 min | Always | 30s | Check data staleness during market hours |
 | `freshness_monitor_hourly` | Every hour at :00 | Always | 30s | Check data staleness (off-hours) |
@@ -40,6 +40,8 @@ Jobs are only registered when their required credentials are present at startup:
 | `QOL_USERNAME` + `QOL_PASSWORD` set | IPO scraper |
 | `RESEND_API_KEY` set | alert emails, price alerts |
 | Always registered | ETF holdings, job log purge, freshness monitors |
+
+**`send_alert_emails`:** Loads only `news_articles` and `sec_filing_classifications` rows with `impact_level` in `('high','medium')`. For each event, it matches the row’s stored `impact_category` to Pro users’ `notify_*_categories` (or treats null/empty category lists as “all categories” at the user’s enabled impact toggles). Low-impact classified rows are never emailed by this job.
 
 ### Timing Offsets
 

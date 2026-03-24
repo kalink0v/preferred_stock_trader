@@ -151,16 +151,20 @@ Router prefix: `/api/auth` | Tag: `auth` | File: `backend/routers/auth.py`
 
 **PUT /api/auth/notifications**
 
+Category arrays must use **classifier keys** exactly as returned by `GET /api/auth/notification-categories` (for example `dividend_action`, `redemption_notice`, `delisting_notice` — not form types like `8-K` or vague labels like `earnings`). Up to 64 keys per list.
+
+Email alerts are only sent for articles and filings classified **high** or **medium** impact; the job still filters by your selected category keys when those rows match.
+
 ```json
 {
   "notify_news_enabled": true,
   "notify_news_impact_high": true,
   "notify_news_impact_medium": false,
-  "notify_news_categories": ["earnings", "dividends"],
+  "notify_news_categories": ["dividend_action", "credit_event", "regulatory"],
   "notify_sec_enabled": true,
   "notify_sec_impact_high": true,
   "notify_sec_impact_medium": false,
-  "notify_sec_categories": ["8-K"],
+  "notify_sec_categories": ["redemption_notice", "earnings_coverage", "listed_notes"],
   "notify_price_enabled": false
 }
 ```
