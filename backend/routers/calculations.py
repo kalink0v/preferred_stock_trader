@@ -53,5 +53,5 @@ async def run_calculations(
     """
     result = await run_cy_batch(db, symbols=body.symbols if body else None)
     await db.commit()
-    invalidate_securities_cache(body.symbols if body else None)
+    invalidate_securities_cache(None)
     return RunCalculationsResponse(**result)

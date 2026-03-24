@@ -220,7 +220,7 @@ Pre-computed yield, technical, and ETF-derived metrics. One row per security (1:
 | id | Integer | no | PK |
 | security_id | Integer | no | UNIQUE, INDEX, FK → securities.id |
 | **Yield calculations** | | | |
-| accumulated_dividend | Numeric(10,6) | yes | Accrued unpaid dividend since last ex-date ($) |
+| accumulated_dividend | Numeric(10,6) | yes | Accrued unpaid dividend from last ex-date toward the next period; period length is calendar ex-to-ex when the next ex is known, else frequency defaults (e.g. 90 quarterly, 30 monthly) — see FORMULAS.md §1 |
 | last_stripped | Numeric(10,4) | yes | Price minus accumulated dividend ($) |
 | par_stripped_pct | Numeric(8,4) | yes | Stripped price as % of par |
 | cy | Numeric(8,4) | yes | Selected current yield (%) -- best of fixed/float/div |

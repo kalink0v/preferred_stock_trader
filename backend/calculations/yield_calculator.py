@@ -14,8 +14,9 @@ from typing import Callable, Optional
 
 from calculations.accumulated_dividend import (
     accumulated_dividend,
-    get_payment_dates_from_distribution,
+    get_ex_dates_for_accrual,
     parse_distribution_dates,
+    resolve_days_in_ex_period,
 )
 from calculations.current_yield import (
     RATE_REGIME_FIXED,
@@ -57,6 +58,7 @@ class YieldCalculatorInput:
     call_date: date | None = None
     maturity_date: date | None = None
     next_ex_date: date | None = None
+    dividend_payment_rows: list[tuple[date, date | None]] | None = None
     fi_type: str | None = None
     rate_type: str | None = None
     benchmark_type: str | None = None
@@ -362,13 +364,24 @@ def calculate_yield_metrics(
         cy_float_val,
     )
 
-    last_payment, next_payment = get_payment_dates_from_distribution(
+    ex_dates_from_rows = [
+        ex for _, ex in (params.dividend_payment_rows or []) if ex is not None
+    ]
+    last_ex, next_ex = get_ex_dates_for_accrual(
         params.distribution_dates,
         as_of_date,
+        ex_dates_from_db=ex_dates_from_rows or None,
     )
+    if (
+        next_ex is None
+        and params.next_ex_date is not None
+        and last_ex is not None
+        and params.next_ex_date > last_ex
+    ):
+        next_ex = params.next_ex_date
     days_in_current_period = (
-        (next_payment - last_payment).days
-        if last_payment is not None and next_payment is not None
+        resolve_days_in_ex_period(last_ex, next_ex, params.frequency)
+        if last_ex is not None
         else None
     )
 
@@ -389,11 +402,11 @@ def calculate_yield_metrics(
         )
 
     result.accumulated_dividend = accumulated_dividend(
-        last_payment,
-        next_payment,
+        last_ex,
         per_period_for_accrual,
         as_of_date=as_of_date,
-        next_ex_date=params.next_ex_date,
+        next_ex_date=next_ex,
+        frequency=params.frequency,
     )
     result.last_stripped = last_stripped(last_price, result.accumulated_dividend or 0.0)
     result.par_stripped_pct = par_stripped_pct(result.last_stripped, params.par)

@@ -556,8 +556,10 @@ function YieldCalculatorPageContent() {
     {
       label: "Accumulated Div",
       value: formatPrice(calculation?.accumulated_dividend),
-      description: "Dividend accrued since the last payment date.",
-      formula: "Accumulated Dividend = (Days Elapsed / Days In Period) x Per-Period Dividend",
+      description:
+        "Dividend accrued from the last ex-date through today. Period length uses the next ex-date when known; otherwise defaults by frequency (e.g. 90 days quarterly, 30 monthly).",
+      formula:
+        "Accumulated Dividend = (Days since last ex / Days in period) x Per-Period Dividend",
     },
     {
       label: "Last Stripped",

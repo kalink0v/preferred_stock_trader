@@ -15,8 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from calculations.accumulated_dividend import (
     accumulated_dividend,
-    get_payment_dates_from_distribution,
+    get_ex_dates_for_accrual,
     parse_distribution_dates,
+    resolve_days_in_ex_period,
 )
 from calculations.current_yield import (
     RATE_REGIME_FIXED,
@@ -229,19 +230,15 @@ async def run_cy_batch(
                 ex_dt,
             )
 
-    # Load NEXT ex-date (ex_date > today, smallest) for edge case: "between ex and payment"
-    # We need the ex_date of the dividend we're WAITING for (payment = next_pay).
-    # That dividend has ex_date > today. Only zero out when next_ex <= today < next_pay.
-    next_ex_result = await db.execute(
-        select(Dividend.security_id, Dividend.ex_date)
-        .where(Dividend.ex_date > today)
-        .order_by(Dividend.ex_date.asc())
+    ex_dates_result = await db.execute(
+        select(Dividend.security_id, Dividend.ex_date).order_by(
+            Dividend.security_id.asc(),
+            Dividend.ex_date.asc(),
+        )
     )
-    next_ex_rows = next_ex_result.all()
-    next_ex_by_sec: dict[int, date] = {}
-    for security_id, ex_dt in next_ex_rows:
-        if security_id not in next_ex_by_sec:
-            next_ex_by_sec[security_id] = ex_dt
+    ex_dates_by_sec: dict[int, list[date]] = {}
+    for security_id, ex_dt in ex_dates_result.all():
+        ex_dates_by_sec.setdefault(security_id, []).append(ex_dt)
 
     processed = 0
     updated = 0
@@ -370,11 +367,13 @@ async def run_cy_batch(
             )
 
         # Step 12.7 + 14.6: Accumulated dividend, stripped price, par stripped %, CY stripped
-        last_pay, next_pay = get_payment_dates_from_distribution(
-            sec.distribution_dates, today
+        last_ex, next_ex = get_ex_dates_for_accrual(
+            sec.distribution_dates,
+            today,
+            ex_dates_from_db=ex_dates_by_sec.get(sec.id),
         )
         days_in_current_period = (
-            (next_pay - last_pay).days if last_pay and next_pay else None
+            resolve_days_in_ex_period(last_ex, next_ex, freq) if last_ex is not None else None
         )
         per_period_fixed = _fixed_per_period(sec.annual_amount, freq)
         per_period_for_accrual = per_period_fixed
@@ -398,18 +397,12 @@ async def run_cy_batch(
                 day_count_convention=None,
                 days_in_period=None,
             )
-        # Edge case: no accrual between ex-date and payment date (FORMULAS.md).
-        # next_ex = ex_date of the dividend we're WAITING for (payment = next_pay).
-        # That dividend has ex_date > today (we haven't passed it yet). When we pass it,
-        # we're "between" until payment. So we use the NEXT upcoming ex_date.
-        next_ex = next_ex_by_sec.get(sec.id) if next_pay and next_pay > today else None
-
         acc_div = accumulated_dividend(
-            last_pay,
-            next_pay,
+            last_ex,
             per_period_for_accrual,
             as_of_date=today,
             next_ex_date=next_ex,
+            frequency=freq,
             is_suspended=sec.is_suspended,
         )
         stripped = last_stripped(last_price, acc_div) if acc_div is not None else last_stripped(last_price, 0.0)

@@ -325,7 +325,12 @@ function HeroSection({ sec }: { sec: SecurityDetail }) {
         <StatDisplay label="Par" value={sec.par != null ? `$${fmt2(sec.par)}` : "—"} />
         <StatDisplay label="Coupon" value={fmtPct(sec.coupon)} />
         <StatDisplay label="Annual Amount" value={sec.annual_amount != null ? `$${fmt2(sec.annual_amount)}` : "—"} />
-        <StatDisplay label="Accumulated Dividend" value={sec.accumulated_dividend != null ? `$${fmt4(sec.accumulated_dividend)}` : "—"} className="[&_.ds-data]:text-amber-400" />
+        <StatDisplay
+          label="Accumulated Dividend"
+          value={sec.accumulated_dividend != null ? `$${fmt4(sec.accumulated_dividend)}` : "—"}
+          className="[&_.ds-data]:text-amber-400"
+          title="Accrued from last ex-date; period length from next ex when known, else frequency default (see FORMULAS.md)."
+        />
         <StatDisplay label="CY" value={fmtPct(sec.cy)} className="[&_.ds-data]:text-[var(--ds-financial-gain)]" />
         <StatDisplay label="YTW" value={fmtPct(sec.ytw)} className="[&_.ds-data]:text-[var(--ds-financial-gain)]" />
         <StatDisplay
@@ -623,7 +628,7 @@ function DividendSection({ sec }: { sec: SecurityDetail }) {
 
       {/* Top stats: single-column stack for 1/3 width */}
       <div className="space-y-2 mb-4">
-        <div>
+        <div title="Accrued from last ex-date; period length from next ex when known, else frequency default (see FORMULAS.md).">
           <p className="text-xs text-[var(--ds-text-muted)] mb-0.5">Accumulated Dividend</p>
           <p className="text-base font-semibold text-amber-400">
             {sec.accumulated_dividend != null ? `$${fmt4(sec.accumulated_dividend)}` : "—"}

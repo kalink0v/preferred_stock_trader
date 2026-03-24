@@ -24,7 +24,7 @@ def last_stripped(
 
     Args:
         last_price: Most recent trade price.
-        accumulated_dividend: Dollar amount of dividend accrued since last payment.
+        accumulated_dividend: Dollar amount accrued from last ex-date (FORMULAS.md §1).
 
     Returns:
         Stripped price in dollars, or None if last_price is None.

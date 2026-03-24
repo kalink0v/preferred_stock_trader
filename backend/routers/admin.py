@@ -2214,7 +2214,10 @@ async def trigger_calculations_run(
     try:
         result = await run_cy_batch(db, symbols=body.symbols)
         await db.commit()
-        invalidate_securities_cache(body.symbols)
+        # Always clear all list + detail caches: symbol-specific runs used to only
+        # delete keys for requested strings; a typo (e.g. JXNpA vs JXN.PR.A) left
+        # stale Redis payloads with old calculated_metrics.
+        invalidate_securities_cache(None)
         scope = f"{len(body.symbols)} symbol(s)" if body.symbols else "all securities"
         await job_log.record(
             "cy_calculations", "manual",

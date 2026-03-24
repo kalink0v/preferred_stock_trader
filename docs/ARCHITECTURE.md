@@ -197,7 +197,7 @@ graph TB
 │   │   ├── xirr.py                 # Newton-Raphson XIRR solver
 │   │   ├── floating_rate.py        # Floating rate current amount
 │   │   ├── stripped_price.py       # Accrued dividend stripping
-│   │   ├── accumulated_dividend.py # Accumulated unpaid dividends
+│   │   ├── accumulated_dividend.py # Ex-anchored accrued dividend (FORMULAS §1)
 │   │   ├── dividends_until_date.py # Dividend projection to a date
 │   │   ├── dividends_until_30.py   # Dividend projection to age 30
 │   │   └── batch_cy.py             # Batch current yield computation

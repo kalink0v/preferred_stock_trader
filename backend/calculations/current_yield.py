@@ -215,7 +215,7 @@ def cy_stripped(
 
     Args:
         annual_distribution: Annual dividend (fixed: annual_amount; floating: dividend × frequency).
-        accumulated_dividend: Dollar amount accrued since last payment.
+        accumulated_dividend: Dollar amount accrued from last ex-date (FORMULAS.md §1).
         last_stripped: Stripped (clean) price.
 
     Returns:

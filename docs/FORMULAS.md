@@ -28,7 +28,7 @@
 
 ## 1. Accumulated Dividend
 
-The dollar amount of dividend that has accrued since the last payment date.
+The dollar amount of dividend that has accrued from the last **ex-dividend date** (`last_ex`) through today. Accrual is **zero** on `last_ex` (day 0 of the current cycle). Payment dates are **not** used for this calculation.
 
 ### Formula
 
@@ -40,26 +40,44 @@ Accumulated Dividend = (Days_Elapsed / Days_In_Period) × Per_Period_Dividend
 
 | Variable | Definition |
 |----------|-----------|
-| `Days_Elapsed` | Calendar days from the last **payment date** to today |
-| `Days_In_Period` | Calendar days between the previous payment date and the next scheduled payment date |
+| `Days_Elapsed` | Calendar days from `last_ex` to today: `(today - last_ex).days` |
+| `Days_In_Period` | Length of the current ex-to-ex accrual period (see below) |
 | `Per_Period_Dividend` | Dividend amount per period (Annual Amount / Frequency for fixed; see Section 7 for floaters) |
+
+### Resolving `last_ex` and `next_ex`
+
+- Build sorted unique `ex_date` values from the `dividends` table for the security.
+- `last_ex` = latest ex-date with `ex_date ≤ today`.
+- `next_ex` = earliest ex-date with `ex_date > today`, when present in history or derived from a schedule.
+- **Schedule fallback** when history is missing: month/day pairs from `distribution_dates` are projected to calendar dates (same pattern as before) and used as **ex-anchor** placeholders.
+- When the next ex is not in the DB, the engine may infer a provisional `next_ex` using the gap between the last two **ex** dates, or the next anchor from `distribution_dates` after `last_ex`.
+
+### `Days_In_Period` (period length)
+
+- **When the next ex-date is known** (`next_ex` from DB or from schedule inference):  
+  `Days_In_Period = (next_ex - last_ex).days` (actual calendar days between those two ex anchors).
+- **When the next ex-date is not known** (no future/derived anchor): use **defaults from frequency** (not calendar month math):
+  - **Quarterly** (`frequency == 4`): **90** days  
+  - **Monthly** (`frequency == 12`): **30** days  
+  - **Semi-annual** (`frequency == 2`): **180** days  
+  - **Annual** (`frequency == 1`): **365** days  
 
 ### Edge Cases
 
-- **Between ex-date and payment date**: No accrual. If today is between an ex-dividend date and
-  the payment date of that ex-dividend, accumulated dividend = 0. Dividend is not accrued during
-  this window because the seller (not the buyer) owns the dividend.
-- **Days_In_Period is variable**: Do NOT use a fixed 90 days for quarterly. Calculate the actual
-  calendar days between the two payment dates. This varies (90-92 days depending on month lengths
-  and leap years).
 - **Suspended dividends**: If `is_suspended = true`, accumulated dividend = 0.
+- If `last_ex` cannot be resolved, accumulated dividend is unknown (`null`).
+- If the next ex is unknown **and** frequency is unknown, period length cannot be resolved (`null`).
 
 ### Example
 
-ABRpD: Quarterly, $0.3984 per quarter, last payment date Jan 30 2026, next payment date Apr 30 2026.
+ABRpD: Quarterly, $0.3984 per quarter, `last_ex` Jan 30 2026, `next_ex` Apr 30 2026.
 - Days_In_Period = 90 (Jan 30 to Apr 30)
 - If today is Feb 24 2026: Days_Elapsed = 25
 - Accumulated Dividend = (25 / 90) × 0.3984 = $0.1107
+
+### Example (default period when next ex unknown)
+
+Quarterly (`frequency = 4`), `last_ex` = Jan 30 2026, no `next_ex` in data: Days_In_Period = **90** (default). Same Days_Elapsed and formula as above.
 
 ---
 

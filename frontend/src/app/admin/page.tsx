@@ -3399,6 +3399,68 @@ export default function AdminPage() {
         ) : null}
       </Card>
 
+      {/* ── Batch yield calculations (CY, accumulated dividend, stripped, etc.) ─ */}
+      <Card className={`p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Batch yield calculations</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Runs <code className="rounded bg-slate-800 px-1 text-slate-300">run_cy_batch</code>{" "}
+              (current yield, accumulated dividend, stripped price, CY stripped, YTC/YTM/YTW, etc.)
+              and writes to{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">calculated_metrics</code>.
+              Leave symbols blank to refresh all securities, or enter one or more symbols (comma or space).
+            </p>
+          </div>
+        </div>
+        <div className="mb-4 flex flex-wrap items-end gap-3">
+          <label className="min-w-[280px] flex-1">
+            <span className="mb-1 block text-sm text-slate-300">
+              Symbols (comma or space separated — leave blank for all)
+            </span>
+            <input
+              type="text"
+              value={calcSymbolsInput}
+              onChange={(e) => setCalcSymbolsInput(e.target.value.toUpperCase())}
+              placeholder="e.g. JXNPA, ABRPD (blank = all)"
+              className="w-full rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={runCalculations}
+            disabled={!canUseAdminApi || calcRunning}
+            className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {calcRunning ? "Running…" : "Run calculations"}
+          </button>
+        </div>
+        {calcError ? <p className="mb-3 text-sm text-red-400">{calcError}</p> : null}
+        {calcResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">{calcResult.message}</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+              <div>
+                <dt className="text-slate-500">Processed</dt>
+                <dd className="text-slate-200">{calcResult.processed}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Updated</dt>
+                <dd className="text-sky-400">{calcResult.updated}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Created</dt>
+                <dd className="text-emerald-400">{calcResult.created}</dd>
+              </div>
+              <div>
+                <dt className="text-slate-500">Skipped</dt>
+                <dd className="text-slate-400">{calcResult.skipped}</dd>
+              </div>
+            </dl>
+          </div>
+        ) : null}
+      </Card>
+
       {/* ── News Scout ──────────────────────────────────────────────────────── */}
       <Card className={`p-4 ${activeTab === "data-feeds" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -3514,54 +3576,6 @@ export default function AdminPage() {
                 </div>
               </div>
             ) : null}
-          </div>
-        ) : null}
-      </Card>
-
-      {/* ── CY Calculations ─────────────────────────────────────────────────── */}
-      <Card className={`p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold text-slate-100">CY Calculations</h2>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Run batch current-yield (CY) recalculation for all securities or a specific subset.
-              Computes CY FIXED = Annual Amount / Last Price and stores in{" "}
-              <code className="rounded bg-slate-800 px-1 text-slate-300">calculated_metrics</code>.
-            </p>
-          </div>
-        </div>
-        <div className="mb-4 flex flex-wrap items-end gap-3">
-          <label className="flex-1 min-w-[280px]">
-            <span className="mb-1 block text-sm text-slate-300">
-              Symbols (comma or space separated — leave blank for all)
-            </span>
-            <input
-              type="text"
-              value={calcSymbolsInput}
-              onChange={(e) => setCalcSymbolsInput(e.target.value.toUpperCase())}
-              placeholder="e.g. ABRPD, ABPRD (blank = all)"
-              className="w-full rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={runCalculations}
-            disabled={!canUseAdminApi || calcRunning}
-            className="rounded bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {calcRunning ? "Running…" : "Run Calculations"}
-          </button>
-        </div>
-        {calcError ? <p className="mb-3 text-sm text-red-400">{calcError}</p> : null}
-        {calcResult ? (
-          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
-            <p className="mb-2 font-semibold text-slate-200">{calcResult.message}</p>
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
-              <div><dt className="text-slate-500">Processed</dt><dd className="text-slate-200">{calcResult.processed}</dd></div>
-              <div><dt className="text-slate-500">Updated</dt><dd className="text-sky-400">{calcResult.updated}</dd></div>
-              <div><dt className="text-slate-500">Created</dt><dd className="text-emerald-400">{calcResult.created}</dd></div>
-              <div><dt className="text-slate-500">Skipped</dt><dd className="text-slate-400">{calcResult.skipped}</dd></div>
-            </dl>
           </div>
         ) : null}
       </Card>
