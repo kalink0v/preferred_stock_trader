@@ -96,7 +96,7 @@ Single VPS running Docker Compose with all services:
 |---------|-------|-------|
 | `postgres` | `postgres:16` | Persistent volume, healthcheck |
 | `redis` | `redis:7-alpine` | AOF persistence, healthcheck |
-| `backend` | Custom (Python 3.12-slim) | Multi-stage build with Playwright/Chromium. Entrypoint runs Alembic migrations then Uvicorn. |
+| `backend` | Custom (Python 3.12-slim) | Multi-stage build with Playwright/Chromium (Invesco, First Trust, and iShares PFF fallback). Entrypoint runs Alembic migrations then Uvicorn. |
 | `frontend` | Custom (Node 20-bookworm-slim) | Multi-stage build. `NEXT_PUBLIC_API_URL` baked at build time. |
 | `nginx` | `nginx:1.27-alpine` | TLS termination, HSTS, gzip, security headers. Uses `envsubst` at startup to inject `DOMAIN_NAME` into `nginx/nginx.conf.template`. Reloads config every 12h for cert renewals. |
 | `certbot` | `certbot/certbot:latest` | Auto-renewal every 12 hours |

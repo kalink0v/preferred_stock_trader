@@ -165,7 +165,7 @@ graph TB
 │   │   ├── job_log.py              # Job execution logging
 │   │   ├── grouping.py             # Security grouping logic
 │   │   ├── invesco_service.py      # Invesco ETF holdings (Playwright)
-│   │   ├── ishares_service.py      # iShares ETF holdings
+│   │   ├── ishares_service.py      # iShares ETF holdings (httpx + Playwright fallback)
 │   │   ├── first_trust_service.py  # First Trust ETF holdings
 │   │   └── quantumonline_service.py# QuantumOnline IPO data
 │   │

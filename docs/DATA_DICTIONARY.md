@@ -471,6 +471,8 @@ Classified SEC filings. One row per filing, keyed by `filing_url`.
 
 Daily snapshots of ETF constituent holdings. Unmatched holdings (not in our securities table) are stored with `security_id = NULL` and raw fields for display.
 
+**PFF (iShares):** Rows are ingested via `ishares_service` (`source` remains `ishares` in the database). The service hits BlackRock’s internal JSON endpoint for full CUSIP/ISIN when possible; the **job** does not use FMP for PFF. Implementation: httpx session to the product page plus `.ajax` requests, with **Playwright** as a last resort if the site returns HTTP 403 from the server IP.
+
 | Column | Type | Null | Default | Constraints | Description |
 |--------|------|------|---------|-------------|-------------|
 | id | Integer | no | auto | PK | |

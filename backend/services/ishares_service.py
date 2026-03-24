@@ -2,10 +2,16 @@
 iShares ETF holdings scraper.
 
 Primary source: the internal JSON endpoint that powers the holdings table on
-the iShares product page. This returns CUSIP and ISIN per holding, which gives
-reliable matching against our securities database.
+the iShares product page. This returns CUSIP and ISIN per holding.
 
 Fallback: the public CSV download (no CUSIP/ISIN, but same Ticker/Name/Weight).
+
+VPS / datacenter IPs are often blocked (HTTP 403) on cold httpx requests. This
+module mitigates that by:
+  1) Loading the product HTML first in the same httpx session (cookies).
+  2) Sending browser-like Sec-Fetch-* / Origin headers on .ajax calls.
+  3) If that still fails, using headless Chromium (Playwright) with optional
+     persisted storage state — same approach as Invesco.
 """
 
 from __future__ import annotations
@@ -13,14 +19,16 @@ from __future__ import annotations
 import csv
 import io
 import logging
-import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from pathlib import Path
 from typing import Any
 
 import httpx
 
 logger = logging.getLogger(__name__)
+
+_ISHARES_STATE_FILE = Path(__file__).resolve().parent.parent / ".ishares_browser_state.json"
 
 ISHARES_BASE = "https://www.ishares.com"
 # The numeric ID used in download URLs — stable across all US iShares funds
@@ -55,6 +63,11 @@ _JSON_COL_ACCRUAL_DATE = 16
 
 _CSV_HEADER_MARKERS = {"Ticker", "Name", "Weight (%)", "Quantity"}
 
+_CHROME_UA = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
 
 @dataclass(frozen=True)
 class ISharesHolding:
@@ -83,7 +96,7 @@ class ISharesFetchResult:
 
     etf_symbol: str
     snapshot_date: date | None
-    source: str = "unknown"       # "json" or "csv"
+    source: str = "unknown"       # "json", "csv", or "playwright"
     holdings: list[ISharesHolding] = field(default_factory=list)
     raw_row_count: int = 0
     skipped_rows: int = 0
@@ -136,7 +149,6 @@ def _parse_snapshot_date(metadata_lines: list[str]) -> date | None:
     """
     for line in metadata_lines:
         if "Fund Holdings as of" in line:
-            # The date may span two CSV fields due to the comma in "Mar 02, 2026"
             combined = ",".join(line.split(",")[1:]).strip().strip('"')
             for fmt in ("%b %d, %Y", "%b %d %Y", "%Y-%m-%d"):
                 try:
@@ -153,69 +165,58 @@ def _build_referer(etf_symbol: str) -> str:
     return f"{ISHARES_BASE}/us/products/{catalog['product_id']}/{catalog['slug']}"
 
 
-def _base_headers(referer: str) -> dict[str, str]:
+def _document_headers(referer: str) -> dict[str, str]:
+    """Headers for the initial HTML navigation (session warmup)."""
     return {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-            "AppleWebKit/537.36 (KHTML, like Gecko) "
-            "Chrome/120.0.0.0 Safari/537.36"
+        "User-Agent": _CHROME_UA,
+        "Accept": (
+            "text/html,application/xhtml+xml,application/xml;q=0.9,"
+            "image/avif,image/webp,image/apng,*/*;q=0.8"
         ),
-        "Referer": referer,
-        "Accept": "application/json, text/plain, */*",
         "Accept-Language": "en-US,en;q=0.9",
+        "Referer": f"{ISHARES_BASE}/",
+        "Sec-Fetch-Dest": "document",
+        "Sec-Fetch-Mode": "navigate",
+        "Sec-Fetch-Site": "none",
+        "Sec-Fetch-User": "?1",
+        "Upgrade-Insecure-Requests": "1",
     }
 
 
-# ---------------------------------------------------------------------------
-# JSON endpoint (primary — includes CUSIP + ISIN)
-# ---------------------------------------------------------------------------
-
-def _json_url(etf_symbol: str) -> str:
-    catalog = ISHARES_ETF_CATALOG.get(etf_symbol.upper())
-    if not catalog:
-        raise ValueError(
-            f"ETF '{etf_symbol}' not in iShares catalog. "
-            f"Available: {', '.join(sorted(ISHARES_ETF_CATALOG.keys()))}"
-        )
-    product_id = catalog["product_id"]
-    slug = catalog["slug"]
-    return (
-        f"{ISHARES_BASE}/us/products/{product_id}/{slug}/"
-        f"{CSV_AJAX_FILE_ID}.ajax?tab=all&fileType=json"
-    )
+def _ajax_headers(referer: str, accept: str) -> dict[str, str]:
+    """Headers for .ajax fund data requests (closer to real browser behavior)."""
+    return {
+        "User-Agent": _CHROME_UA,
+        "Referer": referer,
+        "Accept": accept,
+        "Accept-Language": "en-US,en;q=0.9",
+        "Origin": ISHARES_BASE,
+        "Sec-Fetch-Dest": "empty",
+        "Sec-Fetch-Mode": "cors",
+        "Sec-Fetch-Site": "same-origin",
+        "Sec-Ch-Ua": '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"',
+        "Sec-Ch-Ua-Mobile": "?0",
+        "Sec-Ch-Ua-Platform": '"Windows"',
+    }
 
 
-def _fetch_json(etf_symbol: str, client: httpx.Client) -> ISharesFetchResult:
-    normalized = etf_symbol.strip().upper()
-    result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="json")
-    referer = _build_referer(normalized)
-    url = _json_url(normalized)
-    logger.info("Fetching iShares JSON holdings for %s: %s", normalized, url)
-
+def _establish_ishares_session(client: httpx.Client, referer: str) -> None:
+    """Load the product page first so httpx collects cookies before hitting .ajax."""
     try:
-        resp = client.get(url, headers=_base_headers(referer))
+        resp = client.get(referer, headers=_document_headers(referer))
         resp.raise_for_status()
-    except httpx.HTTPStatusError as exc:
-        result.errors.append(f"JSON endpoint HTTP {exc.response.status_code}: {exc}")
-        return result
-    except httpx.RequestError as exc:
-        result.errors.append(f"JSON request error: {exc}")
-        return result
+        logger.debug("iShares session warmup OK for %s (status %s)", referer, resp.status_code)
+    except (httpx.HTTPStatusError, httpx.RequestError) as exc:
+        logger.warning("iShares session warmup failed (continuing anyway): %s", exc)
 
-    try:
-        data = resp.json()
-    except Exception as exc:
-        result.errors.append(f"JSON parse error: {exc}")
-        return result
 
+def _parse_json_aa_data(data: Any, normalized: str) -> ISharesFetchResult:
+    """Build holdings from an iShares JSON payload (aaData rows)."""
+    result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="json")
     rows: list[Any] = data.get("aaData", []) if isinstance(data, dict) else []
     if not rows:
         result.errors.append("JSON response had no aaData rows.")
         return result
-
-    # The snapshot date isn't in the JSON response; we'll fall back to date.today()
-    # unless we also fetch the CSV metadata. For now, leave snapshot_date=None and
-    # let the caller set it from the CSV metadata fetch or default to today.
 
     for row in rows:
         if not isinstance(row, list) or len(row) < 10:
@@ -261,6 +262,53 @@ def _fetch_json(etf_symbol: str, client: httpx.Client) -> ISharesFetchResult:
 
 
 # ---------------------------------------------------------------------------
+# JSON endpoint (primary — includes CUSIP + ISIN)
+# ---------------------------------------------------------------------------
+
+def _json_url(etf_symbol: str) -> str:
+    catalog = ISHARES_ETF_CATALOG.get(etf_symbol.upper())
+    if not catalog:
+        raise ValueError(
+            f"ETF '{etf_symbol}' not in iShares catalog. "
+            f"Available: {', '.join(sorted(ISHARES_ETF_CATALOG.keys()))}"
+        )
+    product_id = catalog["product_id"]
+    slug = catalog["slug"]
+    return (
+        f"{ISHARES_BASE}/us/products/{product_id}/{slug}/"
+        f"{CSV_AJAX_FILE_ID}.ajax?tab=all&fileType=json"
+    )
+
+
+def _fetch_json(etf_symbol: str, client: httpx.Client) -> ISharesFetchResult:
+    normalized = etf_symbol.strip().upper()
+    referer = _build_referer(normalized)
+    url = _json_url(normalized)
+    logger.info("Fetching iShares JSON holdings for %s: %s", normalized, url)
+
+    try:
+        resp = client.get(url, headers=_ajax_headers(referer, "application/json, text/plain, */*"))
+        resp.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="json")
+        result.errors.append(f"JSON endpoint HTTP {exc.response.status_code}: {exc}")
+        return result
+    except httpx.RequestError as exc:
+        result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="json")
+        result.errors.append(f"JSON request error: {exc}")
+        return result
+
+    try:
+        data = resp.json()
+    except Exception as exc:
+        result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="json")
+        result.errors.append(f"JSON parse error: {exc}")
+        return result
+
+    return _parse_json_aa_data(data, normalized)
+
+
+# ---------------------------------------------------------------------------
 # CSV endpoint (fallback — no CUSIP/ISIN but gives snapshot date)
 # ---------------------------------------------------------------------------
 
@@ -277,84 +325,9 @@ def _csv_url(etf_symbol: str) -> str:
     )
 
 
-def _fetch_csv_date(etf_symbol: str, client: httpx.Client) -> date | None:
-    """Fetch just the first few lines of the CSV to extract the snapshot date."""
-    normalized = etf_symbol.strip().upper()
-    referer = _build_referer(normalized)
-    url = _csv_url(normalized)
-    headers = _base_headers(referer)
-    headers["Accept"] = "text/csv,text/plain,*/*"
-    try:
-        resp = client.get(url, headers=headers)
-        resp.raise_for_status()
-        lines = resp.text.splitlines()
-        return _parse_snapshot_date(lines[:10])
-    except Exception as exc:
-        logger.warning("Could not fetch snapshot date from CSV for %s: %s", normalized, exc)
-        return None
-
-
-# ---------------------------------------------------------------------------
-# Public API
-# ---------------------------------------------------------------------------
-
-def fetch_ishares_holdings(
-    etf_symbol: str,
-    *,
-    timeout_seconds: float = 30.0,
-) -> ISharesFetchResult:
-    """
-    Fetch and parse iShares ETF holdings, including CUSIP and ISIN.
-
-    Uses the JSON endpoint (primary) which has full CUSIP/ISIN data, then
-    fetches the CSV metadata to get the official snapshot date.
-
-    Returns an ISharesFetchResult with all parsed holdings.
-    """
-    normalized = etf_symbol.strip().upper()
-
-    if normalized not in ISHARES_ETF_CATALOG:
-        result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="error")
-        result.errors.append(
-            f"'{normalized}' not in iShares catalog. "
-            f"Available: {', '.join(sorted(ISHARES_ETF_CATALOG.keys()))}"
-        )
-        return result
-
-    with httpx.Client(follow_redirects=True, timeout=timeout_seconds) as client:
-        result = _fetch_json(normalized, client)
-        if result.holdings and not result.errors:
-            # Also get the snapshot date from the CSV metadata header
-            snapshot = _fetch_csv_date(normalized, client)
-            result.snapshot_date = snapshot
-        elif result.errors:
-            logger.warning("JSON fetch failed for %s, falling back to CSV: %s", normalized, result.errors)
-            result = _fetch_csv_fallback(normalized, client)
-
-    return result
-
-
-def _fetch_csv_fallback(etf_symbol: str, client: httpx.Client) -> ISharesFetchResult:
-    """CSV-only fallback (no CUSIP/ISIN). Used when JSON endpoint fails."""
-    normalized = etf_symbol.strip().upper()
-    result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="csv")
-    referer = _build_referer(normalized)
-    url = _csv_url(normalized)
-    headers = _base_headers(referer)
-    headers["Accept"] = "text/csv,text/plain,*/*"
-
-    logger.info("CSV fallback: fetching iShares holdings for %s from %s", normalized, url)
-    try:
-        resp = client.get(url, headers=headers)
-        resp.raise_for_status()
-    except httpx.HTTPStatusError as exc:
-        result.errors.append(f"CSV HTTP {exc.response.status_code}: {exc}")
-        return result
-    except httpx.RequestError as exc:
-        result.errors.append(f"CSV request error: {exc}")
-        return result
-
-    raw_text = resp.text
+def _parse_csv_text(raw_text: str, normalized: str, source: str) -> ISharesFetchResult:
+    """Parse full CSV body into holdings + snapshot date."""
+    result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source=source)
     if not raw_text or len(raw_text.strip()) < 50:
         result.errors.append(f"Empty CSV response for {normalized}")
         return result
@@ -362,7 +335,6 @@ def _fetch_csv_fallback(etf_symbol: str, client: httpx.Client) -> ISharesFetchRe
     lines = raw_text.splitlines()
     result.snapshot_date = _parse_snapshot_date(lines[:10])
 
-    # Find header row dynamically
     header_idx = None
     for i, line in enumerate(lines[:20]):
         if all(m in line for m in _CSV_HEADER_MARKERS):
@@ -396,7 +368,182 @@ def _fetch_csv_fallback(etf_symbol: str, client: httpx.Client) -> ISharesFetchRe
 
     result.raw_row_count = len(result.holdings) + result.skipped_rows
     logger.info(
-        "CSV fallback: parsed %d holdings for %s (skipped=%d errors=%d)",
-        len(result.holdings), normalized, result.skipped_rows, len(result.errors),
+        "CSV: parsed %d holdings for %s (skipped=%d errors=%d source=%s)",
+        len(result.holdings), normalized, result.skipped_rows, len(result.errors), source,
     )
     return result
+
+
+def _fetch_csv_date(etf_symbol: str, client: httpx.Client) -> date | None:
+    """Fetch just the first few lines of the CSV to extract the snapshot date."""
+    normalized = etf_symbol.strip().upper()
+    referer = _build_referer(normalized)
+    url = _csv_url(normalized)
+    try:
+        resp = client.get(url, headers=_ajax_headers(referer, "text/csv,text/plain,*/*"))
+        resp.raise_for_status()
+        lines = resp.text.splitlines()
+        return _parse_snapshot_date(lines[:10])
+    except Exception as exc:
+        logger.warning("Could not fetch snapshot date from CSV for %s: %s", normalized, exc)
+        return None
+
+
+def _fetch_csv_fallback(etf_symbol: str, client: httpx.Client) -> ISharesFetchResult:
+    """CSV-only fallback (no CUSIP/ISIN). Used when JSON endpoint fails."""
+    normalized = etf_symbol.strip().upper()
+    referer = _build_referer(normalized)
+    url = _csv_url(normalized)
+
+    logger.info("CSV fallback: fetching iShares holdings for %s from %s", normalized, url)
+    try:
+        resp = client.get(url, headers=_ajax_headers(referer, "text/csv,text/plain,*/*"))
+        resp.raise_for_status()
+    except httpx.HTTPStatusError as exc:
+        result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="csv")
+        result.errors.append(f"CSV HTTP {exc.response.status_code}: {exc}")
+        return result
+    except httpx.RequestError as exc:
+        result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="csv")
+        result.errors.append(f"CSV request error: {exc}")
+        return result
+
+    return _parse_csv_text(resp.text, normalized, "csv")
+
+
+# ---------------------------------------------------------------------------
+# Playwright (headless Chromium)
+# ---------------------------------------------------------------------------
+
+def _fetch_ishares_playwright_sync(etf_symbol: str, *, timeout_ms: int = 90_000) -> ISharesFetchResult:
+    """Load the product page in Chromium, then request .ajax URLs with browser cookies."""
+    from playwright.sync_api import sync_playwright
+
+    normalized = etf_symbol.strip().upper()
+    referer = _build_referer(normalized)
+    json_url = _json_url(normalized)
+    csv_url = _csv_url(normalized)
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        context_kwargs: dict[str, Any] = {
+            "user_agent": _CHROME_UA,
+            "locale": "en-US",
+            "timezone_id": "America/New_York",
+        }
+        if _ISHARES_STATE_FILE.exists():
+            context_kwargs["storage_state"] = str(_ISHARES_STATE_FILE)
+            logger.debug("Loaded iShares browser state from %s", _ISHARES_STATE_FILE)
+
+        context = browser.new_context(**context_kwargs)
+        page = context.new_page()
+        try:
+            logger.info("Playwright: loading iShares product page for %s", normalized)
+            page.goto(referer, wait_until="domcontentloaded", timeout=timeout_ms)
+            page.wait_for_timeout(2_000)
+            try:
+                context.storage_state(path=str(_ISHARES_STATE_FILE))
+            except OSError as exc:
+                logger.warning("Could not persist iShares browser state: %s", exc)
+
+            jresp = page.request.get(json_url, timeout=timeout_ms)
+            if jresp.status == 200:
+                try:
+                    data = jresp.json()
+                except Exception as exc:
+                    logger.warning("Playwright JSON response not JSON: %s", exc)
+                else:
+                    parsed = _parse_json_aa_data(data, normalized)
+                    if parsed.holdings:
+                        parsed.source = "playwright"
+                        cresp = page.request.get(csv_url, timeout=timeout_ms)
+                        if cresp.status == 200:
+                            parsed.snapshot_date = _parse_snapshot_date(cresp.text.splitlines()[:10])
+                        else:
+                            logger.warning(
+                                "Playwright CSV date fetch HTTP %s (holdings still stored)",
+                                cresp.status,
+                            )
+                        return parsed
+
+            if jresp.status != 200:
+                logger.warning(
+                    "Playwright JSON HTTP %s — trying CSV body for %s",
+                    jresp.status,
+                    normalized,
+                )
+
+            cresp = page.request.get(csv_url, timeout=timeout_ms)
+            if cresp.status != 200:
+                result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="playwright")
+                result.errors.append(f"Playwright CSV HTTP {cresp.status}")
+                return result
+            return _parse_csv_text(cresp.text, normalized, "playwright")
+        finally:
+            browser.close()
+
+
+# ---------------------------------------------------------------------------
+# Public API
+# ---------------------------------------------------------------------------
+
+def fetch_ishares_holdings(
+    etf_symbol: str,
+    *,
+    timeout_seconds: float = 30.0,
+) -> ISharesFetchResult:
+    """
+    Fetch and parse iShares ETF holdings, including CUSIP and ISIN when available.
+
+    Order: httpx session warmup → JSON → CSV snapshot date; if JSON fails,
+    CSV-only; if still no holdings, Playwright (headless Chromium).
+    """
+    normalized = etf_symbol.strip().upper()
+
+    if normalized not in ISHARES_ETF_CATALOG:
+        result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="error")
+        result.errors.append(
+            f"'{normalized}' not in iShares catalog. "
+            f"Available: {', '.join(sorted(ISHARES_ETF_CATALOG.keys()))}"
+        )
+        return result
+
+    referer = _build_referer(normalized)
+    result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="json")
+    csv_try = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="csv")
+
+    with httpx.Client(follow_redirects=True, timeout=timeout_seconds) as client:
+        _establish_ishares_session(client, referer)
+
+        result = _fetch_json(normalized, client)
+        if result.holdings and not result.errors:
+            result.snapshot_date = _fetch_csv_date(normalized, client)
+            return result
+
+        if result.errors:
+            logger.warning("JSON fetch failed for %s, falling back to CSV: %s", normalized, result.errors)
+
+        csv_try = _fetch_csv_fallback(normalized, client)
+        if csv_try.holdings:
+            return csv_try
+
+    logger.info("iShares HTTP paths failed for %s; trying Playwright", normalized)
+    pw_timeout_ms = int(timeout_seconds * 1000) + 60_000
+    try:
+        pw_result = _fetch_ishares_playwright_sync(normalized, timeout_ms=pw_timeout_ms)
+    except Exception as exc:
+        logger.exception("Playwright iShares fetch failed for %s: %s", normalized, exc)
+        merged = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="error")
+        merged.errors.extend(result.errors)
+        merged.errors.extend(csv_try.errors)
+        merged.errors.append(f"Playwright failed: {exc}")
+        return merged
+
+    if pw_result.holdings:
+        return pw_result
+
+    merged = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="error")
+    merged.errors.extend(result.errors)
+    merged.errors.extend(csv_try.errors)
+    merged.errors.extend(pw_result.errors or ["Playwright returned no holdings"])
+    return merged

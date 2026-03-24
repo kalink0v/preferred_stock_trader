@@ -162,7 +162,7 @@ Multi-stage pipeline: fetch recent filings from FMP, filter big-bank MTN noise, 
 | **Service** | `ishares_service`, `invesco_service`, `first_trust_service`, `FMPService` |
 | **Data flow** | ETF provider websites / FMP → `etf_holdings` table |
 
-Fetches holdings for 14 tracked preferred-stock ETFs. PFF uses iShares scraper (always works). Other ETFs use FMP (requires API key). Invesco and First Trust ETFs use Playwright-based scrapers.
+Fetches holdings for 14 tracked preferred-stock ETFs. **PFF** is loaded from the iShares website: `ishares_service` first uses **httpx** with a session warmup (HTML product page, then internal JSON `.ajax` + CSV for the snapshot date), with browser-like headers on API calls. If that fails (common on some datacenter IPs), it falls back to **headless Chromium (Playwright)** and optional persisted state at `backend/.ishares_browser_state.json`. Remaining ETFs use **FMP** (requires API key) except Invesco and First Trust tickers, which use Playwright-based scrapers.
 
 ### scout_news_publishers_daily
 
@@ -229,7 +229,7 @@ All service modules live in `backend/services/`. They are used by both scheduled
 
 | Service | File | Target | Method |
 |---------|------|--------|--------|
-| **ishares_service** | `ishares_service.py` | iShares (PFF) | httpx: JSON API primary, CSV fallback |
+| **ishares_service** | `ishares_service.py` | iShares (PFF) | httpx: session warmup + JSON `.ajax` primary, CSV fallback; Playwright if HTTP blocked |
 | **invesco_service** | `invesco_service.py` | Invesco ETFs | Playwright headless browser + CSV download |
 | **first_trust_service** | `first_trust_service.py` | First Trust ETFs | Playwright headless browser + HTML table parsing |
 | **quantumonline_service** | `quantumonline_service.py` | QuantumOnline | httpx session with login cookies + HTML scraping |

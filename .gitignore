@@ -68,4 +68,7 @@ npm-debug.log*
 lerna-debug.log*
 backend/logs/
 
+# Playwright persisted browser state (local cookies)
+backend/.ishares_browser_state.json
+
 Sentian/
