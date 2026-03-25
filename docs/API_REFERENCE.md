@@ -1,13 +1,13 @@
 # API Reference
 
-> Last updated: March 2026 (billing: confirm-checkout response includes `access_token`)
+> Last updated: March 2026 (auth: refresh tokens, `/api/auth/refresh`, short-lived access JWT + `expires_in` on confirm-checkout)
 
 All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
 
 **Auth legend:**
 
 - **None** -- no authentication needed
-- **Auth** -- requires a valid Bearer JWT (`get_current_user`)
+- **Auth** -- requires a valid Bearer **access** JWT (`get_current_user`; must include claim `typ: "access"` when present; legacy tokens without `typ` still accepted)
 - **Optional** -- returns additional data when authenticated (`get_optional_current_user`)
 - **Pro** -- requires authentication AND Pro subscription (`require_tier("pro")`)
 - **Admin** -- requires authentication AND `is_admin = true` (`require_admin`)
@@ -17,7 +17,7 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 ## Table of Contents
 
 1. [Dashboard (9 endpoints)](#dashboard)
-2. [Auth (12 endpoints)](#auth)
+2. [Auth (13 endpoints)](#auth)
 3. [Billing (4 endpoints)](#billing)
 4. [Securities (5 endpoints)](#securities)
 5. [Comments (4 endpoints)](#comments)
@@ -33,7 +33,7 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 15. [Admin (45 endpoints)](#admin)
 16. [Utility (3 endpoints)](#utility)
 
-**Total: 107 endpoints** (104 router + 3 utility)
+**Total: 108 endpoints** (105 router + 3 utility)
 
 ---
 
@@ -123,7 +123,8 @@ Router prefix: `/api/auth` | Tag: `auth` | File: `backend/routers/auth.py`
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | POST | `/api/auth/register` | None | Create a new account. Rate limited: 5/min. |
-| POST | `/api/auth/login` | None | Authenticate with email/password. Rate limited: 5/min. Returns JWT. |
+| POST | `/api/auth/login` | None | Authenticate with email/password. Rate limited: 5/min. Returns access JWT, **opaque refresh token**, and `expires_in` (seconds). |
+| POST | `/api/auth/refresh` | None | Exchange a valid refresh token for a **new** access JWT and **rotated** refresh token. Rate limited: 30/min. Returns 401 if unknown, expired, revoked, or reused (reuse revokes all refresh tokens for that user). |
 | GET | `/api/auth/me` | Auth | Return the current user's profile. |
 | PUT | `/api/auth/password` | Auth | Change the current user's password. |
 | PUT | `/api/auth/notifications` | Auth | Update notification preferences. |
@@ -143,11 +144,25 @@ Router prefix: `/api/auth` | Tag: `auth` | File: `backend/routers/auth.py`
 { "email": "user@example.com", "password": "..." }
 ```
 
+**200 response** — body includes `access_token`, `refresh_token`, `token_type` (`"bearer"`), `expires_in` (access token lifetime in seconds), and `user` (same shape as `GET /api/auth/me`).
+
+**POST /api/auth/refresh**
+
+```json
+{ "refresh_token": "<opaque string from login or previous refresh>" }
+```
+
+**200 response** — `{ "access_token", "refresh_token", "token_type", "expires_in" }`. The previous refresh token is invalidated (rotation); clients must store the new `refresh_token`.
+
+**401** — `{ "detail": "Invalid or expired refresh token." }` (includes reuse of an already-rotated token).
+
 **PUT /api/auth/password**
 
 ```json
 { "current_password": "...", "new_password": "..." }
 ```
+
+Successful password change **revokes all refresh tokens** for the user (and the same applies after **POST /api/auth/reset-password**). Other sessions keep working until the short-lived access JWT expires, then must sign in again.
 
 **PUT /api/auth/notifications**
 
@@ -190,7 +205,7 @@ Router prefix: `/api/billing` | Tag: `billing` | File: `backend/routers/billing.
 |--------|------|------|-------------|
 | POST | `/api/billing/create-checkout-session` | Auth | Start Stripe Checkout for Pro subscription. Returns `{ checkout_url }`. |
 | GET | `/api/billing/portal-session` | Auth | Generate Stripe Customer Portal URL. Returns `{ portal_url }`. |
-| POST | `/api/billing/confirm-checkout-session` | Auth | Confirm a completed checkout: updates DB, returns tier + validity + **new JWT** for immediate Pro API access. |
+| POST | `/api/billing/confirm-checkout-session` | Auth | Confirm a completed checkout: updates DB, returns tier + validity + **new access JWT** + `expires_in` for immediate Pro API access. |
 | POST | `/api/billing/webhook` | None* | Stripe webhook receiver. Validates `stripe-signature` header. |
 
 *The webhook endpoint does not use JWT auth; it authenticates via the Stripe signature header.
@@ -209,7 +224,8 @@ Router prefix: `/api/billing` | Tag: `billing` | File: `backend/routers/billing.
 |-------|------|-------------|
 | `subscription_tier` | string | Usually `"pro"` after successful checkout. |
 | `subscription_valid_until` | string \| null | ISO 8601 end of current period (from Stripe `current_period_end` or `trial_end`, or a short fallback window if still unknown). |
-| `access_token` | string | New JWT — client should pass this to NextAuth `session.update` so subsequent `Authorization` headers match the upgraded user row. |
+| `access_token` | string | New access JWT — client should pass this (and `expires_in` for expiry tracking) to NextAuth `session.update` so subsequent `Authorization` headers match the upgraded user row. |
+| `expires_in` | int | Access token lifetime in seconds (matches `JWT_ACCESS_TOKEN_EXPIRES_SECONDS`); use with `session.update` to set `accessTokenExpires` on the client. |
 
 **Errors:** 400 if the checkout session is invalid or subscription not `active`/`trialing`; 403 if the Stripe customer on the session does not match the logged-in user. Implementation details (period-end fallbacks, logging) are documented in `docs/BILLING_AND_TIERS.md`.
 
@@ -697,6 +713,7 @@ Global default: **60 requests/minute** per IP (via SlowAPI).
 Additional limits:
 - `POST /api/auth/register`: 5/minute
 - `POST /api/auth/login`: 5/minute
+- `POST /api/auth/refresh`: 30/minute
 
 ---
 
@@ -706,7 +723,7 @@ All endpoints return standard JSON error responses:
 
 | Status | Meaning | Body |
 |--------|---------|------|
-| 401 | Authentication required or invalid token | `{ "detail": "Authentication required." }` |
+| 401 | Authentication required or invalid/expired **access** token | `{ "detail": "Authentication required." }` or `{ "detail": "Invalid or expired token." }` |
 | 403 | Insufficient subscription tier | `{ "detail": "Subscription required" }` |
 | 404 | Resource not found | `{ "detail": "..." }` |
 | 422 | Request validation error | `{ "detail": "Validation error.", "errors": [...] }` |

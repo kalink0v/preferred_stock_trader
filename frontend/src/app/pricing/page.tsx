@@ -114,6 +114,8 @@ function PricingContent() {
               subscriptionTier: result.subscription_tier,
               subscriptionValidUntil: result.subscription_valid_until,
               accessToken: result.access_token,
+              accessTokenExpires:
+                Math.floor(Date.now() / 1000) + result.expires_in,
             });
             router.replace("/pricing");
             router.refresh();

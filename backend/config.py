@@ -27,6 +27,18 @@ class Settings(BaseSettings):
 
     database_url: str = Field(..., alias="DATABASE_URL")
     jwt_secret: str = Field(..., alias="JWT_SECRET")
+    jwt_access_token_expires_seconds: int = Field(
+        default=900,
+        alias="JWT_ACCESS_TOKEN_EXPIRES_SECONDS",
+        ge=60,
+        le=86400,
+    )
+    jwt_refresh_token_expires_seconds: int = Field(
+        default=60 * 60 * 24 * 30,
+        alias="JWT_REFRESH_TOKEN_EXPIRES_SECONDS",
+        ge=3600,
+        le=60 * 60 * 24 * 365,
+    )
     fmp_api_key: str = Field(..., alias="FMP_API_KEY")
     fred_api_key: str = Field(..., alias="FRED_API_KEY")
     redis_url: str = Field(..., alias="REDIS_URL")

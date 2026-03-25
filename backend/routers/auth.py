@@ -32,6 +32,11 @@ from database import get_db
 from models.email_log import EmailLog
 from models.password_reset_token import PasswordResetToken
 from models.user import User
+from services.refresh_token_service import (
+    issue_refresh_token,
+    revoke_all_refresh_tokens_for_user,
+    rotate_refresh_token,
+)
 from rate_limit import limiter
 from services.email_service import EmailMessage, email_service
 from services.email_templates import render as render_email
@@ -135,9 +140,21 @@ class AuthenticatedUserResponse(BaseModel):
 
 class LoginResponse(BaseModel):
     access_token: str
+    refresh_token: str
     token_type: str = "bearer"
     expires_in: int
     user: AuthenticatedUserResponse
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(..., min_length=1, max_length=2048)
+
+
+class RefreshResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int
 
 
 class NotificationCategoryMeta(BaseModel):
@@ -462,12 +479,40 @@ async def login_user(
 
     user.last_login_at = datetime.now(timezone.utc)
     token, expires_in = create_access_token(user)
+    refresh_plain = await issue_refresh_token(db, user)
     await db.flush()
 
     return LoginResponse(
         access_token=token,
+        refresh_token=refresh_plain,
         expires_in=expires_in,
         user=_serialize_authenticated_user(user),
+    )
+
+
+@router.post("/refresh", response_model=RefreshResponse)
+@limiter.limit("30/minute")
+async def refresh_session(
+    request: Request,
+    body: RefreshRequest,
+    db: AsyncSession = Depends(get_db),
+) -> RefreshResponse:
+    """Exchange a valid refresh token for a new access token and rotated refresh token."""
+    _ = request
+    rotated = await rotate_refresh_token(db, body.refresh_token.strip())
+    if rotated is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or expired refresh token.",
+        )
+    user, new_refresh = rotated
+    access_token, expires_in = create_access_token(user)
+    await db.flush()
+
+    return RefreshResponse(
+        access_token=access_token,
+        refresh_token=new_refresh,
+        expires_in=expires_in,
     )
 
 
@@ -488,6 +533,7 @@ async def change_password(
         raise HTTPException(status_code=400, detail="Current password is incorrect.")
     _validate_password_strength(body.new_password)
     current_user.hashed_password = hash_password(body.new_password)
+    await revoke_all_refresh_tokens_for_user(db, current_user.id)
     await db.flush()
     await _send_password_change_confirmation(current_user, db)
     return {"message": "Password updated successfully."}
@@ -676,6 +722,7 @@ async def reset_password(
 
     user.hashed_password = hash_password(body.new_password)
     reset_token.used_at = now
+    await revoke_all_refresh_tokens_for_user(db, user.id)
     await db.flush()
 
     await _send_password_change_confirmation(user, db)

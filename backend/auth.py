@@ -21,7 +21,7 @@ from database import get_db
 from models.user import User
 
 JWT_ALGORITHM = "HS256"
-JWT_EXPIRES_SECONDS = 60 * 60 * 24
+JWT_EXPIRES_SECONDS = settings.jwt_access_token_expires_seconds
 JWT_SECRET = settings.jwt_secret
 
 _bearer_scheme = HTTPBearer(auto_error=False)
@@ -44,19 +44,24 @@ def verify_password(password: str, hashed_password: str) -> bool:
 _VERIFY_EMAIL_EXPIRES = 60 * 60 * 24  # 24 hours
 
 
-def create_access_token(user: User, expires_seconds: int = JWT_EXPIRES_SECONDS) -> tuple[str, int]:
-    """Create a signed JWT for a user account."""
+def create_access_token(
+    user: User,
+    expires_seconds: int | None = None,
+) -> tuple[str, int]:
+    """Create a signed JWT for a user account (access only; typ=access)."""
+    sec = expires_seconds if expires_seconds is not None else settings.jwt_access_token_expires_seconds
     now = datetime.now(timezone.utc)
-    expires_at = now + timedelta(seconds=expires_seconds)
+    expires_at = now + timedelta(seconds=sec)
     payload = {
         "sub": str(user.id),
         "email": user.email,
         "is_admin": user.is_admin,
+        "typ": "access",
         "iat": int(now.timestamp()),
         "exp": int(expires_at.timestamp()),
     }
     token = jwt.encode(payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
-    return token, expires_seconds
+    return token, sec
 
 
 def create_email_verification_token(user_id: int, email: str) -> str:
@@ -107,7 +112,14 @@ async def _resolve_user_from_credentials(
             JWT_SECRET,
             algorithms=[JWT_ALGORITHM],
         )
+        if "purpose" in payload:
+            raise _unauthorized("Invalid or expired token.")
+        typ = payload.get("typ")
+        if typ is not None and typ != "access":
+            raise _unauthorized("Invalid or expired token.")
         user_id = int(payload.get("sub", ""))
+    except HTTPException:
+        raise
     except (PyJWTError, TypeError, ValueError) as exc:
         raise _unauthorized("Invalid or expired token.") from exc
 

@@ -1,6 +1,6 @@
 # Pages Guide
 
-> Last updated: March 2026 (pricing: confirm-checkout JWT)
+> Last updated: March 2026 (session refresh + confirm-checkout `expires_in`)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -15,6 +15,8 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 | **Free** | Authenticated users on any tier (Free or Pro). |
 | **Pro** | Authenticated + Pro subscription. Free-tier users see `PaywallOverlay`. |
 | **Admin** | Authenticated + `is_admin = true`. Non-admins redirected to `/`. |
+
+**Idle sessions:** Authenticated API calls use `apiGet` / `apiPost` / etc. from `apiClient.ts`, which refresh the access token (via `POST /api/auth/refresh`) when a request returns **401**. If refresh fails, callers may receive an error with `authExpired: true`, and `RequireAuth` can show a **Session expired** state when the NextAuth session carries `error: "RefreshAccessTokenError"` (user should sign in again).
 
 ---
 
@@ -108,7 +110,7 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 
 **Key components:** `Input`, `Button`, `Card`, `FormField`
 
-**Backend endpoints:** None directly (uses NextAuth `signIn("credentials")` which calls `POST /api/auth/login`)
+**Backend endpoints:** None directly (uses NextAuth `signIn("credentials")` which calls `POST /api/auth/login`). The login response includes a **refresh token** and access expiry; the app refreshes tokens before they expire and `apiClient` retries once after **401** using `POST /api/auth/refresh`.
 
 ---
 
@@ -154,12 +156,12 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 |---|---|
 | **File** | `frontend/src/app/pricing/page.tsx` |
 | **Tier** | Public |
-| **Purpose** | Displays Free vs Pro plan comparison. Handles Stripe checkout redirect confirmation (`?success=true&session_id=...`): calls confirm, then `session.update` with tier, validity, and **new `accessToken`** from the API. Shows current plan badge for authenticated users. |
+| **Purpose** | Displays Free vs Pro plan comparison. Handles Stripe checkout redirect confirmation (`?success=true&session_id=...`): calls confirm, then `session.update` with tier, validity, **new `accessToken`**, and **`accessTokenExpires`** (from `expires_in`) so the session stays valid for API calls. Shows current plan badge for authenticated users. |
 
 **Key components:** `Card`, `Button`, `Badge`
 
 **Backend endpoints:**
-- `POST /api/billing/confirm-checkout-session` (after Stripe redirect — returns fresh JWT)
+- `POST /api/billing/confirm-checkout-session` (after Stripe redirect — returns fresh access JWT and `expires_in`)
 - `startCheckout()` (via `billingClient.ts`)
 
 ---

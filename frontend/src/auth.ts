@@ -3,6 +3,7 @@ import Credentials from "next-auth/providers/credentials";
 
 type BackendLoginResponse = {
   access_token: string;
+  refresh_token: string;
   token_type: string;
   expires_in: number;
   user: {
@@ -15,11 +16,31 @@ type BackendLoginResponse = {
   };
 };
 
+type BackendRefreshResponse = {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_in: number;
+};
+
 const getBackendBaseUrl = (): string =>
   (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").replace(/\/$/, "");
 
 const getUserLabel = (user: BackendLoginResponse["user"]): string =>
   user.display_name?.trim() || user.email.split("@", 1)[0] || user.email;
+
+async function refreshBackendTokens(refreshToken: string): Promise<BackendRefreshResponse | null> {
+  const res = await fetch(`${getBackendBaseUrl()}/api/auth/refresh`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    cache: "no-store",
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  });
+  if (!res.ok) {
+    return null;
+  }
+  return (await res.json()) as BackendRefreshResponse;
+}
 
 export const authOptions: NextAuthOptions = {
   secret: (() => {
@@ -75,6 +96,8 @@ export const authOptions: NextAuthOptions = {
           subscriptionValidUntil: data.user.subscription_valid_until ?? null,
           isAdmin: data.user.is_admin,
           accessToken: data.access_token,
+          refreshToken: data.refresh_token,
+          accessTokenExpires: Math.floor(Date.now() / 1000) + data.expires_in,
         };
       },
     }),
@@ -90,6 +113,9 @@ export const authOptions: NextAuthOptions = {
         token.subscriptionValidUntil = user.subscriptionValidUntil ?? null;
         token.isAdmin = Boolean(user.isAdmin);
         token.accessToken = user.accessToken;
+        token.refreshToken = user.refreshToken;
+        token.accessTokenExpires = user.accessTokenExpires;
+        token.refreshError = undefined;
       }
 
       if (trigger === "update" && session) {
@@ -97,6 +123,8 @@ export const authOptions: NextAuthOptions = {
           subscriptionTier?: string;
           subscriptionValidUntil?: string | null;
           accessToken?: string;
+          refreshToken?: string;
+          accessTokenExpires?: number;
         };
         if (typeof s.subscriptionTier === "string") {
           token.subscriptionTier = s.subscriptionTier;
@@ -106,6 +134,37 @@ export const authOptions: NextAuthOptions = {
         }
         if (typeof s.accessToken === "string" && s.accessToken.length > 0) {
           token.accessToken = s.accessToken;
+          token.refreshError = undefined;
+        }
+        if (typeof s.refreshToken === "string" && s.refreshToken.length > 0) {
+          token.refreshToken = s.refreshToken;
+        }
+        if (typeof s.accessTokenExpires === "number") {
+          token.accessTokenExpires = s.accessTokenExpires;
+        }
+      }
+
+      const now = Math.floor(Date.now() / 1000);
+      const refreshSkewSeconds = 120;
+      const refreshToken =
+        typeof token.refreshToken === "string" ? token.refreshToken : "";
+      const expiresAt =
+        typeof token.accessTokenExpires === "number" ? token.accessTokenExpires : 0;
+
+      if (
+        refreshToken.length > 0 &&
+        expiresAt > 0 &&
+        now >= expiresAt - refreshSkewSeconds &&
+        !token.refreshError
+      ) {
+        const refreshed = await refreshBackendTokens(refreshToken);
+        if (refreshed) {
+          token.accessToken = refreshed.access_token;
+          token.refreshToken = refreshed.refresh_token;
+          token.accessTokenExpires = now + refreshed.expires_in;
+          token.refreshError = undefined;
+        } else {
+          token.refreshError = true;
         }
       }
 
@@ -123,6 +182,9 @@ export const authOptions: NextAuthOptions = {
         isAdmin: Boolean(token.isAdmin),
       };
       session.accessToken = token.accessToken;
+      session.refreshToken = token.refreshToken;
+      session.accessTokenExpires = token.accessTokenExpires;
+      session.error = token.refreshError ? "RefreshAccessTokenError" : undefined;
       return session;
     },
   },

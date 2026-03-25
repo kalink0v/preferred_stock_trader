@@ -97,6 +97,7 @@ class ConfirmCheckoutResponse(BaseModel):
     subscription_tier: str
     subscription_valid_until: datetime | None
     access_token: str
+    expires_in: int
 
 
 # ---------------------------------------------------------------------------
@@ -259,12 +260,13 @@ async def confirm_checkout_session(
     db.add(current_user)
     await db.commit()
 
-    fresh_token, _ = create_access_token(current_user)
+    fresh_token, expires_in = create_access_token(current_user)
     logger.info("User %d confirmed checkout session %s", current_user.id, body.session_id)
     return ConfirmCheckoutResponse(
         subscription_tier=current_user.subscription_tier,
         subscription_valid_until=current_user.subscription_valid_until,
         access_token=fresh_token,
+        expires_in=expires_in,
     )
 
 

@@ -1,6 +1,6 @@
 # Architecture
 
-> Last updated: March 2026 (billing checkout diagram + confirm JWT)
+> Last updated: March 2026 (refresh tokens + idle session recovery)
 
 Preferred Stock Trader is a full-stack web application for screening, analyzing, and tracking preferred stocks and baby bonds. This document describes how the system is built and how the pieces fit together.
 
@@ -96,7 +96,7 @@ graph TB
 │   ├── main.py                     # FastAPI app, lifespan, middleware, router registration
 │   ├── config.py                   # Pydantic Settings (all env vars)
 │   ├── database.py                 # Async SQLAlchemy engine + two connection pools
-│   ├── auth.py                     # JWT creation/verification, tier gating dependencies
+│   ├── auth.py                     # Access JWT creation/verification (`typ: "access"`), tier gating dependencies
 │   ├── rate_limit.py               # SlowAPI rate limiter (60/min default)
 │   ├── logging_config.py           # Structured JSON logging with request ID
 │   ├── alembic.ini                 # Migration configuration
@@ -124,6 +124,7 @@ graph TB
 │   │   ├── job_log.py              # Scheduler execution log
 │   │   ├── email_log.py            # Email audit log (dedup, rate limiting)
 │   │   ├── password_reset_token.py # Hashed one-time reset tokens
+│   │   ├── refresh_token.py        # Hashed opaque refresh tokens (rotation, reuse detection)
 │   │   ├── price_alert.py          # User price threshold alerts
 │   │   ├── rate_reset_schedule.py  # Rate reset dates/spreads
 │   │   ├── saved_screener.py       # Persisted screener configs
@@ -131,7 +132,7 @@ graph TB
 │   │
 │   ├── routers/                    # API route modules
 │   │   ├── dashboard.py            # 10 endpoints: charts, breadth, top movers, benchmarks, calendars
-│   │   ├── auth.py                 # 12 endpoints: login, register, profile, password, verify, forgot/reset, unsubscribe
+│   │   ├── auth.py                 # 13 endpoints: login, refresh, register, profile, password, verify, forgot/reset, unsubscribe
 │   │   ├── billing.py              # 4 endpoints: checkout, portal, confirm, webhook
 │   │   ├── securities.py           # 5 endpoints: list, detail, search, prices
 │   │   ├── comments.py             # 4 endpoints: CRUD + voting
@@ -155,6 +156,7 @@ graph TB
 │   │   ├── keyword_prefilter.py    # Keyword scoring before LLM calls
 │   │   ├── news_classifier.py      # News article classification orchestration
 │   │   ├── api_cache.py            # Redis-based API response caching
+│   │   ├── refresh_token_service.py # Opaque refresh token issue, rotation, revocation
 │   │   ├── circuit_breaker.py      # External API circuit breaker
 │   │   ├── retry.py                # Retry logic for transient failures
 │   │   ├── alert_sender.py         # Webhook alerts for monitoring
@@ -309,7 +311,7 @@ sequenceDiagram
     B->>FE: POST /login (email, password)
     FE->>NA: NextAuth signIn("credentials")
     NA->>BE: POST /api/auth/login
-    BE-->>NA: { access_token, user: { id, email, subscription_tier, is_admin, ... } }
+    BE-->>NA: { access_token, refresh_token, expires_in, user: { id, email, subscription_tier, is_admin, ... } }
     NA-->>FE: Set JWT session cookie
     FE-->>B: Redirect to dashboard
 
@@ -328,10 +330,13 @@ sequenceDiagram
 ```
 
 **Key points:**
-- The frontend issues a backend JWT on login and stores it inside the NextAuth session cookie.
+- Login returns a **short-lived access JWT** and an **opaque refresh token**; both are stored in the NextAuth JWT session cookie (encrypted/signed by NextAuth).
+- The access JWT includes `typ: "access"`; email-verification JWTs and other non-access payloads are rejected when sent as `Authorization: Bearer` on API routes.
+- **Refresh:** Before expiry, the NextAuth JWT callback can call `POST /api/auth/refresh`; the **apiClient** also refreshes once on **401** (single-flight) and retries the request. Refresh tokens rotate on each use and are stored hashed in PostgreSQL (`refresh_tokens` table).
 - Edge middleware enforces authentication for protected routes (redirects to `/login`).
-- The backend `get_current_user` dependency decodes the JWT and loads the `User` from PostgreSQL.
+- The backend `get_current_user` dependency decodes the access JWT and loads the `User` from PostgreSQL.
 - The `require_tier("pro")` dependency additionally checks the user's effective subscription tier.
+- **Password change** or **password reset** revokes all refresh tokens for that user.
 
 ### Billing / Checkout Flow
 
@@ -356,14 +361,14 @@ sequenceDiagram
     S-->>B: Redirect to /pricing?success=true&session_id=cs_xxx
     B->>FE: GET /pricing?success=true&session_id=cs_xxx
     FE->>BE: POST /api/billing/confirm-checkout-session
-    BE-->>FE: { subscription_tier, subscription_valid_until, access_token }
-    FE->>FE: NextAuth session.update({ subscriptionTier, subscriptionValidUntil, accessToken })
+    BE-->>FE: { subscription_tier, subscription_valid_until, access_token, expires_in }
+    FE->>FE: NextAuth session.update({ subscriptionTier, subscriptionValidUntil, accessToken, accessTokenExpires })
 ```
 
 **Key points:**
 - Checkout creates a Stripe session with a 7-day trial and returns the hosted checkout URL.
 - The webhook handler (`checkout.session.completed`, `customer.subscription.updated`, `invoice.paid`, `customer.subscription.deleted`) keeps the DB in sync with Stripe.
-- After redirect, the frontend calls `confirm-checkout-session`; the backend returns a **fresh JWT** (`access_token`) with updated claims so API calls immediately use Pro tier without re-login.
+- After redirect, the frontend calls `confirm-checkout-session`; the backend returns a **fresh access JWT** (`access_token`), **`expires_in`**, and subscription fields so API calls immediately use Pro tier without re-login.
 - Subscription period end is read safely from Stripe (`current_period_end` with `trial_end` fallback); see `docs/BILLING_AND_TIERS.md`.
 - A 3-day grace period prevents instant downgrade on payment failures (`effective_tier` property on `User` model + `useSubscription` hook).
 
@@ -514,12 +519,12 @@ TLS bootstrap uses a two-phase approach: `nginx_bootstrap` (HTTP-only profile) s
 
 ## API Organization
 
-The backend exposes 91 router endpoints across 14 routers, all under the `/api` prefix:
+The backend exposes router endpoints across 14 routers, all under the `/api` prefix (see `docs/API_REFERENCE.md` for the exact count and paths):
 
 | Router | Endpoints | Auth | Tier | Purpose |
 |--------|-----------|------|------|---------|
 | `dashboard` | 10 | Mixed | Free | Charts, breadth, top movers, benchmarks, dividend/earnings/economic calendar data |
-| `auth` | 6 | None/Auth | -- | Login, register, profile, password change |
+| `auth` | 13 | None/Auth | -- | Login, refresh, register, profile, password, notifications, verify, forgot/reset, unsubscribe |
 | `billing` | 4 | Auth | -- | Stripe checkout, portal, webhook |
 | `securities` | 5 | Auth | Free | Security list, detail, search |
 | `comments` | 4 | Auth | Free | CRUD + voting on security comments |
@@ -533,4 +538,4 @@ The backend exposes 91 router endpoints across 14 routers, all under the `/api` 
 | `groups` | 1 | None | -- | Security grouping data |
 | `admin` | 43 | Admin | -- | Full admin CRUD, job control, overrides |
 
-Plus 3 utility endpoints on the app root: `/health`, `/api/test`, `/api/db-check` for 94 total HTTP endpoints.
+Plus 3 utility endpoints on the app root: `/health`, `/api/test`, `/api/db-check`. The authoritative per-route list is `docs/API_REFERENCE.md`.

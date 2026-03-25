@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from types import SimpleNamespace
 
 import jwt
@@ -35,6 +36,7 @@ def test_create_access_token_contains_expected_claims() -> None:
     assert payload["sub"] == "42"
     assert payload["email"] == "user@example.com"
     assert payload["is_admin"] is True
+    assert payload["typ"] == "access"
     assert payload["exp"] > payload["iat"]
 
 
@@ -60,6 +62,63 @@ def test_get_current_user_resolves_user_from_valid_token() -> None:
     resolved = asyncio.run(auth.get_current_user(credentials=credentials, db=FakeDB()))
 
     assert resolved is user
+
+
+def test_get_current_user_accepts_legacy_token_without_typ_claim() -> None:
+    now = int(time.time())
+    payload = {
+        "sub": "7",
+        "email": "user@example.com",
+        "is_admin": False,
+        "iat": now,
+        "exp": now + 3600,
+    }
+    token = jwt.encode(payload, auth.JWT_SECRET, algorithm=auth.JWT_ALGORITHM)
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+    user = SimpleNamespace(id=7, email="user@example.com", is_admin=False)
+
+    class FakeResult:
+        def scalar_one_or_none(self):
+            return user
+
+    class FakeDB:
+        async def execute(self, _stmt):
+            return FakeResult()
+
+    resolved = asyncio.run(auth.get_current_user(credentials=credentials, db=FakeDB()))
+
+    assert resolved is user
+
+
+def test_get_current_user_rejects_email_verification_jwt_used_as_bearer() -> None:
+    from auth import create_email_verification_token
+
+    token = create_email_verification_token(user_id=1, email="a@b.com")
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(auth.get_current_user(credentials=credentials, db=None))
+
+    assert exc_info.value.status_code == 401
+
+
+def test_get_current_user_rejects_non_access_typ_jwt() -> None:
+    now = int(time.time())
+    payload = {
+        "sub": "1",
+        "email": "x@y.com",
+        "is_admin": False,
+        "typ": "refresh",
+        "iat": now,
+        "exp": now + 3600,
+    }
+    token = jwt.encode(payload, auth.JWT_SECRET, algorithm=auth.JWT_ALGORITHM)
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials=token)
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(auth.get_current_user(credentials=credentials, db=None))
+
+    assert exc_info.value.status_code == 401
 
 
 def test_get_current_user_rejects_invalid_token() -> None:

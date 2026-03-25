@@ -1,6 +1,6 @@
 # Environment Variable Reference
 
-> Last updated: March 2026
+> Last updated: March 2026 (JWT access/refresh TTL)
 
 Every environment variable used by the backend and frontend, with descriptions, required/optional status, and example values.
 
@@ -21,6 +21,15 @@ These must be set or the application will fail to start.
 | `FMP_API_KEY` | Financial Modeling Prep API key for prices, dividends, earnings, news | `your-fmp-api-key` |
 | `FRED_API_KEY` | Federal Reserve Economic Data API key for benchmark rates | `your-fred-api-key` |
 | `REDIS_URL` | Redis connection string for API response caching | `redis://localhost:6379/0` |
+
+### Optional -- JWT session lifetime
+
+Refresh tokens are **opaque** (stored hashed in PostgreSQL); access tokens are **JWTs** with claim `typ: "access"`. Defaults are suitable for production; tune if you need longer idle sessions or stricter access rotation.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `JWT_ACCESS_TOKEN_EXPIRES_SECONDS` | `900` | Access JWT lifetime (15 minutes). Range: 60–86400. |
+| `JWT_REFRESH_TOKEN_EXPIRES_SECONDS` | `2592000` | Refresh token lifetime (30 days). Range: 3600–31536000. |
 
 ### Optional -- Email (Resend)
 
@@ -98,6 +107,8 @@ These are read by Next.js at build time (prefixed `NEXT_PUBLIC_`) or server-side
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Backend API base URL. Used by `auth.ts` and `apiClient.ts` for all API calls. |
+
+The frontend uses NextAuth JWT session fields for `accessToken`, `refreshToken`, and `accessTokenExpires`. Proactive refresh and `apiClient` 401 retry call `POST /api/auth/refresh` on the backend; no extra `NEXT_PUBLIC_*` env vars are required for refresh.
 
 ### Optional -- Sentry
 

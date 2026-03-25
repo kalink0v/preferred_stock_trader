@@ -13,6 +13,7 @@ from models.floating_rate_param import FloatingRateParam
 from models.news_article import NewsArticle
 from models.news_publisher_discovery import NewsPublisherDiscovery
 from models.password_reset_token import PasswordResetToken
+from models.refresh_token import RefreshToken
 from models.price_alert import PriceAlert
 from models.sec_filing_classification import SecFilingClassification
 from models.portfolio import Portfolio
@@ -45,6 +46,7 @@ __all__ = [
     "NewsArticle",
     "NewsPublisherDiscovery",
     "PasswordResetToken",
+    "RefreshToken",
     "PriceAlert",
     "SecFilingClassification",
     "SavedScreener",
