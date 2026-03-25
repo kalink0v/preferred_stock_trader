@@ -107,6 +107,8 @@ These are read by Next.js at build time (prefixed `NEXT_PUBLIC_`) or server-side
 | `NEXT_PUBLIC_SENTRY_ENVIRONMENT` | `production` | Sentry environment tag |
 | `NEXT_PUBLIC_APP_VERSION` | `0.1.0` | App version reported to Sentry releases |
 
+**Build behavior:** Production `npm run build` wraps [`frontend/next.config.mjs`](../frontend/next.config.mjs) with `@sentry/nextjs` `withSentryConfig`. Local `npm run dev` uses the plain Next config (no Sentry wrapper) to keep the dev server lighter; env vars above still apply when Sentry client code initializes.
+
 ---
 
 ## Production-Only Variables (`docker-compose.prod.yml`)

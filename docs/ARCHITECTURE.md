@@ -485,7 +485,9 @@ docker-compose.yml spins up:
   - Redis 7 on port 6379
 
 Backend: uvicorn on port 8000 (direct)
-Frontend: next dev on port 3000 (direct)
+Frontend: npm run dev (webpack) on port 3000 (direct)
+Optional: npm run dev:turbo for Turbopack testing; npm run dev:mem for Turbopack with higher Node heap
+Sentry Next plugin: applied in production builds only (see frontend/next.config.mjs)
 ```
 
 ### Production

@@ -46,6 +46,15 @@ cp .env.local.example .env.local   # fill in required values
 npm run dev
 ```
 
+Dev command notes:
+
+- `npm run dev` uses webpack for local stability.
+- `npm run dev:turbo` is available for Turbopack testing.
+- `npm run dev:mem` keeps Turbopack but increases Node memory for troubleshooting.
+- `npm run dev:webpack` is an alias for the same webpack dev server as `npm run dev` (useful if scripts change over time).
+
+**Sentry / Next config:** In development, [`frontend/next.config.mjs`](frontend/next.config.mjs) exports the base Next config without `withSentryConfig` to reduce dev-server overhead. Production builds (`npm run build`) still wrap the config with Sentry as before.
+
 The app is now at **http://localhost:3000** (frontend) and **http://localhost:8000** (backend).
 
 ### 4. Stripe Webhooks (optional)

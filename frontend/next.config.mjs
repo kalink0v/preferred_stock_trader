@@ -3,6 +3,10 @@ import { withSentryConfig } from "@sentry/nextjs";
 /** @type {import('next').NextConfig} */
 const nextConfig = {};
 
-export default withSentryConfig(nextConfig, {
-  silent: true,
-});
+const isDevelopment = process.env.NODE_ENV === "development";
+
+export default isDevelopment
+  ? nextConfig
+  : withSentryConfig(nextConfig, {
+      silent: true,
+    });
