@@ -17,6 +17,7 @@ import logging
 import os
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
@@ -42,6 +43,24 @@ ECONOMIC_RELEVANT_KEYWORDS = {
     "employment", "jobs", "jobless", "gdp", "pce", "treasury",
     "interest rate", "retail sales", "housing",
 }
+
+# FMP timestamps are normalized to UTC in fmp_service._to_datetime; users see US Eastern.
+ECONOMIC_DISPLAY_TZ = ZoneInfo("America/New_York")
+
+
+def _economic_datetime_to_ny(ev_date: datetime) -> datetime:
+    """Interpret FMP datetimes as UTC when naive, then convert to US Eastern."""
+    if ev_date.tzinfo is None:
+        ev_date = ev_date.replace(tzinfo=timezone.utc)
+    return ev_date.astimezone(ECONOMIC_DISPLAY_TZ)
+
+
+def _economic_local_date(ev_date: datetime) -> date:
+    return _economic_datetime_to_ny(ev_date).date()
+
+
+def _economic_local_time_hhmm(ev_date: datetime) -> str:
+    return _economic_datetime_to_ny(ev_date).strftime("%H:%M")
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -882,7 +901,11 @@ def _economic_impact_priority(impact: str | None) -> int:
 
 
 def _to_calendar_economic_event(ev: Any) -> CalendarEconomicEvent:
-    time_str = ev.date.strftime("%H:%M") if isinstance(ev.date, datetime) else None
+    time_str = (
+        _economic_local_time_hhmm(ev.date)
+        if isinstance(ev.date, datetime)
+        else None
+    )
     return CalendarEconomicEvent(
         time=time_str,
         event=ev.event,
@@ -909,7 +932,10 @@ def _build_calendar_economic_response(
         if ev.date is None:
             continue
 
-        ev_date = ev.date.date() if isinstance(ev.date, datetime) else ev.date
+        if isinstance(ev.date, datetime):
+            ev_date = _economic_local_date(ev.date)
+        else:
+            ev_date = ev.date
         if ev_date.year != year or ev_date.month != month:
             continue
 
@@ -944,7 +970,10 @@ def _build_upcoming_economic_events(
         if ev.date is None:
             continue
 
-        ev_date = ev.date.date() if isinstance(ev.date, datetime) else ev.date
+        if isinstance(ev.date, datetime):
+            ev_date = _economic_local_date(ev.date)
+        else:
+            ev_date = ev.date
         if not (today <= ev_date <= future):
             continue
 
@@ -1134,7 +1163,7 @@ async def get_economic_calendar() -> list[EconomicEventItem]:
 
     result = _build_upcoming_economic_events(
         events,
-        today=datetime.now(timezone.utc).date(),
+        today=datetime.now(ECONOMIC_DISPLAY_TZ).date(),
         future_days=60,
         limit=20,
     )

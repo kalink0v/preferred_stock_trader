@@ -13,6 +13,8 @@ import Link from "next/link";
 import { apiGet } from "@/lib/apiClient";
 import {
   ECONOMIC_IMPACT_BADGE_CLASS,
+  addDaysToYmd,
+  formatDateYmdInEastern,
   formatEconomicChange,
   formatEconomicChangePct,
   formatEconomicValue,
@@ -823,11 +825,9 @@ export default function CalendarPage() {
       .finally(() => setEconomicLoading(false));
   }, [year, month]);
 
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
-  const tomorrowStr = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return d.toISOString().slice(0, 10);
+  const { todayStr, tomorrowStr } = useMemo(() => {
+    const t = formatDateYmdInEastern();
+    return { todayStr: t, tomorrowStr: addDaysToYmd(t, 1) };
   }, []);
 
   const totalDividendEvents = useMemo(() => {
@@ -964,7 +964,7 @@ export default function CalendarPage() {
             />
 
             <p className="mb-4 text-xs text-[var(--ds-text-muted)]">
-              US releases are prioritized first each day. Other countries follow as secondary events.
+              Event times are in US Eastern (New York). US releases are prioritized first each day. Other countries follow as secondary events.
             </p>
 
             {economicLoading && (

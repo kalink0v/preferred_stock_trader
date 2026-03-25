@@ -13,6 +13,7 @@ import {
 } from "@/components/ui";
 import {
   ECONOMIC_IMPACT_BADGE_CLASS,
+  formatDateYmdInEastern,
   formatEconomicChange,
   formatEconomicChangePct,
   formatEconomicValue,
@@ -607,7 +608,7 @@ export default function HomePage() {
     }
   }, [accessToken, canFetchProData, status]);
 
-  const today = new Date().toDateString();
+  const todayEasternYmd = formatDateYmdInEastern();
 
   // Auth-gated routing: unauthenticated → landing page, authenticated → dashboard
   if (status === "unauthenticated") {
@@ -925,7 +926,12 @@ export default function HomePage() {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           {/* Economic Calendar */}
           <Card
-            header={<h3 className="text-sm font-semibold text-[var(--ds-text-primary)]">🗓 Economic Calendar</h3>}
+            header={(
+              <div>
+                <h3 className="text-sm font-semibold text-[var(--ds-text-primary)]">🗓 Economic Calendar</h3>
+                <p className="mt-0.5 text-[10px] text-[var(--ds-text-muted)]">Times US Eastern (New York)</p>
+              </div>
+            )}
             footer={(
               <Link href="/calendar" className="text-xs text-[var(--ds-status-info)] hover:opacity-80">
                 View Full Calendar →
@@ -941,9 +947,7 @@ export default function HomePage() {
             ) : (
               <div className="divide-y divide-[var(--ds-border-muted)]">
                 {econCal.slice(0, 6).map((ev, i) => {
-                  const isToday = ev.date
-                    ? new Date(ev.date + "T00:00:00").toDateString() === today
-                    : false;
+                  const isToday = ev.date ? ev.date === todayEasternYmd : false;
                   const isPrimary = isPrimaryEconomicCountry(ev.country);
                   const impactCls =
                     ECONOMIC_IMPACT_BADGE_CLASS[ev.impact ?? ""] ??

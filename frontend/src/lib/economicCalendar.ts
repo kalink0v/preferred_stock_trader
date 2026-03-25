@@ -1,3 +1,63 @@
+/** US Eastern (New York) — matches backend economic calendar display. */
+export const ECONOMIC_DISPLAY_TIMEZONE = "America/New_York";
+
+/**
+ * Today's calendar date (YYYY-MM-DD) in US Eastern, for comparing API `date` fields.
+ */
+export function formatDateYmdInEastern(date: Date = new Date()): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: ECONOMIC_DISPLAY_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const y = parts.find((p) => p.type === "year")?.value ?? "";
+  const m = parts.find((p) => p.type === "month")?.value ?? "";
+  const d = parts.find((p) => p.type === "day")?.value ?? "";
+  return `${y}-${m}-${d}`;
+}
+
+/** Gregorian calendar add (US civil dates; aligns with backend bucketing). */
+export function addDaysToYmd(ymd: string, deltaDays: number): string {
+  const [y0, m0, d0] = ymd.split("-").map((x) => parseInt(x, 10));
+  let y = y0;
+  let m = m0;
+  let d = d0;
+  const daysInMonth = (year: number, month: number) =>
+    new Date(year, month, 0).getDate();
+
+  const step = deltaDays >= 0 ? 1 : -1;
+  for (let i = 0; i < Math.abs(deltaDays); i += 1) {
+    if (step > 0) {
+      const dim = daysInMonth(y, m);
+      if (d < dim) {
+        d += 1;
+      } else {
+        d = 1;
+        if (m < 12) {
+          m += 1;
+        } else {
+          m = 1;
+          y += 1;
+        }
+      }
+    } else {
+      if (d > 1) {
+        d -= 1;
+      } else {
+        if (m > 1) {
+          m -= 1;
+        } else {
+          m = 12;
+          y -= 1;
+        }
+        d = daysInMonth(y, m);
+      }
+    }
+  }
+  return `${String(y).padStart(4, "0")}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
 export type EconomicChangeDisplay = {
   text: string;
   cls: string;
