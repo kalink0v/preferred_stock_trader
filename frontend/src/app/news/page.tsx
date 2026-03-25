@@ -16,6 +16,7 @@ import {
 } from "@/components/ui";
 import { useSubscription } from "@/hooks/useSubscription";
 import PaywallOverlay from "@/components/PaywallOverlay";
+import ProfileNotificationSettingsLink from "@/components/ProfileNotificationSettingsLink";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -1059,6 +1060,7 @@ function NewsPageContent() {
       <PageHeader
         title="News"
         subtitle="Financial news for preferred stock parent companies · updated every 5 min"
+        actions={<ProfileNotificationSettingsLink />}
       />
 
       <NewsControls

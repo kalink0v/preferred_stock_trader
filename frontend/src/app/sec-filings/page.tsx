@@ -17,6 +17,7 @@ import {
 import { useSubscription } from "@/hooks/useSubscription";
 import { useSecImpactFeed } from "@/hooks/useSecImpactFeed";
 import PaywallOverlay from "@/components/PaywallOverlay";
+import ProfileNotificationSettingsLink from "@/components/ProfileNotificationSettingsLink";
 import SecFilingsTable, { SecFilingListItem } from "@/components/SecFilingsTable";
 
 type FilingItem = SecFilingListItem & {
@@ -102,6 +103,7 @@ function SecFilingsPageContent() {
       <PageHeader
         title="SEC Filings"
         subtitle="Search recent issuer filings and open the full document on the SEC website."
+        actions={<ProfileNotificationSettingsLink />}
       />
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,13fr)_minmax(380px,7fr)] xl:items-start">

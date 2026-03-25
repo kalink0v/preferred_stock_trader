@@ -131,9 +131,9 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 
 | | |
 |---|---|
-| **File** | `frontend/src/app/profile/page.tsx` |
+| **Files** | `frontend/src/app/profile/page.tsx` (Server Component: reads `searchParams.tab`, passes `initialTab`) · `frontend/src/app/profile/ProfilePageClient.tsx` (client UI and data loading) · `frontend/src/app/profile/parseProfileTab.ts` (validates `?tab=` values) |
 | **Tier** | Free (RequireAuth component) |
-| **Purpose** | User settings: view account info, change password, manage notification preferences, view/manage subscription (Stripe Customer Portal), and start checkout for Pro upgrade. |
+| **Purpose** | User settings: view account info, change password, manage notification preferences, view/manage subscription (Stripe Customer Portal), and start checkout for Pro upgrade. Deep links such as `/profile?tab=notifications` open the correct tab (invalid `tab` falls back to Account). In-app tab clicks update the URL via `router.replace`. |
 
 **Key components:** `RequireAuth`, `Card`, `Button`, `Input`, `FormField`, `Badge`
 
@@ -320,7 +320,9 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 | **Tier** | Pro (middleware auth + PaywallOverlay) |
 | **Purpose** | Full news feed with tabs for market-moving and all news. The page groups publisher coverage into color-coded section cards (SeekingAlpha, Press Releases, Market Analysis, YouTube), surfaces a prominent market-moving toggle, and keeps a dedicated symbol filter control above the section grid. Paginated. |
 
-**Key components:** `PaywallOverlay`, `PageHeader`, `Card`, `Badge`, `Button`, `Input`, `EmptyState`
+The header includes a link to **Profile → Notifications** (`/profile?tab=notifications`) for email alert settings.
+
+**Key components:** `PaywallOverlay`, `PageHeader`, `ProfileNotificationSettingsLink`, `Card`, `Badge`, `Button`, `Input`, `EmptyState`
 
 **Page structure:**
 - **Top control bar** — elevated control cluster with the Market-Moving toggle and `FILTER BY SYMBOL` input; active filters render as dismissible summary chips below.
@@ -341,7 +343,9 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 | **Tier** | Pro (middleware auth + PaywallOverlay) |
 | **Purpose** | Two-part SEC filings page: (1) a global "Latest High & Medium Impact Filings" feed showing the newest classified medium/high impact filings across all issuers from the DB, and (2) the existing issuer-specific search section for recent filings by ticker and form type. Both sections show impact classification metadata, affected tickers, and links to EDGAR. |
 
-**Key components:** `PaywallOverlay`, `SecFilingsTable`, `Card`, `Badge`, `Table`, `Input`, `Select`, `Button`, `EmptyState`
+The header includes a link to **Profile → Notifications** (`/profile?tab=notifications`) for email alert settings.
+
+**Key components:** `PaywallOverlay`, `PageHeader`, `ProfileNotificationSettingsLink`, `SecFilingsTable`, `Card`, `Badge`, `Table`, `Input`, `Select`, `Button`, `EmptyState`
 
 **Page structure:**
 - **Market impact feed** — global latest medium/high impact filings, newest first
