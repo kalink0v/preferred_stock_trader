@@ -424,6 +424,8 @@ All endpoints require Pro tier.
 | GET | `/api/news/chart-markers` | Pro | High-impact event markers formatted for price charts. |
 | GET | `/api/news` | Pro | Full news feed with filtering by section, symbol, and impact. |
 
+Each article includes **`related_securities`**: preferred/ETD rows from `securities` whose **`common_stock_symbol`** or **`symbol`** matches a value in the article’s **`tagged_symbols`** (so preferred-only issuers still get chips when FMP tags the preferred ticker).
+
 ### Parameters
 
 **GET /api/news/market-moving**

@@ -23,8 +23,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from config import settings
 from database import job_session_maker
+from jobs.fmp_parent_symbols import load_fmp_query_symbols
 from models.sec_filing_classification import SecFilingClassification
-from models.security import Security
 from services.fmp_service import FMPService, FMPServiceError
 from services.sec_filing_classifier import classify_filing
 
@@ -136,27 +136,12 @@ async def classify_recent_sec_filings(
     from_date = date.today() - timedelta(days=lookback_days)
     to_date = date.today()
 
-    # Load all distinct common-stock symbols from securities table
-    async with session_maker() as session:
-        rows = await session.execute(
-            select(Security.common_stock_symbol, Security.company_name)
-            .where(Security.common_stock_symbol.isnot(None))
-            .distinct()
-        )
-        symbol_rows = rows.all()
-
-    # De-duplicate common symbols
-    symbol_map: dict[str, str] = {}
-    for sym, name in symbol_rows:
-        if sym and sym not in symbol_map:
-            symbol_map[sym.upper()] = name or sym
-
-    symbols = list(symbol_map.keys())
+    symbols, symbol_map = await load_fmp_query_symbols(session_maker=session_maker)
     if symbol_limit:
         symbols = symbols[:symbol_limit]
 
     logger.info(
-        "classify_sec_filings: will check %d common-stock symbols for recent %d-day filings",
+        "classify_sec_filings: will check %d FMP symbols for recent %d-day filings",
         len(symbols),
         lookback_days,
     )

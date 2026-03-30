@@ -36,7 +36,7 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 | `/stock/[symbol]` | Yes | -- | Free | News/SEC sections Pro-only |
 | `/maps` | Yes | -- | Free | -- |
 | `/groups` | Yes | -- | Free | -- |
-| `/news` | Yes | PaywallOverlay | Pro | Full page paywall |
+| `/news` | Yes | PaywallOverlay | Pro | Full page paywall; article ticker chips resolve related issues when tags match parent common **or** preferred symbol |
 | `/sec-filings` | Yes | PaywallOverlay | Pro | Full page paywall |
 | `/calendar` | Yes | PaywallOverlay | Pro | Full page paywall (Calendars) |
 | `/etf-holdings` | Yes | RequireAuth + PaywallOverlay | Pro | Full page paywall |

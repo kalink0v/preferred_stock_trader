@@ -818,8 +818,11 @@ class FMPService:
         limit: int = 100,
     ) -> list[FMPSECFiling]:
         today = date.today()
+        fmp_sym = self._primary_fmp_symbol(symbol)
+        if not fmp_sym:
+            return []
         params = {
-            "symbol": symbol.strip().upper(),
+            "symbol": fmp_sym,
             "from": (from_date or (today - timedelta(days=365))).isoformat(),
             "to": (to_date or today).isoformat(),
             "page": page,

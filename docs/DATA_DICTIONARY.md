@@ -106,7 +106,7 @@ Preferred stocks and baby bonds. Central entity referenced by most other tables.
 | symbol | String(20) | no | | UNIQUE, INDEX | Trading ticker (e.g. `PFF-A`) |
 | company_name | Text | no | | | Issuer name |
 | cik | String(20) | yes | | | SEC Central Index Key |
-| common_stock_symbol | String(10) | yes | | | Parent common stock ticker |
+| common_stock_symbol | String(10) | yes | | | Parent common stock ticker. When **NULL** (preferred-only issuer in our DB), background jobs and FMP use the preferred `symbol` for news and SEC filing lookups; see `backend/jobs/fmp_parent_symbols.py`. |
 | cusip | String(9) | yes | | | CUSIP identifier |
 | sedol | String(7) | yes | | | SEDOL identifier |
 | figi | String(12) | yes | | | FIGI identifier |
@@ -451,7 +451,7 @@ Classified SEC filings. One row per filing, keyed by `filing_url`.
 |--------|------|------|---------|-------------|-------------|
 | id | Integer | no | auto | PK | |
 | filing_url | Text | no | | UNIQUE, INDEX | SEC EDGAR document URL (dedup key) |
-| symbol | String(20) | no | | INDEX | Resolved common-stock symbol |
+| symbol | String(20) | no | | INDEX | FMP query symbol (usually parent common; may be a normalized preferred ticker, e.g. `PRIF-PJ`, when there is no linked common) |
 | form_type | String(20) | yes | | | e.g. `8-K`, `10-K`, `424B5` |
 | filing_date | String(10) | yes | | | ISO date string `YYYY-MM-DD` |
 | impact_level | String(10) | yes | | INDEX | `high`, `medium`, `low`; used by the SEC Filings page global impact feed, the Home dashboard SEC filings panel, and issuer-specific filters |

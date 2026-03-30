@@ -91,17 +91,21 @@ class NewsPageResponse(BaseModel):
 # ---------------------------------------------------------------------------
 
 async def _fetch_related(
-    common_symbols: list[str],
+    tag_symbols: list[str],
     db: AsyncSession,
 ) -> dict[str, list[RelatedSecurity]]:
     """
-    For a batch of common-stock symbols, return a mapping:
-      common_symbol → list[RelatedSecurity]
+    For symbols that appear in article tagged_symbols (common or preferred),
+    return a mapping tag (uppercase) → list[RelatedSecurity].
 
-    Queries the securities table for rows whose common_stock_symbol is in the
-    given list, ordered by symbol so the chips appear in a stable order.
+    Matches securities where common_stock_symbol or symbol is in the tag set
+    so preferred-only issuers (NULL common) still resolve for chips.
     """
-    if not common_symbols:
+    if not tag_symbols:
+        return {}
+
+    upper_list = sorted({s.strip().upper() for s in tag_symbols if s and s.strip()})
+    if not upper_list:
         return {}
 
     stmt = (
@@ -112,24 +116,32 @@ async def _fetch_related(
             Security.fi_type,
             Security.common_stock_symbol,
         )
-        .where(Security.common_stock_symbol.in_(common_symbols))
+        .where(
+            or_(
+                and_(
+                    Security.common_stock_symbol.isnot(None),
+                    func.upper(Security.common_stock_symbol).in_(upper_list),
+                ),
+                func.upper(Security.symbol).in_(upper_list),
+            )
+        )
         .order_by(Security.symbol)
     )
     rows = (await db.execute(stmt)).all()
 
     result: dict[str, list[RelatedSecurity]] = {}
     for row in rows:
-        key = row.common_stock_symbol
-        if key not in result:
-            result[key] = []
-        result[key].append(
-            RelatedSecurity(
-                symbol=row.symbol,
-                company_name=row.company_name,
-                security_type=row.security_type,
-                fi_type=row.fi_type,
-            )
+        rs = RelatedSecurity(
+            symbol=row.symbol,
+            company_name=row.company_name,
+            security_type=row.security_type,
+            fi_type=row.fi_type,
         )
+        if row.common_stock_symbol:
+            k = row.common_stock_symbol.strip().upper()
+            result.setdefault(k, []).append(rs)
+        sk = row.symbol.strip().upper()
+        result.setdefault(sk, []).append(rs)
     return result
 
 
@@ -162,11 +174,14 @@ def _article_to_response(
     pub = article.published_at.isoformat() if article.published_at else None
     tagged = list(article.tagged_symbols) if article.tagged_symbols else []
 
-    # Collect all related securities across every tagged common symbol
+    # Collect all related securities across every tagged symbol (common or preferred)
     seen: set[str] = set()
     related: list[RelatedSecurity] = []
     for sym in tagged:
-        for sec in related_map.get(sym, []):
+        key = sym.strip().upper() if sym else ""
+        if not key:
+            continue
+        for sec in related_map.get(key, []):
             if sec.symbol not in seen:
                 seen.add(sec.symbol)
                 related.append(sec)

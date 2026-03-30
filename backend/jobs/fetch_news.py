@@ -6,13 +6,14 @@ Step 24.3: fetch FMP stock news for all DB parent company symbols every
 
 Design notes
 ────────────
-- Queries distinct common_stock_symbol values from securities table.
+- Queries distinct FMP symbols per security: common_stock_symbol when set,
+  else the preferred symbol (see jobs.fmp_parent_symbols).
 - FMP is called in batches of _SYMBOL_BATCH_SIZE symbols to avoid long URLs
   and undocumented symbol limits; results are merged and deduped by source_url.
 - Each article is classified via news_classifier.classify_publisher(site).
 - Upsert: ON CONFLICT (source_url) DO UPDATE so re-fetched articles update
   mutable fields without creating duplicates.
-- tagged_symbols from FMP are stored as-is (common stock tickers).
+- tagged_symbols from FMP are stored as-is (often common; may be preferred).
 """
 
 from __future__ import annotations
@@ -26,8 +27,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from database import job_session_maker
+from jobs.fmp_parent_symbols import load_fmp_query_symbols
 from models.news_article import NewsArticle
-from models.security import Security
 from services.fmp_service import FMPService, FMPServiceError
 from services.keyword_prefilter import LLM_THRESHOLD, prefilter_article
 from services.news_classifier import classify_publisher
@@ -52,18 +53,6 @@ class NewsFetchResult:
     errors: list[str] = field(default_factory=list)
 
 
-async def _load_common_stock_symbols(*, session_maker: async_sessionmaker) -> list[str]:
-    """Return distinct common_stock_symbol values from the securities table."""
-    async with session_maker() as session:
-        result = await session.execute(
-            select(Security.common_stock_symbol)
-            .where(Security.common_stock_symbol.isnot(None))
-            .distinct()
-            .order_by(Security.common_stock_symbol)
-        )
-        return [row[0] for row in result.all() if row[0]]
-
-
 def _chunked(symbols: list[str], size: int) -> list[list[str]]:
     """Split symbols into chunks of at most `size`."""
     return [symbols[i : i + size] for i in range(0, len(symbols), size)]
@@ -82,9 +71,9 @@ async def fetch_and_store_news(
     """
     result = NewsFetchResult()
 
-    symbols = await _load_common_stock_symbols(session_maker=session_maker)
+    symbols, _ = await load_fmp_query_symbols(session_maker=session_maker)
     if not symbols:
-        logger.info("fetch_news: no common_stock_symbols in DB, skipping.")
+        logger.info("fetch_news: no FMP query symbols in DB, skipping.")
         return result
 
     result.symbols_queried = len(symbols)

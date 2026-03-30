@@ -135,6 +135,7 @@ Fetches upcoming earnings calendar, matches entries to parent common stocks in t
 | **Data flow** | FMP stock news → `news_articles` table (with publisher section classification) |
 
 Fetches latest news for all DB symbols, deduplicates by `source_url`, classifies publisher sections, and upserts articles.
+Symbol list: distinct `common_stock_symbol` when set, otherwise the preferred `symbol` (preferred-only issuers).
 
 ### classify_news_5min
 
@@ -155,6 +156,7 @@ Two-stage pipeline: keyword pre-filter scores articles (0 = noise, 1--2 = low, >
 | **Data flow** | FMP SEC filings → SEC EDGAR (content fetch) → rules + LLM → `sec_filing_classifications` table |
 
 Multi-stage pipeline: fetch recent filings from FMP, filter big-bank MTN noise, apply 8-K item rules, fetch first 12KB from SEC EDGAR for content analysis, then LLM for ambiguous cases.
+Filings are queried per distinct `common_stock_symbol` when set, otherwise per preferred `symbol`.
 
 ### fetch_etf_holdings_daily
 
@@ -175,6 +177,7 @@ Fetches holdings for 14 tracked preferred-stock ETFs. **PFF** is loaded from the
 | **Data flow** | FMP general news → `news_publisher_discoveries` table |
 
 Scans the FMP news feed for publisher domains, tracks article counts, and flags unclassified publishers for admin review.
+Uses the same distinct FMP symbol list as `fetch_news` (`common_stock_symbol` when set, else preferred `symbol`; see `backend/jobs/fmp_parent_symbols.py`).
 
 ### scrape_ipo_listings_daily
 
@@ -204,6 +207,16 @@ Logs into QuantumOnline, scrapes the income IPO list, fetches detail pages for n
 
 Checks data freshness for prices, dividends, benchmarks, and other sources. Sends webhook alerts when data is stale beyond configured thresholds.
 
+### fmp_parent_symbols (shared FMP ticker list)
+
+| | |
+|---|---|
+| **File** | `backend/jobs/fmp_parent_symbols.py` |
+| **Purpose** | `load_fmp_query_symbols()` returns distinct tickers for FMP news and SEC filing jobs: use `common_stock_symbol` when present, otherwise the preferred `symbol`. Values are normalized with `FMPService._primary_fmp_symbol` so preferred tickers match FMP (e.g. `PRIFpJ` → `PRIF-PJ`). |
+| **Used by** | `fetch_news.py`, `scout_news_publishers.py`, `classify_sec_filings.py` |
+
+**Local QA:** `python scripts/test.py` from `backend/` (requires `DATABASE_URL`, `FMP_API_KEY`) prints FMP news and SEC results for active securities with NULL common.
+
 ---
 
 ## Services
@@ -214,7 +227,7 @@ All service modules live in `backend/services/`. They are used by both scheduled
 
 | Service | File | External API | Purpose |
 |---------|------|-------------|---------|
-| **FMPService** | `fmp_service.py` | FMP Cloud (`financialmodelingprep.com`) | Prices, dividends, earnings, news, ETF holdings, SEC filings, economic calendar, company profiles |
+| **FMPService** | `fmp_service.py` | FMP Cloud (`financialmodelingprep.com`) | Prices, dividends, earnings, news, ETF holdings, SEC filings, economic calendar, company profiles. News requests normalize tickers via `_primary_fmp_symbol` (e.g. `PRIFpJ` → `PRIF-PJ`). SEC filing search by symbol uses the same normalization. |
 | **FredService** | `fred_service.py` | FRED (`api.stlouisfed.org`) | Benchmark rates: SOFR, SOFR3M, Treasury 5Y/10Y, 3-month T-bill |
 | **YahooFinanceService** | `yahoo_service.py` | Yahoo Finance (via `yahooquery`) | Fallback price provider for symbols missing from FMP |
 

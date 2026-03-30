@@ -32,7 +32,7 @@ class SecFilingClassification(Base):
     # Unique identifier for the filing
     filing_url: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
 
-    # The resolved common-stock symbol (e.g. "ABR"), not the preferred ticker
+    # FMP query symbol (typically parent common; may be preferred when no common is linked)
     symbol: Mapped[str] = mapped_column(String(20), nullable=False)
 
     # e.g. "8-K", "10-K", "424B5"

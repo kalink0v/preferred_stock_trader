@@ -23,13 +23,12 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from database import job_session_maker
+from jobs.fmp_parent_symbols import load_fmp_query_symbols
 from models.news_publisher_discovery import NewsPublisherDiscovery
-from models.security import Security
 from services.fmp_service import FMPService, FMPServiceError
 from services.news_classifier import PUBLISHER_SECTION_MAP, is_classified
 
@@ -50,17 +49,6 @@ class NewsScoutResult:
     errors: list[str] = field(default_factory=list)
 
 
-async def _load_common_stock_symbols(*, session_maker: async_sessionmaker) -> list[str]:
-    async with session_maker() as session:
-        result = await session.execute(
-            select(Security.common_stock_symbol)
-            .where(Security.common_stock_symbol.isnot(None))
-            .distinct()
-            .order_by(Security.common_stock_symbol)
-        )
-        return [row[0] for row in result.all() if row[0]]
-
-
 async def scout_news_publishers(
     *,
     session_maker: async_sessionmaker = job_session_maker,
@@ -73,7 +61,7 @@ async def scout_news_publishers(
     """
     result = NewsScoutResult()
 
-    symbols = await _load_common_stock_symbols(session_maker=session_maker)
+    symbols, _ = await load_fmp_query_symbols(session_maker=session_maker)
     if not symbols:
         logger.info("scout_news_publishers: no symbols in DB, skipping.")
         return result

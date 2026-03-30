@@ -177,6 +177,7 @@ graph TB
 │   │   ├── fetch_dividends.py      # Daily 7:30 AM ET
 │   │   ├── fetch_earnings.py       # Daily 7:00 AM ET
 │   │   ├── fetch_news.py           # Every 5 min
+│   │   ├── fmp_parent_symbols.py   # COALESCE(common, preferred) FMP symbol list for news/SEC jobs
 │   │   ├── fetch_etf_holdings.py   # Daily 6:00 AM ET
 │   │   ├── fetch_benchmarks.py     # Rates from FRED
 │   │   ├── classify_news.py        # Every 5 min (LLM classification)
