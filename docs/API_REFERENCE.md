@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: March 2026 (auth: refresh tokens, `/api/auth/refresh`, short-lived access JWT + `expires_in` on confirm-checkout)
+> Last updated: April 2026 (screener `filter` param note; auth: refresh tokens, `/api/auth/refresh`, short-lived access JWT + `expires_in` on confirm-checkout)
 
 All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
 
@@ -272,7 +272,7 @@ Router prefix: `/api` | Tag: `securities` | File: `backend/routers/securities.py
 | `exchange` | query string | -- | Filter by exchange |
 | `sp_rating_bucket` | query string | -- | Filter by derived S&P rating bucket |
 | `benchmark_type` | query string | -- | Filter by floating rate benchmark type |
-| `filter` | query string | -- | AG Grid filter model as JSON string |
+| `filter` | query string | -- | AG Grid filter model as JSON string (built by the screener from the grid’s column filter model; updates are debounced in the UI before fetching) |
 
 `GET /api/securities` accepts anonymous requests as an optional-auth endpoint. When no Pro user is resolved, the response is capped to 50 rows and includes `X-Tier-Limited: true`; this is the path used by common-stock detail pages when loading related preferred issues.
 

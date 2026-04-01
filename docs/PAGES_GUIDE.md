@@ -1,6 +1,6 @@
 # Pages Guide
 
-> Last updated: March 2026 (session refresh + confirm-checkout `expires_in`)
+> Last updated: April 2026 (screener AG Grid + React integration notes)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -186,6 +186,12 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 - The currently sorted column renders its cell values in accent blue (`--ds-text-accent` / sky-400) to make the active sort dimension immediately visible.
 - Columns are organised into AG Grid column groups: ID, Price, Yield, Dividend, Classification, Fundamentals, Float, Ratings, Earnings, ETF Holdings, ETF % of Issue, ETF MV, ETF Deltas, ETF Aggregate.
 
+**AG Grid + server data (implementation notes):**
+- Sorting, column filters, and search are applied **server-side**: the grid’s sort and filter models are mirrored into React state and sent as `sort`, `order`, `search`, and `filter` (JSON) on `GET /api/securities`. Column filter changes are debounced (~300 ms) before updating state so typing in a filter popup does not spam the API.
+- **`getRowId`** uses each row’s database `id` so AG Grid can update `rowData` incrementally when a fetch completes. Without stable row ids, the grid treated every response as a full replace, which reset vertical scroll.
+- **`defaultColDef`**, **`defaultColGroupDef`**, **`rowClassRules`**, and the external-filter callbacks are **memoized** (`useMemo` / `useCallback`) so their references stay stable across React re-renders. Inline object literals on every render caused AG Grid’s React wrapper to call `updateGridOptions`, which closed open column-filter popups (“flash and dismiss”).
+- **Free tier:** displayed rows use a memoized slice (`displayedSecurities`) so the grid does not receive a new array reference on every render when capping at 50 rows.
+
 **Preset views** — each preset sets visible columns, default sort, and an optional AG Grid filter model:
 
 | Preset | Target User | Columns | Default Sort | Built-in Filter |
@@ -210,7 +216,6 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 | Baby Bonds | fi_type = "ETD" (Exchange-Traded Debt) |
 | Preferred Stock | security_type contains "Preferred" |
 | Callable Now | call_date is not blank AND call_date < today (external filter — ISO string comparison) |
-| Near Call (≤1yr) | 0 < years_until_call ≤ 1 |
 | Near Call (≤1yr) | 0 < years_until_call ≤ 1 |
 | Cumulative | is_cumulative = "Yes" |
 | NYSE Listed | exchange = "NYSE" OR "XNYS" |

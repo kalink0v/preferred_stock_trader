@@ -1,6 +1,6 @@
 # Architecture
 
-> Last updated: March 2026 (refresh tokens + idle session recovery)
+> Last updated: April 2026 (screener AG Grid stability; refresh tokens + idle session recovery)
 
 Preferred Stock Trader is a full-stack web application for screening, analyzing, and tracking preferred stocks and baby bonds. This document describes how the system is built and how the pieces fit together.
 
@@ -455,6 +455,10 @@ All financial math lives in `backend/calculations/` as pure Python functions wit
 ### Design Token System
 
 The frontend uses CSS custom properties prefixed with `--ds-*` (design system) defined in `frontend/src/styles/design-tokens.css`. All colors, spacing, and visual properties reference these tokens rather than raw Tailwind colors. This enables consistent dark/light theming and makes visual changes propagate globally.
+
+### Screener grid (AG Grid + server-backed rows)
+
+The `/screener` page uses AG Grid Community with **client-side UI** (filters, sort indicators) wired to **server-side** data: `GET /api/securities` receives sort, search, and a serialized filter model. The React layer uses **`getRowId`** keyed by security `id` and **stable memoized grid options** (`defaultColDef`, `rowClassRules`, external-filter callbacks) so routine re-renders and data refreshes do not reset scroll position or dismiss open filter popups. See `docs/PAGES_GUIDE.md` (Screener section) for the full behavioral notes.
 
 ### Structured Logging
 

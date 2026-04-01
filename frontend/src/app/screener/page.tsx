@@ -1667,10 +1667,52 @@ function ScreenerPageContent() {
   const sortColumnRef = useRef<string>("symbol");
   // Holds the active external-filter test function (for cross-column filters like Below Par).
   const externalFilterRef = useRef<((row: Security) => boolean) | null>(null);
+
+  // Stable AG Grid prop objects — must not be recreated on each render or AG Grid
+  // will call updateGridOptions internally, which dismisses any open filter popup.
+  const defaultColDef = useMemo(() => ({
+    sortable: true,
+    filter: true,
+    wrapHeaderText: true,
+    autoHeaderHeight: true,
+    cellClass: (p: CellClassParams<Security>) => {
+      const classes: string[] = [];
+      if (p.colDef.colId === sortColumnRef.current || p.colDef.field === sortColumnRef.current) {
+        classes.push("text-[var(--ds-text-accent)]");
+      }
+      return classes.join(" ") || undefined;
+    },
+  }), []); // sortColumnRef is a ref — always fresh at call time, safe with empty deps
+
+  const defaultColGroupDef = useMemo(() => ({
+    wrapHeaderText: true,
+    autoHeaderHeight: true,
+  }), []);
+
+  const rowClassRules = useMemo(() => ({
+    "bg-red-950/20": (params: RowClassParams<Security>) =>
+      Boolean(params.data?.price_stale),
+  }), []);
+
+  const isExternalFilterPresent = useCallback(
+    () => externalFilterRef.current !== null,
+    []
+  );
+
+  const doesExternalFilterPass = useCallback(
+    (params: { data: Security }) =>
+      externalFilterRef.current ? externalFilterRef.current(params.data) : true,
+    []
+  );
+
   const [total, setTotal] = useState(0);
   const [pages, setPages] = useState(1);
   const [limit, setLimit] = useState(50);
-  const staleVisibleCount = securities.filter((row) => row.price_stale).length;
+  const displayedSecurities = useMemo(
+    () => (isPro ? securities : securities.slice(0, 50)),
+    [isPro, securities]
+  );
+  const staleVisibleCount = displayedSecurities.filter((row) => row.price_stale).length;
 
   // T6E.5.3: AG Grid theme switches with app dark/light mode
   const [agTheme, setAgTheme] = useState("ag-theme-quartz");
@@ -2177,36 +2219,17 @@ function ScreenerPageContent() {
           <AgGridReact<Security>
             theme="legacy"
             columnDefs={COLUMN_DEFS}
-            rowData={isPro ? securities : securities.slice(0, 50)}
+            rowData={displayedSecurities}
+            getRowId={(params) => String(params.data?.id)}
             rowHeight={44}
-            rowClassRules={{
-              "bg-red-950/20": (params: RowClassParams<Security>) =>
-                Boolean(params.data?.price_stale),
-            }}
+            rowClassRules={rowClassRules}
             onGridReady={handleGridReady}
             onSortChanged={handleSortChanged}
             onFilterChanged={handleFilterChanged}
-            isExternalFilterPresent={() => externalFilterRef.current !== null}
-            doesExternalFilterPass={(params) =>
-              externalFilterRef.current ? externalFilterRef.current(params.data as Security) : true
-            }
-            defaultColDef={{
-              sortable: true,
-              filter: true,
-              wrapHeaderText: true,
-              autoHeaderHeight: true,
-              cellClass: (p: CellClassParams<Security>) => {
-                const classes: string[] = [];
-                if (p.colDef.colId === sortColumnRef.current || p.colDef.field === sortColumnRef.current) {
-                  classes.push("text-[var(--ds-text-accent)]");
-                }
-                return classes.join(" ") || undefined;
-              },
-            }}
-            defaultColGroupDef={{
-              wrapHeaderText: true,
-              autoHeaderHeight: true,
-            }}
+            isExternalFilterPresent={isExternalFilterPresent}
+            doesExternalFilterPass={doesExternalFilterPass}
+            defaultColDef={defaultColDef}
+            defaultColGroupDef={defaultColGroupDef}
             suppressCellFocus={true}
             domLayout="normal"
           />
