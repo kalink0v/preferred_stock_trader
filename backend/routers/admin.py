@@ -26,6 +26,7 @@ from jobs.backfill_dividends import backfill_dividend_history
 from jobs.backfill_price_history import backfill_price_history_52w
 from jobs.classify_news import classify_unprocessed_news
 from jobs.classify_sec_filings import classify_recent_sec_filings
+from jobs.dedupe_pff_etf_holdings import dedupe_pff_etf_holdings
 from jobs.fetch_benchmarks import fetch_and_store_benchmark_rates
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
 from jobs.fetch_earnings import fetch_and_store_earnings
@@ -75,6 +76,7 @@ _price_history_backfill_running: bool = False
 _benchmarks_fetch_running: bool = False
 _calculations_running: bool = False
 _earnings_fetch_running: bool = False
+_pff_holdings_dedupe_running: bool = False
 
 
 def _expected_data_date(today: date) -> date:
@@ -806,6 +808,78 @@ async def trigger_etf_holdings_fetch(
         already_running=already_running,
         message=" | ".join(parts) or "Nothing to do.",
     )
+
+
+class PffHoldingsDedupeResponse(BaseModel):
+    snapshot_dates_checked: int
+    duplicate_groups_found: int
+    rows_deleted: int
+    deleted_row_ids_sample: list[int]
+    duration_ms: int
+    message: str
+
+
+@router.post("/etf-holdings/dedupe-pff", response_model=PffHoldingsDedupeResponse)
+@limiter.limit("30/minute")
+async def trigger_pff_holdings_dedupe(
+    request: Request,
+    _: None = Depends(require_admin),
+) -> PffHoldingsDedupeResponse:
+    """
+    Scan PFF `etf_holdings` rows and delete duplicates for the same preferred
+    ticker within each snapshot_date. Keeps the matched row (security_id set)
+    when present, else the highest market_value, else lowest id.
+    Blocks until complete; 409 if a dedupe run is already in progress.
+    """
+    _ = request
+    global _pff_holdings_dedupe_running
+    if _pff_holdings_dedupe_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="PFF holdings deduplication is already running.",
+        )
+    _pff_holdings_dedupe_running = True
+    t0 = _time.monotonic()
+    try:
+        result = await dedupe_pff_etf_holdings()
+        duration_ms = int((_time.monotonic() - t0) * 1000)
+        await job_log.record(
+            "pff_holdings_dedupe",
+            "manual",
+            "ok",
+            {
+                "snapshot_dates_checked": result.snapshot_dates_checked,
+                "duplicate_groups_found": result.duplicate_groups_found,
+                "rows_deleted": result.rows_deleted,
+                "deleted_row_ids_sample": result.deleted_row_ids[:50],
+            },
+            duration_ms=duration_ms,
+        )
+        msg = (
+            f"Checked {result.snapshot_dates_checked} snapshot date(s); "
+            f"removed {result.rows_deleted} duplicate row(s) "
+            f"in {result.duplicate_groups_found} group(s)."
+        )
+        return PffHoldingsDedupeResponse(
+            snapshot_dates_checked=result.snapshot_dates_checked,
+            duplicate_groups_found=result.duplicate_groups_found,
+            rows_deleted=result.rows_deleted,
+            deleted_row_ids_sample=result.deleted_row_ids[:50],
+            duration_ms=duration_ms,
+            message=msg,
+        )
+    except Exception as exc:
+        await job_log.record(
+            "pff_holdings_dedupe",
+            "manual",
+            "error",
+            {},
+            duration_ms=int((_time.monotonic() - t0) * 1000),
+            error_message=str(exc),
+        )
+        raise
+    finally:
+        _pff_holdings_dedupe_running = False
 
 
 # ---------------------------------------------------------------------------
@@ -2538,6 +2612,7 @@ _SCHEDULER_JOB_TO_LOG_NAME: dict[str, str] = {
     "fetch_earnings_daily": "earnings_fetch",
     "fetch_news_5min": "news_fetch",
     "fetch_etf_holdings_daily": "etf_holdings_fetch",
+    "dedupe_pff_etf_holdings_weekdays": "pff_holdings_dedupe",
     "scout_news_publishers_daily": "news_scout",
     "classify_news_5min": "news_classify",
     "classify_sec_filings_30min": "sec_filings_classify",

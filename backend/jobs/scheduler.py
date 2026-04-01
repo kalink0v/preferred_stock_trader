@@ -27,6 +27,7 @@ from jobs.send_alert_emails import send_alert_emails
 from jobs.send_price_alerts import send_price_alerts
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
 from jobs.fetch_earnings import fetch_and_store_earnings
+from jobs.dedupe_pff_etf_holdings import dedupe_pff_etf_holdings
 from jobs.fetch_etf_holdings import fetch_and_store_all_tracked_etf_holdings
 from jobs.fetch_news import fetch_and_store_news
 from jobs.fetch_prices import fetch_and_store_prices_for_universe
@@ -57,6 +58,7 @@ _JOB_TIMEOUTS: dict[str, float] = {
     "ipo_scrape": 600.0,
     "send_alert_emails": 300.0,
     "send_price_alerts": 300.0,
+    "pff_holdings_dedupe": 120.0,
 }
 
 
@@ -292,6 +294,35 @@ async def run_scheduled_etf_holdings_fetch() -> None:
         },
         duration_ms=duration_ms,
         error_message=result.errors[0] if result.errors else None,
+    )
+
+
+async def run_scheduled_dedupe_pff_etf_holdings() -> None:
+    """Remove duplicate PFF holding rows per preferred ticker (per snapshot_date)."""
+    t0 = _time.monotonic()
+    try:
+        result = await _with_timeout(
+            dedupe_pff_etf_holdings(),
+            "pff_holdings_dedupe",
+        )
+    except asyncio.TimeoutError:
+        await job_log.record("pff_holdings_dedupe", "scheduled", "error", {}, error_message="Job timed out")
+        return
+    except Exception as exc:
+        await job_log.record("pff_holdings_dedupe", "scheduled", "error", {}, error_message=str(exc))
+        raise
+    duration_ms = int((_time.monotonic() - t0) * 1000)
+    await job_log.record(
+        "pff_holdings_dedupe",
+        "scheduled",
+        "ok",
+        {
+            "snapshot_dates_checked": result.snapshot_dates_checked,
+            "duplicate_groups_found": result.duplicate_groups_found,
+            "rows_deleted": result.rows_deleted,
+            "deleted_row_ids_sample": result.deleted_row_ids[:50],
+        },
+        duration_ms=duration_ms,
     )
 
 
@@ -825,15 +856,25 @@ def start_scheduler() -> None:
     has_fmp_key = _has_fmp_api_key()
     has_qol = _has_qol_credentials()
 
-    # ETF holdings daily: Mon-Fri at 6:00 AM ET. Use admin panel for manual runs.
+    # ETF holdings daily: Mon-Fri at 9:00 AM ET. Use admin panel for manual runs.
     _scheduler.add_job(
         run_scheduled_etf_holdings_fetch,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=6, minute=0, timezone=EASTERN_TZ),
+        trigger=CronTrigger(day_of_week="mon-fri", hour=9, minute=0, timezone=EASTERN_TZ),
         id="fetch_etf_holdings_daily",
         replace_existing=True,
         coalesce=True,
         max_instances=1,
         misfire_grace_time=600,
+    )
+    # PFF duplicate repair: Mon-Fri 10:15 AM ET (after daily ETF holdings fetch).
+    _scheduler.add_job(
+        run_scheduled_dedupe_pff_etf_holdings,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=10, minute=15, timezone=EASTERN_TZ),
+        id="dedupe_pff_etf_holdings_weekdays",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=300,
     )
 
     # QOL IPO scraper: Mon-Fri at 8:00 AM ET. Only runs if QOL credentials configured.
@@ -998,7 +1039,8 @@ def start_scheduler() -> None:
     qol_job = "scrape_ipo_listings_daily at 08:00 AM ET weekdays. " if has_qol else "(QOL IPO scraper disabled — no QOL credentials) "
     email_job = "send_alert_emails every 5 min at :05, send_price_alerts every 5 min at :02 (market hours). " if _has_resend_api_key() else "(Alert emails disabled — no RESEND_API_KEY) "
     logger.info(
-        "APScheduler started: %s%s%s%s(fetch_etf_holdings_daily at 06:00 AM ET weekdays, "
+        "APScheduler started: %s%s%s%s(fetch_etf_holdings_daily at 09:00 AM ET weekdays, "
+        "dedupe_pff_etf_holdings_weekdays at 10:15 AM ET weekdays, "
         "purge_job_logs_daily at 02:00 AM, freshness_monitor_market every 15 min "
         "Mon-Fri 9AM-4PM ET, freshness_monitor_hourly at :00 hourly.)",
         fmp_jobs,

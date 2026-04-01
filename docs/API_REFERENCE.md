@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: April 2026 (ETF holdings reduced to 5 scrapers-only: PFF, PGX, FPE, PGF, VRP — PFFA and all FMP-sourced funds removed; changelog + ETF Flows summary now include `increased_shares`/`decreased_shares`; holding-history deduplicates by date with matched-row preference; ex-dividend chart markers; screener `filter` param note; auth: refresh token rotation; revoked refresh reuse returns 401 without revoking other sessions)
+> Last updated: April 2026 (ETF holdings reduced to 5 scrapers-only: PFF, PGX, FPE, PGF, VRP — PFFA and all FMP-sourced funds removed; changelog + ETF Flows summary now include `increased_shares`/`decreased_shares`; holding-history deduplicates by date with matched-row preference; ex-dividend chart markers; screener `filter` param note; auth: refresh token rotation; revoked refresh reuse returns 401 without revoking other sessions; admin: `POST /api/admin/etf-holdings/dedupe-pff` + scheduler job `dedupe_pff_etf_holdings_weekdays`; admin endpoint count 46)
 
 All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
 
@@ -30,10 +30,10 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 12. [Yield Calculator (1 endpoint)](#yield-calculator)
 13. [Maps (1 endpoint)](#maps)
 14. [Groups (1 endpoint)](#groups)
-15. [Admin (45 endpoints)](#admin)
+15. [Admin (46 endpoints)](#admin)
 16. [Utility (3 endpoints)](#utility)
 
-**Total: 113 endpoints** (110 router + 3 utility)
+**Total: 114 endpoints** (111 router + 3 utility)
 
 ---
 
@@ -639,12 +639,13 @@ All endpoints require admin role. Organized by functional area.
 |--------|------|-------------|
 | GET | `/api/admin/data-quality` | Data quality dashboard: missing fields, stale prices, etc. |
 
-### ETF Holdings Admin (2 endpoints)
+### ETF Holdings Admin (3 endpoints)
 
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/admin/etf-holdings/status` | ETF holdings fetch status per ETF. |
 | POST | `/api/admin/etf-holdings/fetch` | Trigger ETF holdings fetch for specific ETFs. |
+| POST | `/api/admin/etf-holdings/dedupe-pff` | Repair duplicate PFF holding rows (same preferred ticker per snapshot). Blocks until complete; returns counts. Same logic as scheduled job `dedupe_pff_etf_holdings_weekdays`. |
 
 ### News Admin (7 endpoints)
 

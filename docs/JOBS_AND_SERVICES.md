@@ -1,6 +1,6 @@
 # Jobs and Services
 
-> Last updated: March 2026
+> Last updated: April 2026
 
 All scheduled background jobs and service modules in the backend. Jobs run via APScheduler (in-process, async). Services provide business logic and external API integration used by both jobs and route handlers.
 
@@ -14,7 +14,8 @@ All times are **Eastern Time (America/New_York)**. Jobs are registered in `backe
 
 | Job ID | Schedule | Condition | Timeout | Description |
 |--------|----------|-----------|---------|-------------|
-| `fetch_etf_holdings_daily` | Mon--Fri 6:00 AM | Always | 600s | Fetch holdings for 5 tracked preferred-stock ETFs |
+| `fetch_etf_holdings_daily` | Mon--Fri 9:00 AM | Always | 600s | Fetch holdings for 5 tracked preferred-stock ETFs |
+| `dedupe_pff_etf_holdings_weekdays` | Mon--Fri 10:15 AM | Always | 120s | Delete duplicate PFF rows per preferred ticker per snapshot (repair) |
 | `scrape_ipo_listings_daily` | Mon--Fri 8:00 AM | QOL credentials | 600s | Scrape QuantumOnline for new preferred/income IPOs |
 | `fetch_earnings_daily` | Mon--Fri 7:00 AM | FMP key | 600s | Fetch earnings calendar, update EPS fields |
 | `fetch_dividends_daily` | Mon--Fri 7:30 AM | FMP key | 600s | Fetch latest dividends for all securities |
@@ -39,7 +40,7 @@ Jobs are only registered when their required credentials are present at startup:
 | `LLM_API_KEY` set | news classify |
 | `QOL_USERNAME` + `QOL_PASSWORD` set | IPO scraper |
 | `RESEND_API_KEY` set | alert emails, price alerts |
-| Always registered | ETF holdings, job log purge, freshness monitors |
+| Always registered | ETF holdings fetch, PFF holdings dedupe repair, job log purge, freshness monitors |
 
 **`send_alert_emails`:** Loads only `news_articles` and `sec_filing_classifications` rows with `impact_level` in `('high','medium')`. For each event, it matches the row’s stored `impact_category` to Pro users’ `notify_*_categories` (or treats null/empty category lists as “all categories” at the user’s enabled impact toggles). Low-impact classified rows are never emailed by this job.
 
@@ -174,6 +175,15 @@ Fetches holdings for 5 tracked preferred-stock ETFs using official-site scrapers
 - `fallback` — tries direct first; if the result has no holdings **and** has errors, retries the full chain (httpx JSON → CSV → Playwright) via proxy
 
 No DB write occurs if holdings come back empty — the guard in `fetch_and_store_etf_holdings_snapshot` protects existing data.
+
+### dedupe_pff_etf_holdings_weekdays
+
+| | |
+|---|---|
+| **File** | `backend/jobs/dedupe_pff_etf_holdings.py` |
+| **Data flow** | Reads `etf_holdings` for `etf_symbol = PFF`, groups rows per `snapshot_date` by canonical preferred ticker (matched: `Security.symbol`; unmatched: `raw_ticker`), deletes extras |
+
+Keeps one row per ticker per snapshot: prefers matched rows (`security_id` set), then higher `market_value`, then lower `id`. Logs as `pff_holdings_dedupe` in `job_logs`. Manual repair: `POST /api/admin/etf-holdings/dedupe-pff` (same logic, blocking response). Admin **System Overview** scheduler table lists this job with standard Pause / Run Now / Edit schedule; **Run (sync)** on that row calls the blocking endpoint for immediate counts.
 
 ### scout_news_publishers_daily
 

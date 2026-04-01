@@ -483,9 +483,11 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 | **Tier** | Admin (middleware + RequireAdmin component) |
 | **Purpose** | Tabbed admin interface for managing securities, credit ratings, data quality, ETF holdings, news classification, SEC filing classification, job triggers, scheduler control, job logs, and user management. |
 
+**System Overview tab:** Table of all APScheduler jobs (cron, next run, last job-log result, Pause / Run Now / Edit schedule). Job `dedupe_pff_etf_holdings_weekdays` includes an extra **Run (sync)** action that calls `POST /api/admin/etf-holdings/dedupe-pff` and shows row counts inline.
+
 **Key components:** `RequireAdmin`, `AdminTabBar`, `Card`, `Table`, `Button`, `Input`, `Select`, `Textarea`, `Badge`, `SectionHeading`
 
-**Backend endpoints:** Extensive use of `/api/admin/*` endpoints (43 endpoints). See [API Reference](API_REFERENCE.md#admin).
+**Backend endpoints:** Extensive use of `/api/admin/*` — see [API Reference](API_REFERENCE.md#admin) for the current list (46 admin endpoints).
 
 ---
 

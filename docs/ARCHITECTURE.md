@@ -44,7 +44,7 @@ graph TB
     subgraph "Backend (FastAPI)"
         API[FastAPI Routers<br/>15 modules, 103 router endpoints]
         Auth[JWT Verification<br/>+ Tier Gating]
-        Scheduler[APScheduler<br/>14 cron jobs]
+        Scheduler[APScheduler<br/>up to ~15 cron jobs]
         Services[21 Service Modules]
     end
 
@@ -178,7 +178,8 @@ graph TB
 │   │   ├── fetch_earnings.py       # Daily 7:00 AM ET
 │   │   ├── fetch_news.py           # Every 5 min
 │   │   ├── fmp_parent_symbols.py   # COALESCE(common, preferred) FMP symbol list for news/SEC jobs
-│   │   ├── fetch_etf_holdings.py   # Daily 6:00 AM ET
+│   │   ├── fetch_etf_holdings.py   # Daily 9:00 AM ET (weekdays)
+│   │   ├── dedupe_pff_etf_holdings.py # PFF duplicate rows per snapshot (weekdays, after holdings fetch)
 │   │   ├── fetch_benchmarks.py     # Rates from FRED
 │   │   ├── classify_news.py        # Every 5 min (LLM classification)
 │   │   ├── classify_sec_filings.py # Every 30 min (market hours)

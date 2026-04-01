@@ -367,6 +367,7 @@ const EMPTY_NEW_SECURITY_FORM: NewSecurityForm = {
 
 const SCHEDULER_JOB_TO_LOG_NAME: Record<string, string> = {
   fetch_etf_holdings_daily: "etf_holdings_fetch",
+  dedupe_pff_etf_holdings_weekdays: "pff_holdings_dedupe",
   fetch_prices_market_hours: "price_fetch",
   fetch_earnings_daily: "earnings_fetch",
   fetch_dividends_daily: "dividend_fetch",
@@ -374,7 +375,12 @@ const SCHEDULER_JOB_TO_LOG_NAME: Record<string, string> = {
   scout_news_publishers_daily: "news_scout",
   classify_sec_filings_30min: "sec_filings_classify",
   classify_news_5min: "news_classify",
-  purge_old_job_logs_daily: "job_log_purge",
+  purge_job_logs_daily: "job_log_purge",
+  scrape_ipo_listings_daily: "ipo_scrape",
+  freshness_monitor_market: "freshness_monitor",
+  freshness_monitor_hourly: "freshness_monitor",
+  send_alert_emails_5min: "send_alert_emails",
+  send_price_alerts_5min: "send_price_alerts",
 };
 
 const stringOrNull = (value: string): string | null => {
@@ -682,6 +688,18 @@ export default function AdminPage() {
   const [scheduleEditorJobId, setScheduleEditorJobId] = useState<string | null>(null);
   const [scheduleEditorValue, setScheduleEditorValue] = useState("");
   const [scheduleEditorError, setScheduleEditorError] = useState<string | null>(null);
+
+  type PffHoldingsDedupeResponse = {
+    snapshot_dates_checked: number;
+    duplicate_groups_found: number;
+    rows_deleted: number;
+    deleted_row_ids_sample: number[];
+    duration_ms: number;
+    message: string;
+  };
+  const [pffDedupeRunning, setPffDedupeRunning] = useState(false);
+  const [pffDedupeResult, setPffDedupeResult] = useState<PffHoldingsDedupeResponse | null>(null);
+  const [pffDedupeError, setPffDedupeError] = useState<string | null>(null);
 
   useEffect(() => {
     const query = symbolInput.trim();
@@ -1383,6 +1401,30 @@ export default function AdminPage() {
     }
   };
 
+  const runPffHoldingsDedupe = async () => {
+    if (!authHeaders) {
+      setPffDedupeError("Your admin session is not ready.");
+      return;
+    }
+    setPffDedupeError(null);
+    setPffDedupeResult(null);
+    setPffDedupeRunning(true);
+    try {
+      const data = await apiPost<PffHoldingsDedupeResponse, void>(
+        "/api/admin/etf-holdings/dedupe-pff",
+        undefined,
+        { headers: authHeaders }
+      );
+      setPffDedupeResult(data);
+      await loadJobLog(0);
+      await loadSchedulerJobs();
+    } catch (err) {
+      setPffDedupeError(err instanceof Error ? err.message : "PFF dedupe failed.");
+    } finally {
+      setPffDedupeRunning(false);
+    }
+  };
+
   const runSchedulerAction = async (jobId: string, action: SchedulerJobAction) => {
     if (!authHeaders) {
       setSchedulerError("Your admin session is not ready.");
@@ -1764,7 +1806,25 @@ export default function AdminPage() {
                                 >
                                   Edit Schedule
                                 </Button>
+                                {job.job_id === "dedupe_pff_etf_holdings_weekdays" && (
+                                  <Button
+                                    type="button"
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => void runPffHoldingsDedupe()}
+                                    disabled={!canUseAdminApi || pffDedupeRunning}
+                                    className="text-xs"
+                                  >
+                                    {pffDedupeRunning ? "Running…" : "Run (sync)"}
+                                  </Button>
+                                )}
                               </div>
+                              {job.job_id === "dedupe_pff_etf_holdings_weekdays" && pffDedupeResult && (
+                                <p className="mt-1 text-xs text-[var(--ds-status-success)]">{pffDedupeResult.message}</p>
+                              )}
+                              {job.job_id === "dedupe_pff_etf_holdings_weekdays" && pffDedupeError && (
+                                <p className="mt-1 text-xs text-[var(--ds-status-error)]">{pffDedupeError}</p>
+                              )}
                             </Table.Cell>
                           </Table.Row>
                         );
