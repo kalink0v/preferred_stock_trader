@@ -81,7 +81,7 @@ function FeaturesGrid() {
       icon: "🏦",
       title: "ETF Holdings",
       description:
-        "Daily holdings data from 14 ETFs across 5 fund providers: iShares, Invesco, First Trust, and others. Know exactly which funds hold each security and at what weight.",
+        "Daily holdings data from 5 ETFs across 3 fund providers: iShares, Invesco, and First Trust. Know exactly which funds hold each security and at what weight.",
       href: "/etf-holdings",
       isPro: true,
     },

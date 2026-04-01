@@ -39,10 +39,9 @@ from services.fmp_service import FMPService, FMPServiceError
 from services.grouping import grouping_expression_for_dimension
 from services.yahoo_service import YahooFinanceService
 
-# Step 20.6: 14 ETFs for ETF Holdings columns (shares)
+# Actively tracked ETFs with scraper-sourced holdings data
 ETF_SYMBOLS = [
-    "PFF", "PGX", "FPE", "PGF", "VRP", "PSK", "PFXF", "PFFD",
-    "EPRF", "PFFA", "PFFV", "PFFR", "SPFF", "PFLD",
+    "PFF", "PGX", "FPE", "PGF", "VRP",
 ]
 ETF_HOLDING_COLUMNS = {f"etf_{s.lower()}" for s in ETF_SYMBOLS}
 
@@ -823,10 +822,10 @@ async def get_securities(
 
     data = []
     for row in rows:
-        # 7 base + 14 etf shares + 14 etf deltas = 35
+        # 7 base + 5 etf shares + 5 etf deltas = 17
         sec, price, calc, ex_dividend, dividend_amount, frp, cr, *etf_values = row
-        etf_shares_list = etf_values[:14]
-        etf_delta_list = etf_values[14:28] if len(etf_values) >= 28 else []
+        etf_shares_list = etf_values[:5]
+        etf_delta_list = etf_values[5:10] if len(etf_values) >= 10 else []
         d = SecurityResponse.model_validate(sec)
         d.last = _to_float(price.last) if price else None
         d.change_pct = _to_float(price.change_pct) if price else None

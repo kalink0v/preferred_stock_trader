@@ -14,7 +14,7 @@ All times are **Eastern Time (America/New_York)**. Jobs are registered in `backe
 
 | Job ID | Schedule | Condition | Timeout | Description |
 |--------|----------|-----------|---------|-------------|
-| `fetch_etf_holdings_daily` | Mon--Fri 6:00 AM | Always | 600s | Fetch holdings for 14 tracked preferred-stock ETFs |
+| `fetch_etf_holdings_daily` | Mon--Fri 6:00 AM | Always | 600s | Fetch holdings for 5 tracked preferred-stock ETFs |
 | `scrape_ipo_listings_daily` | Mon--Fri 8:00 AM | QOL credentials | 600s | Scrape QuantumOnline for new preferred/income IPOs |
 | `fetch_earnings_daily` | Mon--Fri 7:00 AM | FMP key | 600s | Fetch earnings calendar, update EPS fields |
 | `fetch_dividends_daily` | Mon--Fri 7:30 AM | FMP key | 600s | Fetch latest dividends for all securities |
@@ -163,10 +163,10 @@ Filings are queried per distinct `common_stock_symbol` when set, otherwise per p
 | | |
 |---|---|
 | **File** | `backend/jobs/fetch_etf_holdings.py` |
-| **Service** | `ishares_service`, `invesco_service`, `first_trust_service`, `FMPService` |
-| **Data flow** | ETF provider websites / FMP → `etf_holdings` table |
+| **Service** | `ishares_service`, `invesco_service`, `first_trust_service` |
+| **Data flow** | ETF provider websites → `etf_holdings` table |
 
-Fetches holdings for 14 tracked preferred-stock ETFs. **PFF** is loaded from the iShares website: `ishares_service` first uses **httpx** with a session warmup (HTML product page, then internal JSON `.ajax` + CSV for the snapshot date), with browser-like headers on API calls. If that fails (common on some datacenter IPs), it falls back to **headless Chromium (Playwright)** and optional persisted state at `backend/.ishares_browser_state.json`. Remaining ETFs use **FMP** (requires API key) except Invesco and First Trust tickers, which use Playwright-based scrapers.
+Fetches holdings for 5 tracked preferred-stock ETFs using official-site scrapers only. **PFF** is loaded from the iShares website: `ishares_service` first uses **httpx** with a session warmup (HTML product page, then internal JSON `.ajax` + CSV for the snapshot date), with browser-like headers on API calls. If that fails (common on some datacenter IPs), it falls back to **headless Chromium (Playwright)** and optional persisted state at `backend/.ishares_browser_state.json`. Invesco ETFs (PGX, PGF, VRP) and First Trust (FPE) use Playwright-based scrapers.
 
 **iShares proxy support:** `ishares_service` reads `ISHARES_PROXY_MODE` and `ISHARES_PROXY_URL` at runtime (lazy import from `config`). Three modes:
 - `off` (default) — direct fetch, existing behavior

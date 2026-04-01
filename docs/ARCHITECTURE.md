@@ -1,6 +1,6 @@
 # Architecture
 
-> Last updated: April 2026 (screener AG Grid stability; refresh tokens + idle session recovery)
+> Last updated: April 2026 (ETF holdings reduced to 5 scrapers-only: PFF PGX FPE PGF VRP — FMP removed from ETF fetch pipeline; screener AG Grid stability; refresh tokens + idle session recovery)
 
 Preferred Stock Trader is a full-stack web application for screening, analyzing, and tracking preferred stocks and baby bonds. This document describes how the system is built and how the pieces fit together.
 
@@ -382,6 +382,7 @@ graph LR
         FRED[FRED]
         SEC[SEC EDGAR]
         QOL[QuantumOnline]
+        Scrapers[ETF Provider Sites<br/>iShares · Invesco · First Trust]
     end
 
     subgraph "Scheduler Jobs"
@@ -409,7 +410,7 @@ graph LR
     FMP --> FN --> News
     News --> CN --> News
     SEC --> CF --> Filings
-    FMP --> FE2 --> ETF
+    Scrapers --> FE2 --> ETF
     FRED --> FB --> Rates
     Prices --> Metrics
     Dividends --> Metrics

@@ -30,6 +30,7 @@ from jobs.fetch_benchmarks import fetch_and_store_benchmark_rates
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
 from jobs.fetch_earnings import fetch_and_store_earnings
 from jobs.fetch_etf_holdings import (
+    ALL_SUPPORTED_ETF_SYMBOLS,
     ISHARES_ETF_SYMBOLS,
     INVESCO_ETF_SYMBOLS,
     FIRST_TRUST_ETF_SYMBOLS,
@@ -58,8 +59,8 @@ from services.data_freshness import check_data_freshness
 
 logger = logging.getLogger(__name__)
 
-# All ETFs sourced from our own scrapers (no FMP key needed)
-SCRAPER_ETF_SYMBOLS: list[str] = sorted(ISHARES_ETF_SYMBOLS | INVESCO_ETF_SYMBOLS | FIRST_TRUST_ETF_SYMBOLS)
+# All ETFs the system supports (official-site scrapers only)
+ALL_ADMIN_ETF_SYMBOLS: list[str] = sorted(ALL_SUPPORTED_ETF_SYMBOLS)
 
 # Track in-progress manual fetches to prevent duplicate concurrent runs
 _running_fetches: set[str] = set()
@@ -710,7 +711,7 @@ def _etf_source(symbol: str) -> str:
         return "invesco"
     if symbol in FIRST_TRUST_ETF_SYMBOLS:
         return "first_trust"
-    return "fmp"
+    return "unknown"
 
 
 @router.get("/etf-holdings/status", response_model=EtfHoldingsStatusResponse)
@@ -722,7 +723,7 @@ async def get_etf_holdings_status(
 ) -> Any:
     _ = request
     """
-    Return holdings status for every scraper-sourced ETF.
+    Return holdings status for every supported ETF (official-site scrapers only).
 
     'is_current' is true when the ETF has data for expected_date, which is the
     previous weekday — fund providers always publish the prior day's holdings.
@@ -731,7 +732,7 @@ async def get_etf_holdings_status(
     expected = _expected_data_date(today)
     entries: list[EtfStatusEntry] = []
 
-    for symbol in SCRAPER_ETF_SYMBOLS:
+    for symbol in ALL_ADMIN_ETF_SYMBOLS:
         latest_result = await db.execute(
             select(func.max(EtfHolding.snapshot_date)).where(
                 EtfHolding.etf_symbol == symbol
@@ -775,12 +776,12 @@ async def trigger_etf_holdings_fetch(
     Returns immediately — the fetch runs asynchronously. Poll
     GET /api/admin/etf-holdings/status to check when data arrives.
     """
-    requested = [s.strip().upper() for s in (body.etf_symbols or SCRAPER_ETF_SYMBOLS)]
-    invalid = [s for s in requested if s not in SCRAPER_ETF_SYMBOLS]
+    requested = [s.strip().upper() for s in (body.etf_symbols or ALL_ADMIN_ETF_SYMBOLS)]
+    invalid = [s for s in requested if s not in ALL_SUPPORTED_ETF_SYMBOLS]
     if invalid:
         raise HTTPException(
             status_code=400,
-            detail=f"Unknown scraper ETFs: {invalid}. Valid: {SCRAPER_ETF_SYMBOLS}",
+            detail=f"Unknown ETFs: {invalid}. Valid: {ALL_ADMIN_ETF_SYMBOLS}",
         )
 
     triggered: list[str] = []

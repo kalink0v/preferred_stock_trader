@@ -1,10 +1,14 @@
 """
 ETF holdings fetch and store job.
 
-PFF         → iShares/BlackRock website scraper (no API key required).
-PGX/PGF/VRP → Invesco website scraper via Playwright (no API key required).
-FPE         → First Trust website scraper via Playwright (no API key required).
-Others      → FMP API (requires FMP_API_KEY).
+Data sources (official-site scrapers only):
+
+  PFF              → iShares/BlackRock website scraper (no API key required).
+  PGX / PGF / VRP  → Invesco website scraper via Playwright (no API key required).
+  FPE              → First Trust website scraper via Playwright (no API key required).
+
+ETFs removed (FMP data was unreliable — future dates, incorrect holdings):
+  PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD
 """
 
 from __future__ import annotations
@@ -19,26 +23,27 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from config import settings
 from database import job_session_maker
 from models.etf_holding import EtfHolding
 from models.security import Security
 from services.circuit_breaker import CircuitBreaker
-from services.fmp_service import FMPService
 from services.ishares_service import ISHARES_ETF_CATALOG, fetch_ishares_holdings
 from services.invesco_service import INVESCO_ETF_CATALOG, fetch_invesco_holdings
 from services.first_trust_service import FIRST_TRUST_ETF_CATALOG, fetch_first_trust_holdings
 
 logger = logging.getLogger(__name__)
 
-# ETFs sourced from the iShares website scraper (no FMP key required)
+# Official-site scrapers
 ISHARES_ETF_SYMBOLS: frozenset[str] = frozenset(ISHARES_ETF_CATALOG.keys())
-
-# ETFs sourced from the Invesco website scraper (no FMP key required)
 INVESCO_ETF_SYMBOLS: frozenset[str] = frozenset(INVESCO_ETF_CATALOG.keys())
-
-# ETFs sourced from the First Trust website scraper (no FMP key required)
 FIRST_TRUST_ETF_SYMBOLS: frozenset[str] = frozenset(FIRST_TRUST_ETF_CATALOG.keys())
+
+SCRAPER_ETF_SYMBOLS: frozenset[str] = (
+    ISHARES_ETF_SYMBOLS | INVESCO_ETF_SYMBOLS | FIRST_TRUST_ETF_SYMBOLS
+)
+
+# All supported ETF symbols (scrapers only; FMP sources removed as unreliable)
+ALL_SUPPORTED_ETF_SYMBOLS: frozenset[str] = SCRAPER_ETF_SYMBOLS
 
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
 _invesco_circuit = CircuitBreaker(
@@ -91,6 +96,7 @@ def _shares_to_int(value: float | None) -> int | None:
 
 
 def _security_symbol_aliases(symbol: str) -> list[str]:
+    """Return all lookup aliases for a DB security symbol (handles dash/dot variants)."""
     aliases = [candidate.upper() for candidate in FMPService._candidate_symbols(symbol)]
     primary_fmp = FMPService._primary_fmp_symbol(symbol).strip().upper()
     aliases.append(primary_fmp.replace("-", "."))
@@ -115,16 +121,16 @@ def _normalize_cusip_key(value: str | None) -> str:
 
 async def _fetch_holdings_for_etf(
     etf_symbol: str,
-    fmp_service: FMPService | None,
     *,
     bypass_circuit_breaker: bool = False,
 ) -> tuple[list[Any], str, date | None]:
     """
-    Fetch holdings for one ETF from the appropriate source.
+    Fetch holdings for one ETF from the appropriate scraper source.
 
     Returns (holdings, source_tag, snapshot_date_override).
-    snapshot_date_override is set when the source reports the official date;
-    None means the caller should use the scheduled date.
+    snapshot_date_override is the date reported by the fund provider (or None → caller uses scheduled date).
+
+    Raises RuntimeError for unsupported ETF symbols.
     """
     if etf_symbol in ISHARES_ETF_SYMBOLS:
         fetch_result = fetch_ishares_holdings(etf_symbol)
@@ -166,10 +172,10 @@ async def _fetch_holdings_for_etf(
         _first_trust_circuit.record_success()
         return fetch_result.holdings, "first_trust", fetch_result.snapshot_date
 
-    if fmp_service is None:
-        raise RuntimeError("FMP_API_KEY is required for non-scraper ETFs.")
-    holdings = fmp_service.fetch_etf_holdings(etf_symbol)
-    return holdings, "fmp", None
+    raise RuntimeError(
+        f"{etf_symbol} is not supported. "
+        f"Supported ETFs: {sorted(ALL_SUPPORTED_ETF_SYMBOLS)}"
+    )
 
 
 def get_scraper_circuit_status() -> dict[str, dict[str, Any]]:
@@ -185,33 +191,27 @@ async def fetch_and_store_etf_holdings_snapshot(
     etf_symbol: str = "PFF",
     snapshot_date: date | None = None,
     session_maker: async_sessionmaker = job_session_maker,
-    fmp_service: FMPService | None = None,
     bypass_circuit_breaker: bool = False,
 ) -> EtfHoldingsStoreResult:
     """
     Fetch and upsert one ETF's holdings snapshot.
 
-    PFF → iShares scraper (snapshot date comes from iShares response).
-    Others → FMP API.
+    Snapshot date precedence:
+      1. Date returned by the scraper (fund provider's reported date).
+      2. Caller-supplied snapshot_date.
+      3. date.today() as last resort.
+
     All unmatched holdings are stored with security_id=None and raw fields.
     """
     normalized_etf = etf_symbol.strip().upper()
     if not normalized_etf:
         raise ValueError("etf_symbol is required.")
 
-    _no_fmp_needed = (
-        normalized_etf in ISHARES_ETF_SYMBOLS
-        or normalized_etf in INVESCO_ETF_SYMBOLS
-        or normalized_etf in FIRST_TRUST_ETF_SYMBOLS
-    )
-    service: FMPService | None = fmp_service or (None if _no_fmp_needed else FMPService())
     holdings, source_tag, date_override = await _fetch_holdings_for_etf(
         normalized_etf,
-        service,
         bypass_circuit_breaker=bypass_circuit_breaker,
     )
 
-    # Use the source-reported date for iShares; fall back to caller-supplied or today
     resolved_snapshot_date = date_override or snapshot_date or date.today()
 
     result = EtfHoldingsStoreResult(
@@ -390,17 +390,15 @@ async def fetch_and_store_all_tracked_etf_holdings(
     snapshot_date: date | None = None,
     etf_symbols: list[str] | None = None,
     session_maker: async_sessionmaker = job_session_maker,
-    fmp_service: FMPService | None = None,
 ) -> EtfHoldingsBulkStoreResult:
     """
-    Fetch and store holdings for all tracked ETFs.
+    Fetch and store holdings for all supported ETFs (scraper sources only).
 
-    iShares ETFs (PFF), Invesco ETFs (PGX, PGF, VRP), and First Trust ETFs (FPE)
-    are always fetched regardless of FMP key.  FMP-sourced ETFs are skipped if
-    FMP_API_KEY is not configured.
+    Supported: PFF (iShares), PGX / PGF / VRP (Invesco), FPE (First Trust).
+    All other ETFs are unsupported and will raise an error.
     """
     resolved_snapshot_date = snapshot_date or date.today()
-    symbols = etf_symbols or list(FMPService.TRACKED_ETF_SYMBOLS)
+    symbols = etf_symbols or sorted(ALL_SUPPORTED_ETF_SYMBOLS)
     normalized_symbols: list[str] = []
     seen: set[str] = set()
     for symbol in symbols:
@@ -417,28 +415,12 @@ async def fetch_and_store_all_tracked_etf_holdings(
     if not normalized_symbols:
         return bulk
 
-    has_fmp_key = bool((settings.fmp_api_key or "").strip())
-    service = fmp_service or (FMPService() if has_fmp_key else None)
-
     for etf_symbol in normalized_symbols:
-        # Skip FMP-sourced ETFs when no FMP key is available
-        _scraper_sourced = (
-            etf_symbol in ISHARES_ETF_SYMBOLS
-            or etf_symbol in INVESCO_ETF_SYMBOLS
-            or etf_symbol in FIRST_TRUST_ETF_SYMBOLS
-        )
-        if not _scraper_sourced and not has_fmp_key:
-            logger.info("Skipping %s: FMP_API_KEY not configured.", etf_symbol)
-            bulk.failed_etfs += 1
-            bulk.errors.append(f"{etf_symbol}: skipped — FMP_API_KEY not configured")
-            continue
-
         try:
             result = await fetch_and_store_etf_holdings_snapshot(
                 etf_symbol=etf_symbol,
                 snapshot_date=resolved_snapshot_date,
                 session_maker=session_maker,
-                fmp_service=service,
             )
         except Exception as exc:
             logger.exception("Failed to fetch/store holdings for %s: %s", etf_symbol, exc)

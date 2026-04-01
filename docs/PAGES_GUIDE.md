@@ -1,6 +1,6 @@
 # Pages Guide
 
-> Last updated: April 2026 (news chart markers wire-service filter; ex-div chart markers on security/stock detail; screener AG Grid + React integration notes)
+> Last updated: April 2026 (ETF Flows dashboard widget; ETF Holdings page: search filter, 4-mode tabs, time-series chart panel, cross-ETF panel, weekly digest, changelog)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -64,9 +64,9 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 |---|---|
 | **File** | `frontend/src/app/page.tsx` |
 | **Tier** | Public (unauthenticated → landing) / Free (authenticated → dashboard) |
-| **Purpose** | Marketing landing page for visitors; interactive dashboard for logged-in users showing benchmark charts, market breadth, benchmark rates, top movers, upcoming dividends, earnings, economic events, and benchmark rates. Pro users also see market-moving news, latest news, and a Home SEC filings panel. |
+| **Purpose** | Marketing landing page for visitors; interactive dashboard for logged-in users showing benchmark charts, market breadth, ETF flows widget, top movers, upcoming dividends, earnings, economic events. Pro users also see market-moving news, latest news, and a Home SEC filings panel. |
 
-**Key components:** `LandingPage`, `WelcomeBanner`, `HomeSecFilingsPanel`, `Card`, `Badge`, `Table`, `StatDisplay`
+**Key components:** `LandingPage`, `WelcomeBanner`, `HomeSecFilingsPanel`, `DashboardEtfFlows`, `Card`, `Badge`, `Table`, `StatDisplay`
 
 **Backend endpoints:**
 - `GET /api/securities/breadth`
@@ -75,14 +75,14 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 - `GET /api/securities/top?category=unusual_volume`
 - `GET /api/dividends/upcoming`
 - `GET /api/calendar/earnings`
-- `GET /api/benchmarks`
 - `GET /api/economic-calendar`
+- `GET /api/dashboard/etf-flows-summary` (Auth required)
 - `GET /api/sec-filings/impact-feed` (Pro only)
 - `GET /api/news/market-moving` (Pro only)
 
 **Dashboard layout:**
 - **Row 1** — Three equal-width benchmark cards (`PFF`, `SPY`, `TLT`) with 3-month OHLCV charts and per-day volume bars.
-- **Row 2** — `Market Breadth · DB Preferred Universe` takes two-thirds of the row; `Benchmark Rates` takes one-third. The benchmark widget hides empty rows, so only populated benchmarks render.
+- **Row 2** — `Market Breadth · DB Preferred Universe` takes one-third (left); `ETF Flows` widget takes two-thirds (right). The ETF Flows widget shows cross-ETF activity summary (adds/removes/increases/decreases, top movers, consensus signals) since the previous snapshot.
 - **Row 3** — Three top-mover cards: gainers, losers, unusual volume.
 - **Row 4** — Three equal-width event cards in this order: `Economic Calendar`, `Nearest Ex-Dividend`, `Nearest Earnings`.
 - **Row 5** — Pro-only `News & Filings` row: `Market-Moving Alerts`, `SEC Filings`, and `Latest News`.
@@ -396,14 +396,23 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 |---|---|
 | **File** | `frontend/src/app/etf-holdings/page.tsx` |
 | **Tier** | Pro (middleware auth + RequireAuth + PaywallOverlay) |
-| **Purpose** | Browse holdings for 14 tracked preferred-stock ETFs. Supports date selection and a compare mode that highlights share-count changes between two snapshots. |
+| **Purpose** | Browse holdings for 5 tracked preferred-stock ETFs (PFF, PGX, FPE, PGF, VRP). Four modes: Holdings (with search/filter), Compare (two-date diff), Weekly Summary (5-day digest), and Changelog (collapsible daily timeline). Holdings rows include drill-down chart icon (time-series panel) and cross-ETF icon (position across all ETFs). |
 
-**Key components:** `RequireAuth`, `PaywallOverlay`, `Card`, `Table`, `Select`, `Badge`, `Button`
+**Key components:** `RequireAuth`, `PaywallOverlay`, `HoldingTimeSeriesChart`, `CrossEtfView`, `Card`, `Table`, `Input`, `Select`, `Badge`, `Button`
+
+**Page modes:**
+- **Holdings** — holdings table with optional `search` filter (debounced 300ms), share-delta vs previous snapshot, chart and cross-ETF drill-down icons per row.
+- **Compare** — two date pickers, runs `compare` endpoint, filter chips by change type.
+- **Weekly** — 5-day activity digest: `added`/`removed` show security counts; `increased`/`decreased` show **total share volumes** (sum of `shares_delta` across all matching holdings). Top 20 biggest movers deduped by symbol across days. Selected mode persists when switching ETFs.
+- **Changelog** — collapsible day-by-day timeline of adds, removes, top increases/decreases.
 
 **Backend endpoints:**
-- `GET /api/etf-holdings/{etf_symbol}?date=...&sort=...&order=...`
+- `GET /api/etf-holdings/{etf_symbol}?date=...&sort=...&order=...&search=...`
 - `GET /api/etf-holdings/{etf_symbol}/dates`
 - `GET /api/etf-holdings/{etf_symbol}/compare?date_a=...&date_b=...`
+- `GET /api/etf-holdings/{etf_symbol}/holding-history/{symbol}` (chart panel)
+- `GET /api/etf-holdings/security/{symbol}` (cross-ETF panel)
+- `GET /api/etf-holdings/{etf_symbol}/changelog?days=...` (weekly + changelog modes)
 
 ---
 

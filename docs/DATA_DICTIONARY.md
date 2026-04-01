@@ -1,6 +1,6 @@
 # Data Dictionary
 
-> Last updated: March 2026 (users: `subscription_valid_until` semantics)
+> Last updated: April 2026 (etf_holdings: 5 scrapers-only — PFF, PGX, FPE, PGF, VRP; FMP source removed; users: `subscription_valid_until` semantics)
 
 All PostgreSQL 16 database models defined in `backend/models/`. Each table is documented with column name, SQL type, nullability, default value, constraints, and description.
 
@@ -471,7 +471,10 @@ Classified SEC filings. One row per filing, keyed by `filing_url`.
 
 Daily snapshots of ETF constituent holdings. Unmatched holdings (not in our securities table) are stored with `security_id = NULL` and raw fields for display.
 
-**PFF (iShares):** Rows are ingested via `ishares_service` (`source` remains `ishares` in the database). The service hits BlackRock’s internal JSON endpoint for full CUSIP/ISIN when possible; the **job** does not use FMP for PFF. Implementation: httpx session to the product page plus `.ajax` requests, with **Playwright** as a last resort if the site returns HTTP 403 from the server IP.
+**Data sources — all 5 tracked ETFs use official-site scrapers only (no FMP):**
+- **PFF** (iShares): ingested via `ishares_service` (`source = 'ishares'`). Hits BlackRock’s internal JSON endpoint for full CUSIP/ISIN; falls back to Playwright (headless Chromium) if the site returns HTTP 403.
+- **PGX, PGF, VRP** (Invesco): Playwright-based scraper via `invesco_service` (`source = 'invesco'`).
+- **FPE** (First Trust): Playwright-based scraper via `first_trust_service` (`source = 'first_trust'`).
 
 | Column | Type | Null | Default | Constraints | Description |
 |--------|------|------|---------|-------------|-------------|

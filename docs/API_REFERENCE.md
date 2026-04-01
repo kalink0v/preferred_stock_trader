@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: April 2026 (ex-dividend chart markers endpoint; screener `filter` param note; auth: refresh tokens, `/api/auth/refresh`, short-lived access JWT + `expires_in` on confirm-checkout)
+> Last updated: April 2026 (ETF holdings reduced to 5 scrapers-only: PFF, PGX, FPE, PGF, VRP — PFFA and all FMP-sourced funds removed; changelog + ETF Flows summary now include `increased_shares`/`decreased_shares`; holding-history deduplicates by date with matched-row preference; ex-dividend chart markers; screener `filter` param note; auth: refresh tokens, short-lived access JWT)
 
 All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
 
@@ -16,13 +16,13 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 
 ## Table of Contents
 
-1. [Dashboard (9 endpoints)](#dashboard)
+1. [Dashboard (10 endpoints)](#dashboard)
 2. [Auth (13 endpoints)](#auth)
 3. [Billing (4 endpoints)](#billing)
 4. [Securities (6 endpoints)](#securities)
 5. [Comments (4 endpoints)](#comments)
 6. [Calculations (1 endpoint)](#calculations)
-7. [ETF Holdings (3 endpoints)](#etf-holdings)
+7. [ETF Holdings (7 endpoints)](#etf-holdings)
 8. [Portfolios (8 endpoints)](#portfolios)
 9. [Price Alerts (4 endpoints)](#price-alerts)
 10. [News (3 endpoints)](#news)
@@ -33,7 +33,7 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 15. [Admin (45 endpoints)](#admin)
 16. [Utility (3 endpoints)](#utility)
 
-**Total: 108 endpoints** (105 router + 3 utility)
+**Total: 113 endpoints** (110 router + 3 utility)
 
 ---
 
@@ -53,6 +53,7 @@ Router prefix: `/api` | Tag: `dashboard` | File: `backend/routers/dashboard.py`
 | GET | `/api/calendar/economic` | None | Monthly economic calendar grouped by date for Calendars page |
 | GET | `/api/benchmarks` | None | Latest benchmark rates in dashboard order (SOFR, SOFR3M, TY5Y, TY10Y, PRIME when present) |
 | GET | `/api/economic-calendar` | None | Upcoming macro economic events for the Home dashboard widget |
+| GET | `/api/dashboard/etf-flows-summary` | Auth | Cross-ETF activity summary for the ETF Flows home widget |
 
 ### Parameters
 
@@ -371,13 +372,16 @@ Router prefix: `/api` | Tag: `calculations` | File: `backend/routers/calculation
 
 Router prefix: `/api/etf-holdings` | Tag: `etf-holdings` | File: `backend/routers/etf_holdings.py`
 
-Tracked ETFs: PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD
+Tracked ETFs: **PFF, PGX, FPE, PGF, VRP** (official-site scrapers only — iShares, Invesco, First Trust)
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/api/etf-holdings/{etf_symbol}` | Pro | Holdings list for a specific ETF on a given date. |
+| GET | `/api/etf-holdings/{etf_symbol}` | Pro | Holdings list for a specific ETF on a given date. Supports optional `search` filter. |
 | GET | `/api/etf-holdings/{etf_symbol}/dates` | Pro | Available snapshot dates for an ETF. |
 | GET | `/api/etf-holdings/{etf_symbol}/compare` | Pro | Compare holdings between two snapshot dates. |
+| GET | `/api/etf-holdings/{etf_symbol}/holding-history/{symbol}` | Pro | Time-series of shares/weight/market_value for one security within one ETF. |
+| GET | `/api/etf-holdings/security/{symbol}` | Pro | Cross-ETF view: position of a security across all 5 tracked ETFs. |
+| GET | `/api/etf-holdings/{etf_symbol}/changelog` | Pro | Daily changelog: adds, removes, top increases/decreases per day. |
 
 ### Parameters
 
@@ -388,6 +392,27 @@ Tracked ETFs: PFF, PGX, FPE, PGF, VRP, PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, 
 | `date` | query date | latest | Snapshot date (YYYY-MM-DD) |
 | `sort` | query string | `"weight_pct"` | Column to sort by |
 | `order` | query string | `"desc"` | `asc` or `desc` |
+| `search` | query string | — | Filter by symbol or company name (case-insensitive) |
+
+**GET /api/etf-holdings/{etf_symbol}/holding-history/{symbol}**
+
+Returns `{ etf_symbol, security_symbol, data: [{ date, shares, weight_pct, market_value }] }` ordered oldest-first. The symbol lookup is case-insensitive (`func.upper`), supporting preferred-stock tickers like `BApA`, `WFCpL`. When multiple rows exist for the same date (matched + legacy unmatched), the matched row (`security_id IS NOT NULL`) takes priority — duplicates are eliminated before returning.
+
+**GET /api/etf-holdings/security/{symbol}**
+
+Returns `{ security_symbol, company_name, etfs: [{ etf_symbol, etf_name, shares, weight_pct, shares_prev, shares_delta, latest_date }] }`.
+
+**GET /api/etf-holdings/{etf_symbol}/changelog**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `days` | query int | `10` | Number of most-recent days to include (max 30) |
+
+Returns `{ etf_symbol, entries: [{ date, prev_date, added, removed, top_increases, top_decreases, summary }] }` where `summary` includes `added_count`, `removed_count`, `increased_count`, `decreased_count`, `increased_shares` (total shares gained), and `decreased_shares` (total shares lost).
+
+**GET /api/dashboard/etf-flows-summary**
+
+Returns `{ report_date, prev_date, net_activity: { added, removed, increased, decreased, increased_shares, decreased_shares }, top_movers: [{ symbol, company_name, etf_symbol, shares_delta, direction }], consensus: [{ symbol, company_name, accumulating_etfs, reducing_etfs, net_direction }] }`. `increased` / `decreased` are security counts; `increased_shares` / `decreased_shares` are total share volumes.
 
 ---
 
