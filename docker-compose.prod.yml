@@ -74,6 +74,8 @@ services:
       APP_URL: ${APP_URL:-https://localhost}
       QOL_USERNAME: ${QOL_USERNAME:-}
       QOL_PASSWORD: ${QOL_PASSWORD:-}
+      ISHARES_PROXY_URL: ${ISHARES_PROXY_URL:-}
+      ISHARES_PROXY_MODE: ${ISHARES_PROXY_MODE:-off}
       PORT: 8000
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3); sys.exit(0)"]
