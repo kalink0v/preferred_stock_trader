@@ -5,11 +5,11 @@ Milestone 22: Powers the ETF Holdings page. Holdings list, available dates, and 
 """
 
 from datetime import date
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import case, func, literal, select
+from sqlalchemy import case, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user, require_tier
@@ -20,10 +20,10 @@ from models.price import Price
 from models.security import Security
 from models.user import User
 
-# 14 tracked preferred-stock ETFs (must match DATA_DICTIONARY.md and fmp_service.TRACKED_ETF_SYMBOLS)
+# Tracked preferred-stock ETFs with active data feeds (official-site scrapers only).
+# Removed (FMP data unreliable): PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD
 TRACKED_ETF_SYMBOLS = (
-    "PFF", "PGX", "FPE", "PGF", "VRP", "PSK", "PFXF", "PFFD",
-    "EPRF", "PFFA", "PFFV", "PFFR", "SPFF", "PFLD",
+    "PFF", "PGX", "FPE", "PGF", "VRP",
 )
 
 router = APIRouter(prefix="/api/etf-holdings", tags=["etf-holdings"])
@@ -71,6 +71,7 @@ async def get_etf_holdings(
     date_param: date | None = Query(None, alias="date", description="Snapshot date (YYYY-MM-DD). Defaults to most recent."),
     sort: str = Query("weight_pct", description="Column to sort by"),
     order: str = Query("desc", description="asc or desc"),
+    search: str | None = Query(None, description="Filter by symbol or company name (case-insensitive)"),
     db: AsyncSession = Depends(get_db),
     _current_user: User = Depends(require_tier("pro")),
 ) -> HoldingsResponse:
@@ -204,6 +205,15 @@ async def get_etf_holdings(
             .where(
                 EtfHolding.etf_symbol == normalized,
                 EtfHolding.snapshot_date == snapshot_date,
+            )
+        )
+
+    if search:
+        pattern = f"%{search}%"
+        q = q.where(
+            or_(
+                resolved_symbol.ilike(pattern),
+                resolved_name.ilike(pattern),
             )
         )
 
@@ -423,3 +433,365 @@ async def compare_etf_holdings(
         unchanged=sum(1 for r in rows if r.change == "unchanged"),
         data=rows,
     )
+
+
+# ---------------------------------------------------------------------------
+# Step 1.2: GET /api/etf-holdings/{etf_symbol}/holding-history/{symbol}
+# ---------------------------------------------------------------------------
+
+class HoldingHistoryPoint(BaseModel):
+    date: str
+    shares: int | None
+    weight_pct: float | None
+    market_value: float | None
+
+
+class HoldingHistoryResponse(BaseModel):
+    etf_symbol: str
+    security_symbol: str
+    data: list[HoldingHistoryPoint]
+
+
+@router.get("/{etf_symbol}/holding-history/{symbol}", response_model=HoldingHistoryResponse)
+async def get_holding_history(
+    etf_symbol: str,
+    symbol: str,
+    db: AsyncSession = Depends(get_db),
+    _current_user: User = Depends(require_tier("pro")),
+) -> HoldingHistoryResponse:
+    """Time-series of shares/weight/market_value for one security within one ETF."""
+    normalized = _normalize_etf(etf_symbol)
+    if not normalized:
+        raise HTTPException(status_code=404, detail="ETF symbol not found.")
+
+    sym = symbol.strip().upper()
+
+    # Matched holdings store no raw_ticker (it's NULL), so we must compare
+    # Security.symbol case-insensitively since preferred tickers use lowercase 'p'
+    # (e.g. 'BApA' in securities vs 'BAPA' from the uppercase normalisation above).
+    # Also include security_id so we can prefer matched rows when deduplicating.
+    q = (
+        select(
+            EtfHolding.snapshot_date,
+            EtfHolding.shares,
+            EtfHolding.weight_pct,
+            EtfHolding.market_value,
+            EtfHolding.security_id,
+        )
+        .select_from(EtfHolding)
+        .outerjoin(Security, Security.id == EtfHolding.security_id)
+        .where(
+            EtfHolding.etf_symbol == normalized,
+            or_(
+                func.upper(Security.symbol) == sym,
+                EtfHolding.raw_ticker == sym,
+            ),
+        )
+        .order_by(EtfHolding.snapshot_date.asc())
+    )
+    result = await db.execute(q)
+    rows = result.all()
+
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"No holdings found for {sym} in {normalized}.")
+
+    # Deduplicate by date: if an old unmatched row (security_id=None) and a newer
+    # matched row (security_id set) both exist for the same date, keep the matched one.
+    seen: dict[str, Any] = {}
+    for row in rows:
+        d = row.snapshot_date.isoformat()
+        if d not in seen or (row.security_id is not None and seen[d].security_id is None):
+            seen[d] = row
+
+    data = [
+        HoldingHistoryPoint(
+            date=d,
+            shares=row.shares,
+            weight_pct=float(row.weight_pct) if row.weight_pct is not None else None,
+            market_value=float(row.market_value) if row.market_value is not None else None,
+        )
+        for d, row in sorted(seen.items())
+    ]
+    return HoldingHistoryResponse(etf_symbol=normalized, security_symbol=sym, data=data)
+
+
+# ---------------------------------------------------------------------------
+# Step 1.3: GET /api/etf-holdings/security/{symbol}  — cross-ETF view
+# ---------------------------------------------------------------------------
+
+class CrossEtfEntry(BaseModel):
+    etf_symbol: str
+    etf_name: str
+    shares: int | None
+    weight_pct: float | None
+    shares_prev: int | None
+    shares_delta: int | None
+    latest_date: str
+
+
+class CrossEtfResponse(BaseModel):
+    security_symbol: str
+    company_name: str
+    etfs: list[CrossEtfEntry]
+
+
+ETF_NAMES: dict[str, str] = {
+    "PFF": "iShares Preferred & Income Securities ETF",
+    "PGX": "Invesco Preferred ETF",
+    "FPE": "First Trust Preferred Securities & Income ETF",
+    "PGF": "Invesco Financial Preferred ETF",
+    "VRP": "Invesco Variable Rate Preferred ETF",
+}
+
+
+@router.get("/security/{symbol}", response_model=CrossEtfResponse)
+async def get_cross_etf_view(
+    symbol: str,
+    db: AsyncSession = Depends(get_db),
+    _current_user: User = Depends(require_tier("pro")),
+) -> CrossEtfResponse:
+    """Cross-ETF view: position of a security across all 14 tracked ETFs."""
+    sym = symbol.strip().upper()
+
+    # For each ETF, get the latest snapshot date and that security's position.
+    # Also grab the previous snapshot date shares for delta.
+
+    # Subquery: latest snapshot date per ETF
+    latest_per_etf_sq = (
+        select(
+            EtfHolding.etf_symbol,
+            func.max(EtfHolding.snapshot_date).label("latest_date"),
+        )
+        .where(EtfHolding.etf_symbol.in_(TRACKED_ETF_SYMBOLS))
+        .group_by(EtfHolding.etf_symbol)
+        .subquery()
+    )
+
+    resolved_name = case(
+        (Security.company_name.isnot(None), Security.company_name),
+        else_=EtfHolding.raw_name,
+    ).label("company_name")
+
+    # Latest holdings for this symbol (case-insensitive match for preferred tickers like BApA)
+    q_latest = (
+        select(
+            EtfHolding.etf_symbol,
+            EtfHolding.shares,
+            EtfHolding.weight_pct,
+            EtfHolding.snapshot_date,
+            resolved_name,
+        )
+        .select_from(EtfHolding)
+        .join(latest_per_etf_sq, (latest_per_etf_sq.c.etf_symbol == EtfHolding.etf_symbol) & (latest_per_etf_sq.c.latest_date == EtfHolding.snapshot_date))
+        .outerjoin(Security, Security.id == EtfHolding.security_id)
+        .where(
+            or_(
+                func.upper(Security.symbol) == sym,
+                EtfHolding.raw_ticker == sym,
+            )
+        )
+    )
+    result_latest = await db.execute(q_latest)
+    latest_rows = {row.etf_symbol: row for row in result_latest.all()}
+
+    if not latest_rows:
+        raise HTTPException(status_code=404, detail=f"Symbol '{sym}' not found in any tracked ETF.")
+
+    # Get company name (from first matched row)
+    first_row = next(iter(latest_rows.values()))
+    company_name = _truncate_company_name(first_row.company_name)
+
+    # For each ETF that has this security, find the prev snapshot date and shares
+    entries: list[CrossEtfEntry] = []
+    for etf_sym, row in sorted(latest_rows.items()):
+        # Prev snapshot for delta
+        r_prev_date = await db.execute(
+            select(func.max(EtfHolding.snapshot_date)).where(
+                EtfHolding.etf_symbol == etf_sym,
+                EtfHolding.snapshot_date < row.snapshot_date,
+            )
+        )
+        prev_date = r_prev_date.scalar_one_or_none()
+
+        shares_prev: int | None = None
+        if prev_date is not None:
+            r_prev = await db.execute(
+                select(EtfHolding.shares)
+                .select_from(EtfHolding)
+                .outerjoin(Security, Security.id == EtfHolding.security_id)
+                .where(
+                    EtfHolding.etf_symbol == etf_sym,
+                    EtfHolding.snapshot_date == prev_date,
+                    or_(func.upper(Security.symbol) == sym, EtfHolding.raw_ticker == sym),
+                )
+            )
+            prev_row = r_prev.first()
+            shares_prev = prev_row[0] if prev_row else None
+
+        shares_delta: int | None = None
+        if row.shares is not None and shares_prev is not None:
+            shares_delta = row.shares - shares_prev
+
+        entries.append(
+            CrossEtfEntry(
+                etf_symbol=etf_sym,
+                etf_name=ETF_NAMES.get(etf_sym, etf_sym),
+                shares=row.shares,
+                weight_pct=float(row.weight_pct) if row.weight_pct is not None else None,
+                shares_prev=shares_prev,
+                shares_delta=shares_delta,
+                latest_date=row.snapshot_date.isoformat(),
+            )
+        )
+
+    return CrossEtfResponse(security_symbol=sym, company_name=company_name, etfs=entries)
+
+
+# ---------------------------------------------------------------------------
+# Step 1.4: GET /api/etf-holdings/{etf_symbol}/changelog
+# ---------------------------------------------------------------------------
+
+class ChangelogSecurityEntry(BaseModel):
+    symbol: str
+    company_name: str
+    shares: int | None
+    shares_delta: int | None
+
+
+class ChangelogDayEntry(BaseModel):
+    date: str
+    prev_date: str
+    added: list[ChangelogSecurityEntry]
+    removed: list[ChangelogSecurityEntry]
+    top_increases: list[ChangelogSecurityEntry]
+    top_decreases: list[ChangelogSecurityEntry]
+    summary: dict[str, int]
+
+
+class ChangelogResponse(BaseModel):
+    etf_symbol: str
+    entries: list[ChangelogDayEntry]
+
+
+@router.get("/{etf_symbol}/changelog", response_model=ChangelogResponse)
+async def get_etf_changelog(
+    etf_symbol: str,
+    days: int = Query(10, ge=1, le=30, description="Number of most-recent days to include"),
+    db: AsyncSession = Depends(get_db),
+    _current_user: User = Depends(require_tier("pro")),
+) -> ChangelogResponse:
+    """Daily changelog for an ETF: adds, removes, top increases/decreases per day."""
+    normalized = _normalize_etf(etf_symbol)
+    if not normalized:
+        raise HTTPException(status_code=404, detail="ETF symbol not found.")
+
+    # Get the N+1 most recent distinct snapshot dates (need N+1 to compare N pairs)
+    r = await db.execute(
+        select(EtfHolding.snapshot_date)
+        .where(EtfHolding.etf_symbol == normalized)
+        .distinct()
+        .order_by(EtfHolding.snapshot_date.desc())
+        .limit(days + 1)
+    )
+    all_dates = r.scalars().all()  # DESC order: newest first
+
+    if len(all_dates) < 2:
+        return ChangelogResponse(etf_symbol=normalized, entries=[])
+
+    resolved_symbol = case(
+        (Security.symbol.isnot(None), Security.symbol),
+        else_=EtfHolding.raw_ticker,
+    ).label("symbol")
+    resolved_name = case(
+        (Security.company_name.isnot(None), Security.company_name),
+        else_=EtfHolding.raw_name,
+    ).label("company_name")
+
+    async def _fetch_snap(snap_date: date) -> dict[str, dict]:
+        r2 = await db.execute(
+            select(
+                resolved_symbol,
+                resolved_name,
+                EtfHolding.shares,
+                EtfHolding.security_id,
+                EtfHolding.raw_ticker,
+            )
+            .select_from(EtfHolding)
+            .outerjoin(Security, Security.id == EtfHolding.security_id)
+            .where(
+                EtfHolding.etf_symbol == normalized,
+                EtfHolding.snapshot_date == snap_date,
+            )
+        )
+        out: dict[str, dict] = {}
+        for row in r2.all():
+            key = f"sid:{row.security_id}" if row.security_id is not None else f"raw:{row.raw_ticker}"
+            out[key] = {
+                "symbol": row.symbol or "",
+                "company_name": _truncate_company_name(row.company_name),
+                "shares": row.shares,
+            }
+        return out
+
+    entries: list[ChangelogDayEntry] = []
+
+    # Compare pairs: (all_dates[0], all_dates[1]), (all_dates[1], all_dates[2]), ...
+    for i in range(min(days, len(all_dates) - 1)):
+        date_b = all_dates[i]      # newer
+        date_a = all_dates[i + 1]  # older
+
+        snap_b = await _fetch_snap(date_b)
+        snap_a = await _fetch_snap(date_a)
+
+        all_keys = set(snap_a) | set(snap_b)
+
+        added_list: list[ChangelogSecurityEntry] = []
+        removed_list: list[ChangelogSecurityEntry] = []
+        increases: list[ChangelogSecurityEntry] = []
+        decreases: list[ChangelogSecurityEntry] = []
+
+        for key in all_keys:
+            a = snap_a.get(key)
+            b = snap_b.get(key)
+            display = b if b is not None else a
+            assert display is not None
+
+            sym_str = display["symbol"]
+            cname = display["company_name"]
+
+            if a is None:
+                added_list.append(ChangelogSecurityEntry(symbol=sym_str, company_name=cname, shares=b["shares"], shares_delta=None))
+            elif b is None:
+                removed_list.append(ChangelogSecurityEntry(symbol=sym_str, company_name=cname, shares=a["shares"], shares_delta=None))
+            else:
+                delta = (b["shares"] or 0) - (a["shares"] or 0)
+                if delta > 0:
+                    increases.append(ChangelogSecurityEntry(symbol=sym_str, company_name=cname, shares=b["shares"], shares_delta=delta))
+                elif delta < 0:
+                    decreases.append(ChangelogSecurityEntry(symbol=sym_str, company_name=cname, shares=b["shares"], shares_delta=delta))
+
+        increases.sort(key=lambda x: -(x.shares_delta or 0))
+        decreases.sort(key=lambda x: (x.shares_delta or 0))
+
+        increased_shares = sum(e.shares_delta or 0 for e in increases)
+        decreased_shares = abs(sum(e.shares_delta or 0 for e in decreases))
+        entries.append(
+            ChangelogDayEntry(
+                date=date_b.isoformat(),
+                prev_date=date_a.isoformat(),
+                added=added_list,
+                removed=removed_list,
+                top_increases=increases[:10],
+                top_decreases=decreases[:10],
+                summary={
+                    "added_count": len(added_list),
+                    "removed_count": len(removed_list),
+                    "increased_count": len(increases),
+                    "decreased_count": len(decreases),
+                    "increased_shares": increased_shares,
+                    "decreased_shares": decreased_shares,
+                },
+            )
+        )
+
+    return ChangelogResponse(etf_symbol=normalized, entries=entries)
