@@ -168,6 +168,13 @@ Filings are queried per distinct `common_stock_symbol` when set, otherwise per p
 
 Fetches holdings for 14 tracked preferred-stock ETFs. **PFF** is loaded from the iShares website: `ishares_service` first uses **httpx** with a session warmup (HTML product page, then internal JSON `.ajax` + CSV for the snapshot date), with browser-like headers on API calls. If that fails (common on some datacenter IPs), it falls back to **headless Chromium (Playwright)** and optional persisted state at `backend/.ishares_browser_state.json`. Remaining ETFs use **FMP** (requires API key) except Invesco and First Trust tickers, which use Playwright-based scrapers.
 
+**iShares proxy support:** `ishares_service` reads `ISHARES_PROXY_MODE` and `ISHARES_PROXY_URL` at runtime (lazy import from `config`). Three modes:
+- `off` (default) — direct fetch, existing behavior
+- `always` — all httpx and Playwright requests for PFF are routed through the proxy from the start
+- `fallback` — tries direct first; if the result has no holdings **and** has errors, retries the full chain (httpx JSON → CSV → Playwright) via proxy
+
+No DB write occurs if holdings come back empty — the guard in `fetch_and_store_etf_holdings_snapshot` protects existing data.
+
 ### scout_news_publishers_daily
 
 | | |
@@ -244,7 +251,7 @@ All service modules live in `backend/services/`. They are used by both scheduled
 
 | Service | File | Target | Method |
 |---------|------|--------|--------|
-| **ishares_service** | `ishares_service.py` | iShares (PFF) | httpx: session warmup + JSON `.ajax` primary, CSV fallback; Playwright if HTTP blocked |
+| **ishares_service** | `ishares_service.py` | iShares (PFF) | httpx: session warmup + JSON `.ajax` primary, CSV fallback; Playwright if HTTP blocked. Proxy support via `ISHARES_PROXY_MODE` / `ISHARES_PROXY_URL` (off/always/fallback). |
 | **invesco_service** | `invesco_service.py` | Invesco ETFs | Playwright headless browser + CSV download |
 | **first_trust_service** | `first_trust_service.py` | First Trust ETFs | Playwright headless browser + HTML table parsing |
 | **quantumonline_service** | `quantumonline_service.py` | QuantumOnline | httpx session with login cookies + HTML scraping |

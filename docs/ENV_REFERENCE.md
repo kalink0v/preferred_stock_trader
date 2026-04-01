@@ -65,6 +65,17 @@ Used by the news and SEC filing classification jobs. When `LLM_API_KEY` is not s
 | `LLM_PROVIDER` | `openai` | LLM provider identifier (`openai`, `groq`, etc.) |
 | `LLM_MODEL` | `gpt-4o-mini` | Model name to use for classification |
 
+### Optional -- iShares / PFF Proxy (Webshare)
+
+Used by the iShares PFF holdings scraper. VPS/datacenter IPs are often blocked (HTTP 403) by iShares. Configure a static residential proxy (e.g. Webshare) to bypass this. When `ISHARES_PROXY_MODE=off` (the default), no proxy is used and behavior is unchanged.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `ISHARES_PROXY_URL` | *(none)* | Full proxy URL including credentials: `http://user:pass@host:port`. Required when mode is `always` or `fallback`. |
+| `ISHARES_PROXY_MODE` | `off` | Proxy routing mode. `off` = direct only; `always` = always route PFF fetch via proxy; `fallback` = try direct first, retry via proxy only if fetch returns no holdings and has errors. |
+
+> **Password safety:** The proxy password is never written to logs. Log lines show `http://user:***@host:port`.
+
 ### Optional -- QuantumOnline Scraping
 
 Used by the IPO listings scraper job. When not set, the job is not registered.

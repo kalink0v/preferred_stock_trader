@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     stripe_webhook_secret: str | None = Field(default=None, alias="STRIPE_WEBHOOK_SECRET")
     stripe_pro_price_id: str | None = Field(default=None, alias="STRIPE_PRO_PRICE_ID")
 
+    ishares_proxy_url: str | None = Field(default=None, alias="ISHARES_PROXY_URL")
+    ishares_proxy_mode: str = Field(default="off", alias="ISHARES_PROXY_MODE")
+
     resend_api_key: str | None = Field(default=None, alias="RESEND_API_KEY")
     email_from_address: str = Field(
         default="alerts@preferredstocktrader.com", alias="EMAIL_FROM_ADDRESS"
@@ -112,6 +115,14 @@ class Settings(BaseSettings):
             stripped = value.strip()
             return stripped or None
         return str(value).strip() or None
+
+    @field_validator("ishares_proxy_mode", mode="before")
+    @classmethod
+    def _normalize_ishares_proxy_mode(cls, value: Any) -> str:
+        normalized = str(value).strip().lower() if value is not None else "off"
+        if normalized not in {"off", "fallback", "always"}:
+            raise ValueError("ISHARES_PROXY_MODE must be one of: off, fallback, always")
+        return normalized
 
     @field_validator("log_format", mode="before")
     @classmethod

@@ -145,6 +145,13 @@ cp scripts/deploy.env.example scripts/deploy.env
 #   See docs/ENV_REFERENCE.md for full list
 ```
 
+> **iShares PFF proxy (recommended for VPS):** VPS/datacenter IPs are often blocked by iShares. Add these two lines to `.env.prod` to enable Webshare static residential proxy for the daily PFF holdings fetch:
+> ```
+> ISHARES_PROXY_URL=http://user:pass@proxy-host:port
+> ISHARES_PROXY_MODE=fallback
+> ```
+> `fallback` is the safest choice: it tries a direct fetch first and only routes through the proxy when the direct attempt returns no holdings. Use `always` if the VPS IP is reliably blocked. See `docs/ENV_REFERENCE.md` for full details.
+
 ### 3. Validate Configuration
 
 ```bash
@@ -355,6 +362,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod restart nginx
 | DB down / API 500 | `docker compose ps`, backend logs, postgres logs | Postgres unhealthy, bad DB creds, migration lock | Restart postgres; verify `.env.prod` DB vars; redeploy |
 | TLS bootstrap fails | certbot logs, `dig +short` | DNS not propagated, ports blocked, bad domain var | Fix DNS/firewall; verify `DOMAIN_NAME`; rerun `init-letsencrypt.sh` |
 | Scraper job failure | backend job logs | Upstream site blocking, HTML changes, region issue | Retry from US region; check Playwright deps; inspect errors |
+| PFF holdings empty / 403 from iShares | backend job logs (`fetch_etf_holdings_daily`) | VPS IP blocked by iShares CDN | Set `ISHARES_PROXY_MODE=fallback` and `ISHARES_PROXY_URL` in `.env.prod`; rebuild + restart backend |
 | Migration fails | deploy logs (alembic error) | Bad migration, schema drift | Rollback to last good SHA; fix migration; redeploy |
 | Frontend 500 | frontend container logs | Build-time env vars stale | Rebuild frontend with correct `NEXT_PUBLIC_API_URL` |
 | Checkout succeeds but “could not sync” / confirm 500 | backend logs for `confirm-checkout-session`, Stripe | Stale backend image, or Stripe subscription missing `current_period_end` on trialing subs | `docker compose ... up -d --build backend`; ensure latest billing code (safe period-end + `trial_end` fallback) is deployed |

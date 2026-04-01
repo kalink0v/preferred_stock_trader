@@ -23,6 +23,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 import httpx
 
@@ -415,7 +416,9 @@ def _fetch_csv_fallback(etf_symbol: str, client: httpx.Client) -> ISharesFetchRe
 # Playwright (headless Chromium)
 # ---------------------------------------------------------------------------
 
-def _fetch_ishares_playwright_sync(etf_symbol: str, *, timeout_ms: int = 90_000) -> ISharesFetchResult:
+def _fetch_ishares_playwright_sync(
+    etf_symbol: str, *, timeout_ms: int = 90_000, proxy_url: str | None = None
+) -> ISharesFetchResult:
     """Load the product page in Chromium, then request .ajax URLs with browser cookies."""
     from playwright.sync_api import sync_playwright
 
@@ -431,6 +434,14 @@ def _fetch_ishares_playwright_sync(etf_symbol: str, *, timeout_ms: int = 90_000)
             "locale": "en-US",
             "timezone_id": "America/New_York",
         }
+        if proxy_url:
+            parsed = urlparse(proxy_url)
+            proxy_dict: dict[str, str] = {"server": f"{parsed.scheme}://{parsed.hostname}:{parsed.port}"}
+            if parsed.username:
+                proxy_dict["username"] = parsed.username
+            if parsed.password:
+                proxy_dict["password"] = parsed.password
+            context_kwargs["proxy"] = proxy_dict
         if _ISHARES_STATE_FILE.exists():
             context_kwargs["storage_state"] = str(_ISHARES_STATE_FILE)
             logger.debug("Loaded iShares browser state from %s", _ISHARES_STATE_FILE)
@@ -484,6 +495,30 @@ def _fetch_ishares_playwright_sync(etf_symbol: str, *, timeout_ms: int = 90_000)
 
 
 # ---------------------------------------------------------------------------
+# HTTP client factory
+# ---------------------------------------------------------------------------
+
+def _redact_proxy_url(proxy_url: str) -> str:
+    """Return proxy URL with password replaced by '***' for safe logging."""
+    parsed = urlparse(proxy_url)
+    if parsed.password:
+        safe = parsed._replace(netloc=f"{parsed.username}:***@{parsed.hostname}:{parsed.port}")
+        return safe.geturl()
+    return proxy_url
+
+
+def _build_httpx_client(proxy_url: str | None, timeout: float) -> httpx.Client:
+    """Return an httpx.Client with optional proxy support (httpx 0.24+ proxy= API)."""
+    kwargs: dict[str, Any] = {
+        "follow_redirects": True,
+        "timeout": timeout,
+    }
+    if proxy_url:
+        kwargs["proxy"] = proxy_url
+    return httpx.Client(**kwargs)
+
+
+# ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
 
@@ -497,7 +532,14 @@ def fetch_ishares_holdings(
 
     Order: httpx session warmup → JSON → CSV snapshot date; if JSON fails,
     CSV-only; if still no holdings, Playwright (headless Chromium).
+
+    Proxy behavior is controlled by ISHARES_PROXY_MODE / ISHARES_PROXY_URL env vars:
+      off      — direct fetch only (default)
+      always   — always use proxy
+      fallback — try direct first; if no holdings and errors, retry via proxy
     """
+    from config import settings  # lazy import: avoids .env requirement in unit tests
+
     normalized = etf_symbol.strip().upper()
 
     if normalized not in ISHARES_ETF_CATALOG:
@@ -508,42 +550,94 @@ def fetch_ishares_holdings(
         )
         return result
 
-    referer = _build_referer(normalized)
-    result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="json")
-    csv_try = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="csv")
+    def _run_fetch(proxy_url: str | None) -> ISharesFetchResult:
+        referer = _build_referer(normalized)
+        result = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="json")
+        csv_try = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="csv")
 
-    with httpx.Client(follow_redirects=True, timeout=timeout_seconds) as client:
-        _establish_ishares_session(client, referer)
+        with _build_httpx_client(proxy_url, timeout_seconds) as client:
+            _establish_ishares_session(client, referer)
 
-        result = _fetch_json(normalized, client)
-        if result.holdings and not result.errors:
-            result.snapshot_date = _fetch_csv_date(normalized, client)
-            return result
+            result = _fetch_json(normalized, client)
+            if result.holdings and not result.errors:
+                result.snapshot_date = _fetch_csv_date(normalized, client)
+                return result
 
-        if result.errors:
-            logger.warning("JSON fetch failed for %s, falling back to CSV: %s", normalized, result.errors)
+            if result.errors:
+                logger.warning(
+                    "JSON fetch failed for %s, falling back to CSV: %s", normalized, result.errors
+                )
 
-        csv_try = _fetch_csv_fallback(normalized, client)
-        if csv_try.holdings:
-            return csv_try
+            csv_try = _fetch_csv_fallback(normalized, client)
+            if csv_try.holdings:
+                return csv_try
 
-    logger.info("iShares HTTP paths failed for %s; trying Playwright", normalized)
-    pw_timeout_ms = int(timeout_seconds * 1000) + 60_000
-    try:
-        pw_result = _fetch_ishares_playwright_sync(normalized, timeout_ms=pw_timeout_ms)
-    except Exception as exc:
-        logger.exception("Playwright iShares fetch failed for %s: %s", normalized, exc)
+        logger.info("iShares HTTP paths failed for %s; trying Playwright", normalized)
+        pw_timeout_ms = int(timeout_seconds * 1000) + 60_000
+        try:
+            pw_result = _fetch_ishares_playwright_sync(
+                normalized, timeout_ms=pw_timeout_ms, proxy_url=proxy_url
+            )
+        except Exception as exc:
+            logger.exception("Playwright iShares fetch failed for %s: %s", normalized, exc)
+            merged = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="error")
+            merged.errors.extend(result.errors)
+            merged.errors.extend(csv_try.errors)
+            merged.errors.append(f"Playwright failed: {exc}")
+            return merged
+
+        if pw_result.holdings:
+            return pw_result
+
         merged = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="error")
         merged.errors.extend(result.errors)
         merged.errors.extend(csv_try.errors)
-        merged.errors.append(f"Playwright failed: {exc}")
+        merged.errors.extend(pw_result.errors or ["Playwright returned no holdings"])
         return merged
 
-    if pw_result.holdings:
-        return pw_result
+    mode = settings.ishares_proxy_mode
+    configured_proxy = settings.ishares_proxy_url
+    safe_proxy = _redact_proxy_url(configured_proxy) if configured_proxy else None
 
-    merged = ISharesFetchResult(etf_symbol=normalized, snapshot_date=None, source="error")
-    merged.errors.extend(result.errors)
-    merged.errors.extend(csv_try.errors)
-    merged.errors.extend(pw_result.errors or ["Playwright returned no holdings"])
-    return merged
+    if mode == "always":
+        if not configured_proxy:
+            logger.warning(
+                "iShares proxy mode=always but ISHARES_PROXY_URL is not set; falling back to direct"
+            )
+        else:
+            logger.info("iShares proxy mode=always; proxy=%s", safe_proxy)
+        result = _run_fetch(configured_proxy)
+        logger.info(
+            "iShares %s fetch complete source=%s via=%s holdings=%d",
+            normalized, result.source, "proxy" if configured_proxy else "direct", len(result.holdings),
+        )
+        return result
+
+    if mode == "fallback":
+        if not configured_proxy:
+            logger.warning(
+                "iShares proxy mode=fallback but ISHARES_PROXY_URL is not set; using direct only"
+            )
+        else:
+            logger.info("iShares proxy mode=fallback; proxy configured proxy=%s", safe_proxy)
+        direct_result = _run_fetch(None)
+        if not direct_result.holdings and direct_result.errors and configured_proxy:
+            logger.warning(
+                "iShares direct fetch failed for %s (errors=%s); retrying via proxy",
+                normalized,
+                direct_result.errors,
+            )
+            proxy_result = _run_fetch(configured_proxy)
+            logger.info(
+                "iShares %s fetch complete source=%s via=proxy holdings=%d",
+                normalized, proxy_result.source, len(proxy_result.holdings),
+            )
+            return proxy_result
+        logger.info(
+            "iShares %s fetch complete source=%s via=direct holdings=%d",
+            normalized, direct_result.source, len(direct_result.holdings),
+        )
+        return direct_result
+
+    # mode == "off" (default)
+    return _run_fetch(None)
