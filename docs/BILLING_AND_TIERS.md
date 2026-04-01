@@ -1,6 +1,6 @@
 # Billing and Tiers
 
-> Last updated: March 2026 (billing: Stripe period-end handling, confirm-checkout JWT)
+> Last updated: April 2026 (billing: Stripe period-end handling, confirm-checkout JWT; cross-ref browser session refresh)
 
 How the subscription system works, including the tier hierarchy, Stripe integration, access control, grace period logic, and session refresh pattern.
 
@@ -210,6 +210,8 @@ After a successful Stripe Checkout, the user's session needs to reflect their ne
 5. **NextAuth updates** the session cookie with the new tier and bearer token, which propagates to all components via `useSession()`
 
 This avoids requiring a full page reload or re-login after purchase.
+
+**Ongoing browser sessions (not Stripe):** Day-to-day access-token and refresh-token renewal for logged-in users is described in **`docs/ARCHITECTURE.md`** (Authentication Flow) and **`docs/ENV_REFERENCE.md`** (`JWT_*` variables). That flow is separate from the checkout confirm step above.
 
 The `confirm-checkout-session` endpoint validates ownership by checking the Stripe Customer's `metadata.user_id` field. This prevents one user from confirming another user's checkout session. If the user already has a `stripe_customer_id`, it must match the session's customer directly.
 

@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: April 2026 (ETF holdings reduced to 5 scrapers-only: PFF, PGX, FPE, PGF, VRP — PFFA and all FMP-sourced funds removed; changelog + ETF Flows summary now include `increased_shares`/`decreased_shares`; holding-history deduplicates by date with matched-row preference; ex-dividend chart markers; screener `filter` param note; auth: refresh tokens, short-lived access JWT)
+> Last updated: April 2026 (ETF holdings reduced to 5 scrapers-only: PFF, PGX, FPE, PGF, VRP — PFFA and all FMP-sourced funds removed; changelog + ETF Flows summary now include `increased_shares`/`decreased_shares`; holding-history deduplicates by date with matched-row preference; ex-dividend chart markers; screener `filter` param note; auth: refresh token rotation; revoked refresh reuse returns 401 without revoking other sessions)
 
 All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
 
@@ -125,7 +125,7 @@ Router prefix: `/api/auth` | Tag: `auth` | File: `backend/routers/auth.py`
 |--------|------|------|-------------|
 | POST | `/api/auth/register` | None | Create a new account. Rate limited: 5/min. |
 | POST | `/api/auth/login` | None | Authenticate with email/password. Rate limited: 5/min. Returns access JWT, **opaque refresh token**, and `expires_in` (seconds). |
-| POST | `/api/auth/refresh` | None | Exchange a valid refresh token for a **new** access JWT and **rotated** refresh token. Rate limited: 30/min. Returns 401 if unknown, expired, revoked, or reused (reuse revokes all refresh tokens for that user). |
+| POST | `/api/auth/refresh` | None | Exchange a valid refresh token for a **new** access JWT and **rotated** refresh token. Rate limited: 30/min. Returns 401 if unknown, expired, or **already rotated** (presenting a revoked refresh token does **not** revoke other active refresh tokens for that user; mass revocation is only on password change/reset). |
 | GET | `/api/auth/me` | Auth | Return the current user's profile. |
 | PUT | `/api/auth/password` | Auth | Change the current user's password. |
 | PUT | `/api/auth/notifications` | Auth | Update notification preferences. |
@@ -155,7 +155,7 @@ Router prefix: `/api/auth` | Tag: `auth` | File: `backend/routers/auth.py`
 
 **200 response** — `{ "access_token", "refresh_token", "token_type", "expires_in" }`. The previous refresh token is invalidated (rotation); clients must store the new `refresh_token`.
 
-**401** — `{ "detail": "Invalid or expired refresh token." }` (includes reuse of an already-rotated token).
+**401** — `{ "detail": "Invalid or expired refresh token." }` (unknown hash, expired row, or presentation of an **already-rotated** refresh token). Other sessions for the same user are unaffected.
 
 **PUT /api/auth/password**
 

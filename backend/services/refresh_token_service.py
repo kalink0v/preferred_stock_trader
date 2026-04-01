@@ -58,8 +58,9 @@ async def rotate_refresh_token(
 ) -> tuple[User, str] | None:
     """Validate refresh token, rotate it, return (user, new_refresh_plain).
 
-    Returns None when the token is unknown or expired (caller should respond 401).
-    On reuse of a revoked token, revokes all refresh tokens for that user and returns None.
+    Returns None when the token is unknown, expired, or already revoked
+    (caller should respond 401). The caller's existing valid refresh tokens
+    are NOT revoked on reuse — see inline comment for rationale.
     """
     token_hash = hash_refresh_token(raw_token)
     result = await db.execute(
@@ -72,12 +73,17 @@ async def rotate_refresh_token(
     now = datetime.now(timezone.utc)
 
     if row.revoked_at is not None:
+        # A revoked token was presented. This can happen due to a legitimate
+        # race condition on the client side (two concurrent getSession() calls
+        # reading the same NextAuth cookie before the first rotation is
+        # committed). We log it but do NOT revoke all tokens — that nuclear
+        # response would immediately log out the user even when no theft
+        # occurred. The token is already revoked so returning None is
+        # sufficient; the client will see a 401 and re-fetch a valid session.
         logger.warning(
-            "Refresh token reuse detected for user_id=%s — revoking all refresh tokens",
+            "Revoked refresh token presented for user_id=%s — rejecting without mass-revocation",
             row.user_id,
         )
-        await revoke_all_refresh_tokens_for_user(db, row.user_id)
-        await db.flush()
         return None
 
     expires = row.expires_at

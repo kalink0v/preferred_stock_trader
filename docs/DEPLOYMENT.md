@@ -1,6 +1,6 @@
 # Deployment
 
-> Last updated: March 2026 (`refresh_tokens` migration)
+> Last updated: April 2026 (`refresh_tokens` migration; auth refresh behavior aligned with docs)
 
 How to run the application locally for development and how to deploy it to production on a single VPS with Docker Compose, Nginx, and Let's Encrypt.
 
@@ -239,7 +239,7 @@ alembic upgrade head
 
 Do **not** override the backend `entrypoint` or `command` in production compose -- the migration gate in `start.sh` must run.
 
-**Refresh tokens:** Deployments that include long-lived browser sessions should run migrations that add the `refresh_tokens` table before relying on `POST /api/auth/refresh`. The backend entrypoint runs `alembic upgrade head` automatically; if migrations fail, login may still return tokens while refresh fails until the schema is fixed.
+**Refresh tokens:** Deployments that include long-lived browser sessions should run migrations that add the `refresh_tokens` table before relying on `POST /api/auth/refresh`. The backend entrypoint runs `alembic upgrade head` automatically; if migrations fail, login may still return tokens while refresh fails until the schema is fixed. After deploy, ensure **both** backend and frontend images include the current auth code: the browser renews tokens through **NextAuth** (JWT callback + optional `SessionProvider` refetch interval); tune **`JWT_ACCESS_TOKEN_EXPIRES_SECONDS`** in `.env.prod` if you need longer access-token TTL (see `docs/ENV_REFERENCE.md`).
 
 ---
 

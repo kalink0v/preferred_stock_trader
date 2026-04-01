@@ -32,6 +32,7 @@ declare module "next-auth/jwt" {
     refreshToken?: string;
     accessTokenExpires?: number;
     refreshError?: boolean;
+    refreshFailures?: number;
     displayName?: string | null;
     subscriptionTier?: string;
     subscriptionValidUntil?: string | null;

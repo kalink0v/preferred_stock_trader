@@ -58,6 +58,17 @@ function createAuthExpiredError(): Error {
 let refreshSingleFlight: Promise<{ accessToken: string; refreshToken: string } | null> | null =
   null;
 
+/**
+ * Triggers a session refresh through the NextAuth JWT callback, which is the
+ * single authoritative path for calling the backend /api/auth/refresh endpoint.
+ *
+ * The previous implementation also called the backend directly from here, which
+ * created a race condition: both this function and the JWT callback would
+ * independently present the same rotating refresh token to the backend. Because
+ * rotating refresh tokens can only be used once, the second presenter triggered
+ * reuse-detection, which revoked ALL refresh tokens for the user and forced an
+ * immediate logout.
+ */
 async function refreshSessionTokensSingleFlight(): Promise<{
   accessToken: string;
   refreshToken: string;
@@ -67,52 +78,22 @@ async function refreshSessionTokensSingleFlight(): Promise<{
   }
   if (!refreshSingleFlight) {
     refreshSingleFlight = (async () => {
-      const { getCsrfToken, getSession } = await import("next-auth/react");
-      const session = await getSession({ broadcast: false });
-      const rt = session?.refreshToken;
-      if (typeof rt !== "string" || !rt) {
+      const { getSession } = await import("next-auth/react");
+      // Calling getSession() hits GET /api/auth/session on the Next.js server,
+      // which runs the JWT callback. The JWT callback is responsible for
+      // detecting token expiry and calling the backend refresh endpoint.
+      // We must NOT call the backend refresh endpoint here.
+      const session = await getSession({ broadcast: true });
+      if (!session || session.error === "RefreshAccessTokenError") {
         return null;
       }
-      const baseUrl = getBaseUrl().replace(/\/$/, "");
-      const res = await fetch(`${baseUrl}/api/auth/refresh`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        cache: "no-store",
-        body: JSON.stringify({ refresh_token: rt }),
-      });
-      if (!res.ok) {
+      const at = session.accessToken;
+      if (typeof at !== "string" || !at) {
         return null;
       }
-      const data = (await res.json()) as {
-        access_token: string;
-        refresh_token: string;
-        expires_in: number;
-      };
-      const now = Math.floor(Date.now() / 1000);
-      const csrfToken = await getCsrfToken();
-      if (!csrfToken) {
-        return null;
-      }
-      const sessionRes = await fetch("/api/auth/session", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
-        body: JSON.stringify({
-          csrfToken,
-          data: {
-            accessToken: data.access_token,
-            refreshToken: data.refresh_token,
-            accessTokenExpires: now + data.expires_in,
-          },
-        }),
-      });
-      if (!sessionRes.ok) {
-        return null;
-      }
-      await getSession({ broadcast: true });
       return {
-        accessToken: data.access_token,
-        refreshToken: data.refresh_token,
+        accessToken: at,
+        refreshToken: typeof session.refreshToken === "string" ? session.refreshToken : "",
       };
     })().finally(() => {
       refreshSingleFlight = null;

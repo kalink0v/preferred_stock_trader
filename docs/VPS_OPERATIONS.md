@@ -1,6 +1,6 @@
 # VPS operations runbook
 
-> Last updated: March 2026 (auth refresh troubleshooting)
+> Last updated: April 2026 (auth refresh troubleshooting; stale refresh no longer mass-revokes)
 
 Day-to-day commands for operating **Preferred Stock Trader** on the production VPS (Docker Compose, Git, PostgreSQL, logs). This complements [DEPLOYMENT.md](./DEPLOYMENT.md) (first-time deploy, TLS bootstrap, scripts) and [ENV_REFERENCE.md](./ENV_REFERENCE.md) (environment variables).
 
@@ -26,6 +26,12 @@ If `docker compose` reports `couldn't find env file: .../.env.prod`, you are not
 - Root login may require a **specific private key**, not the default `id_rsa` / `id_ed25519`.
 - Example (Windows PowerShell): `ssh -i C:\Users\<you>\.ssh\<your-key> root@<vps-ip-or-hostname>`
 - If `Permission denied (publickey)`, fix key agent / path or add the matching public key on the server — see your host’s SSH setup.
+
+**This project (owner, PowerShell):** connect with the `pstrader` key and production host:
+
+```powershell
+ssh -i C:\Users\kalin\.ssh\pstrader root@159.203.99.94
+```
 
 **After login:** the shell starts in `/root`. The Git repository is **not** in `$HOME`; use `cd /opt/pst` before `git` or `docker compose`.
 
@@ -196,8 +202,8 @@ Deleting users has cascading effects; prefer Stripe Customer Portal or admin flo
 | `role "postgres" does not exist` | Using `-U postgres` when the DB was created with a custom `POSTGRES_USER` |
 | `syntax error at or near "docker"` or `"SELECT"` inside `psql` | Pasted shell/SQL without `;`, or pasted a second statement before closing the first |
 | Backend still runs old code after `git pull` | Did not `docker compose ... up --build` for `backend` (and `frontend` if UI/env changed) |
-| API returns **401** on protected routes after idle time; refresh fails in logs | Migrations not applied (`refresh_tokens` missing), or user must sign in again after password change/reset (all refresh tokens revoked) |
-| Users see **Session expired** with `RefreshAccessTokenError` | Refresh token invalid/expired or reuse detected; sign in again. Check backend logs for refresh token warnings |
+| API returns **401** on protected routes after idle time; refresh fails in logs | Migrations not applied (`refresh_tokens` missing), refresh token **expired** (past `JWT_REFRESH_TOKEN_EXPIRES_SECONDS`), or user must sign in again after **password change/reset** (all refresh tokens revoked). Stale frontend image can also cause issues — rebuild `frontend` so `apiClient` uses `getSession()`-only refresh (see `docs/ARCHITECTURE.md`). |
+| Users see **Session expired** with `RefreshAccessTokenError` | Refresh failed repeatedly (e.g. invalid/expired refresh token, or backend unreachable). Sign in again. Revoked-token **reuse** alone no longer revokes other devices; check logs and `JWT_*` TTLs in `.env.prod`. |
 
 ---
 

@@ -1,6 +1,6 @@
 # Pages Guide
 
-> Last updated: April 2026 (ETF Flows dashboard widget; ETF Holdings page: search filter, 4-mode tabs, time-series chart panel, cross-ETF panel, weekly digest, changelog)
+> Last updated: April 2026 (ETF Flows dashboard widget; ETF Holdings page: search filter, 4-mode tabs, time-series chart panel, cross-ETF panel, weekly digest, changelog; idle session: NextAuth-only refresh path + SessionProvider refetch)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -16,7 +16,7 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 | **Pro** | Authenticated + Pro subscription. Free-tier users see `PaywallOverlay`. |
 | **Admin** | Authenticated + `is_admin = true`. Non-admins redirected to `/`. |
 
-**Idle sessions:** Authenticated API calls use `apiGet` / `apiPost` / etc. from `apiClient.ts`, which refresh the access token (via `POST /api/auth/refresh`) when a request returns **401**. If refresh fails, callers may receive an error with `authExpired: true`, and `RequireAuth` can show a **Session expired** state when the NextAuth session carries `error: "RefreshAccessTokenError"` (user should sign in again).
+**Idle sessions:** `AuthProvider` wraps `SessionProvider` with **`refetchInterval`** so the NextAuth JWT callback runs periodically and renews tokens before expiry. Authenticated API calls use `apiGet` / `apiPost` / etc. from `apiClient.ts`. On **401**, the client runs a **single-flight** `getSession()` so the **JWT callback** is the only code path that calls `POST /api/auth/refresh` (no duplicate refresh from `apiClient`). The request is then retried with the new access token. If refresh still fails after several attempts, callers may receive an error with `authExpired: true`, and `RequireAuth` shows **Session expired** when the session carries `error: "RefreshAccessTokenError"` (user should sign in again).
 
 ---
 
@@ -110,7 +110,7 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 
 **Key components:** `Input`, `Button`, `Card`, `FormField`
 
-**Backend endpoints:** None directly (uses NextAuth `signIn("credentials")` which calls `POST /api/auth/login`). The login response includes a **refresh token** and access expiry; the app refreshes tokens before they expire and `apiClient` retries once after **401** using `POST /api/auth/refresh`.
+**Backend endpoints:** None directly (uses NextAuth `signIn("credentials")` which calls `POST /api/auth/login`). The login response includes a **refresh token** and access expiry; ongoing renewal goes through the NextAuth JWT callback (including periodic refetch), and `apiClient` on **401** triggers `getSession()` then retries — it does not call the backend refresh endpoint directly.
 
 ---
 

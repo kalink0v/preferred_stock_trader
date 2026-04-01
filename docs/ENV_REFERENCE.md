@@ -1,6 +1,6 @@
 # Environment Variable Reference
 
-> Last updated: March 2026 (JWT access/refresh TTL)
+> Last updated: April 2026 (JWT TTL notes; frontend refresh documents NextAuth-only path)
 
 Every environment variable used by the backend and frontend, with descriptions, required/optional status, and example values.
 
@@ -24,11 +24,11 @@ These must be set or the application will fail to start.
 
 ### Optional -- JWT session lifetime
 
-Refresh tokens are **opaque** (stored hashed in PostgreSQL); access tokens are **JWTs** with claim `typ: "access"`. Defaults are suitable for production; tune if you need longer idle sessions or stricter access rotation.
+Refresh tokens are **opaque** (stored hashed in PostgreSQL); access tokens are **JWTs** with claim `typ: "access"`. Defaults are suitable for development; production often sets **`JWT_ACCESS_TOKEN_EXPIRES_SECONDS=3600`** (1 hour) to reduce how often the access token must be renewed while keeping refresh rotation reasonable.
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `JWT_ACCESS_TOKEN_EXPIRES_SECONDS` | `900` | Access JWT lifetime (15 minutes). Range: 60–86400. |
+| `JWT_ACCESS_TOKEN_EXPIRES_SECONDS` | `900` | Access JWT lifetime (default 15 minutes). Range: 60–86400. Set higher (e.g. `3600`) on the VPS if you want longer-lived bearer tokens between NextAuth-driven refreshes. |
 | `JWT_REFRESH_TOKEN_EXPIRES_SECONDS` | `2592000` | Refresh token lifetime (30 days). Range: 3600–31536000. |
 
 ### Optional -- Email (Resend)
@@ -119,7 +119,7 @@ These are read by Next.js at build time (prefixed `NEXT_PUBLIC_`) or server-side
 |----------|---------|-------------|
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Backend API base URL. Used by `auth.ts` and `apiClient.ts` for all API calls. |
 
-The frontend uses NextAuth JWT session fields for `accessToken`, `refreshToken`, and `accessTokenExpires`. Proactive refresh and `apiClient` 401 retry call `POST /api/auth/refresh` on the backend; no extra `NEXT_PUBLIC_*` env vars are required for refresh.
+The frontend uses NextAuth JWT session fields for `accessToken`, `refreshToken`, and `accessTokenExpires`. **`POST /api/auth/refresh` is only invoked from the NextAuth JWT callback** (`frontend/src/auth.ts`). `SessionProvider` uses a **refetch interval** so the callback runs periodically; on **401**, `apiClient` triggers `getSession()` (not a direct backend refresh) so the same path renews tokens. No extra `NEXT_PUBLIC_*` env vars are required for refresh.
 
 ### Optional -- Sentry
 

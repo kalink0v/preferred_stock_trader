@@ -116,6 +116,7 @@ export const authOptions: NextAuthOptions = {
         token.refreshToken = user.refreshToken;
         token.accessTokenExpires = user.accessTokenExpires;
         token.refreshError = undefined;
+        token.refreshFailures = 0;
       }
 
       if (trigger === "update" && session) {
@@ -135,6 +136,7 @@ export const authOptions: NextAuthOptions = {
         if (typeof s.accessToken === "string" && s.accessToken.length > 0) {
           token.accessToken = s.accessToken;
           token.refreshError = undefined;
+          token.refreshFailures = 0;
         }
         if (typeof s.refreshToken === "string" && s.refreshToken.length > 0) {
           token.refreshToken = s.refreshToken;
@@ -150,12 +152,18 @@ export const authOptions: NextAuthOptions = {
         typeof token.refreshToken === "string" ? token.refreshToken : "";
       const expiresAt =
         typeof token.accessTokenExpires === "number" ? token.accessTokenExpires : 0;
+      // Allow up to 3 consecutive refresh failures before permanently marking
+      // the session as expired. This prevents a single transient network error
+      // or a one-off race condition from permanently locking the user out.
+      const MAX_REFRESH_FAILURES = 3;
+      const refreshFailures =
+        typeof token.refreshFailures === "number" ? token.refreshFailures : 0;
 
       if (
         refreshToken.length > 0 &&
         expiresAt > 0 &&
         now >= expiresAt - refreshSkewSeconds &&
-        !token.refreshError
+        refreshFailures < MAX_REFRESH_FAILURES
       ) {
         const refreshed = await refreshBackendTokens(refreshToken);
         if (refreshed) {
@@ -163,8 +171,13 @@ export const authOptions: NextAuthOptions = {
           token.refreshToken = refreshed.refresh_token;
           token.accessTokenExpires = now + refreshed.expires_in;
           token.refreshError = undefined;
+          token.refreshFailures = 0;
         } else {
-          token.refreshError = true;
+          const newFailures = refreshFailures + 1;
+          token.refreshFailures = newFailures;
+          if (newFailures >= MAX_REFRESH_FAILURES) {
+            token.refreshError = true;
+          }
         }
       }
 

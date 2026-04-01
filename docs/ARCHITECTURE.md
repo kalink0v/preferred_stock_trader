@@ -1,6 +1,6 @@
 # Architecture
 
-> Last updated: April 2026 (ETF holdings reduced to 5 scrapers-only: PFF PGX FPE PGF VRP — FMP removed from ETF fetch pipeline; screener AG Grid stability; refresh tokens + idle session recovery)
+> Last updated: April 2026 (ETF holdings reduced to 5 scrapers-only: PFF PGX FPE PGF VRP — FMP removed from ETF fetch pipeline; screener AG Grid stability; auth: single-flight refresh via NextAuth JWT callback only, SessionProvider `refetchInterval`, soft revoked-token handling, retry counter before `RefreshAccessTokenError`)
 
 Preferred Stock Trader is a full-stack web application for screening, analyzing, and tracking preferred stocks and baby bonds. This document describes how the system is built and how the pieces fit together.
 
@@ -124,7 +124,7 @@ graph TB
 │   │   ├── job_log.py              # Scheduler execution log
 │   │   ├── email_log.py            # Email audit log (dedup, rate limiting)
 │   │   ├── password_reset_token.py # Hashed one-time reset tokens
-│   │   ├── refresh_token.py        # Hashed opaque refresh tokens (rotation, reuse detection)
+│   │   ├── refresh_token.py        # Hashed opaque refresh tokens (rotation; revoked-token reuse → 401 without mass-revocation)
 │   │   ├── price_alert.py          # User price threshold alerts
 │   │   ├── rate_reset_schedule.py  # Rate reset dates/spreads
 │   │   ├── saved_screener.py       # Persisted screener configs
@@ -156,7 +156,7 @@ graph TB
 │   │   ├── keyword_prefilter.py    # Keyword scoring before LLM calls
 │   │   ├── news_classifier.py      # News article classification orchestration
 │   │   ├── api_cache.py            # Redis-based API response caching
-│   │   ├── refresh_token_service.py # Opaque refresh token issue, rotation, revocation
+│   │   ├── refresh_token_service.py # Issue, rotate, revoke-all (password change/reset); no mass-revoke on stale refresh reuse
 │   │   ├── circuit_breaker.py      # External API circuit breaker
 │   │   ├── retry.py                # Retry logic for transient failures
 │   │   ├── alert_sender.py         # Webhook alerts for monitoring
@@ -245,7 +245,7 @@ graph TB
 │   │   │   ├── Header.tsx          # Nav bar with tier-aware links
 │   │   │   ├── Footer.tsx
 │   │   │   ├── MobileMenu.tsx      # Responsive hamburger menu
-│   │   │   ├── AuthProvider.tsx     # NextAuth SessionProvider wrapper
+│   │   │   ├── AuthProvider.tsx     # NextAuth SessionProvider (refetchInterval for proactive token refresh)
 │   │   │   ├── RequireAuth.tsx      # Auth gate with login redirect
 │   │   │   ├── RequireAdmin.tsx     # Admin role gate
 │   │   │   ├── PaywallOverlay.tsx   # Pro tier upgrade prompt
@@ -333,7 +333,8 @@ sequenceDiagram
 **Key points:**
 - Login returns a **short-lived access JWT** and an **opaque refresh token**; both are stored in the NextAuth JWT session cookie (encrypted/signed by NextAuth).
 - The access JWT includes `typ: "access"`; email-verification JWTs and other non-access payloads are rejected when sent as `Authorization: Bearer` on API routes.
-- **Refresh:** Before expiry, the NextAuth JWT callback can call `POST /api/auth/refresh`; the **apiClient** also refreshes once on **401** (single-flight) and retries the request. Refresh tokens rotate on each use and are stored hashed in PostgreSQL (`refresh_tokens` table).
+- **Refresh (single code path):** Only the **NextAuth JWT callback** (`frontend/src/auth.ts`) calls `POST /api/auth/refresh`. `SessionProvider` uses **`refetchInterval`** (every 5 minutes) so tokens are renewed before expiry while the tab is open; window focus also refetches the session. On **401**, **`apiClient`** does **not** call the backend refresh endpoint directly — it triggers `getSession()` (single-flight), which runs the JWT callback and then retries the request with the new access token. This avoids two clients racing with the same rotating refresh token. Refresh tokens rotate on each use and are stored hashed in PostgreSQL (`refresh_tokens` table). Presenting an already-revoked refresh token returns **401** without revoking other sessions (mass-revocation is reserved for **password change** / **password reset**).
+- The JWT callback allows several consecutive refresh failures before surfacing `RefreshAccessTokenError` (transient errors are less likely to strand users).
 - Edge middleware enforces authentication for protected routes (redirects to `/login`).
 - The backend `get_current_user` dependency decodes the access JWT and loads the `User` from PostgreSQL.
 - The `require_tier("pro")` dependency additionally checks the user's effective subscription tier.
