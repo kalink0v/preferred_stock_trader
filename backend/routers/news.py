@@ -37,7 +37,7 @@ from database import get_db
 from models.news_article import NewsArticle
 from models.sec_filing_classification import SecFilingClassification
 from models.security import Security
-from services.news_classifier import ALL_SECTIONS, SECTION_OTHER
+from services.news_classifier import ALL_SECTIONS, SECTION_OTHER, SECTION_PRESS_RELEASES
 from auth import require_tier
 
 logger = logging.getLogger(__name__)
@@ -339,6 +339,10 @@ async def get_chart_markers(
     Includes both news articles (impact_level='high') and SEC filing
     classifications (impact_level='high'), distinguished by source_type.
 
+    News markers are limited to press-release wire services
+    (publisher_section='press_releases'); analysis and opinion sources are
+    excluded. SEC filing markers are unchanged.
+
     Only impact_level='high' events are returned (the most actionable).
     Date range is inclusive. If omitted, no date filter is applied.
 
@@ -384,6 +388,7 @@ async def get_chart_markers(
                 NewsArticle.impact_category.in_(_EARNINGS_CATEGORIES),
             ),
         ),
+        NewsArticle.publisher_section == SECTION_PRESS_RELEASES,
         base_symbol_condition,
     ]
     if from_dt is not None:

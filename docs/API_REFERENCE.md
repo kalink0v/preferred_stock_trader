@@ -434,7 +434,7 @@ All endpoints require Pro tier.
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | GET | `/api/news/market-moving` | Pro | High and medium impact articles, most recent first. |
-| GET | `/api/news/chart-markers` | Pro | High-impact event markers formatted for price charts. |
+| GET | `/api/news/chart-markers` | Pro | High-impact press-release and SEC filing markers for price charts (news limited to wire services; see below). |
 | GET | `/api/news` | Pro | Full news feed with filtering by section, symbol, and impact. |
 
 Each article includes **`related_securities`**: preferred/ETD rows from `securities` whose **`common_stock_symbol`** or **`symbol`** matches a value in the article’s **`tagged_symbols`** (so preferred-only issuers still get chips when FMP tags the preferred ticker).
@@ -450,6 +450,8 @@ Each article includes **`related_securities`**: preferred/ETD rows from `securit
 | `symbol` | query string | -- | Filter by preferred or common-stock ticker |
 
 **GET /api/news/chart-markers**
+
+Returns high-impact press-release and SEC filing markers for the given symbol. **News** markers are restricted to `publisher_section = 'press_releases'` (wire services such as BusinessWire, PRNewswire, GlobeNewswire, AccessWire, AccessNewsWire, TheNewsWire, EINPresswire, and other domains mapped to that section). **SEC filing** markers are included regardless of publisher. Analysis and opinion sites (e.g. Zacks, SeekingAlpha, Motley Fool) are excluded from news markers.
 
 | Param | Type | Default | Description |
 |-------|------|---------|-------------|

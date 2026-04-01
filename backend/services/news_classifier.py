@@ -52,6 +52,7 @@ PUBLISHER_SECTION_MAP: dict[str, str] = {
     "prnewswire.com": SECTION_PRESS_RELEASES,
     "globenewswire.com": SECTION_PRESS_RELEASES,
     "accesswire.com": SECTION_PRESS_RELEASES,
+    "accessnewswire.com": SECTION_PRESS_RELEASES,
     "einpresswire.com": SECTION_PRESS_RELEASES,
     "newswire.ca": SECTION_PRESS_RELEASES,
     "newsfilecorp.com": SECTION_PRESS_RELEASES,

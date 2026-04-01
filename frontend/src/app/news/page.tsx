@@ -92,7 +92,7 @@ const SECTIONS: SectionDef[] = [
   {
     slug: "press_releases",
     label: "Press Releases",
-    subtitle: "BusinessWire · PRNewswire · GlobeNewswire",
+    subtitle: "BusinessWire · PRNewswire · GlobeNewswire · AccessNewsWire · TheNewsWire",
     accentTextClass: "text-[var(--ds-status-info)]",
     accentDotClass: "bg-[var(--ds-status-info)]",
     accentSurfaceClass:

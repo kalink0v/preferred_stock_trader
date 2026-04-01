@@ -1,6 +1,6 @@
 # Pages Guide
 
-> Last updated: April 2026 (ex-div chart markers on security/stock detail; screener AG Grid + React integration notes)
+> Last updated: April 2026 (news chart markers wire-service filter; ex-div chart markers on security/stock detail; screener AG Grid + React integration notes)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -251,7 +251,7 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 **Page layout:**
 - **Row 1 (Hero + Related)** — Equal-width two-column grid (`lg:grid-cols-2`): left column contains the `HeroSection` card with fundamentals and credit ratings, plus the `PriceAlertButton` below it; right column contains the `RelatedSecuritiesSection` showing all preferred issues and baby bonds from the same parent company.
   - The currently-viewed security is highlighted with a blue-tinted row and blue symbol text in the Related Securities table. The table supports vertical scrolling (max height 400px) but does not show a horizontal scrollbar at normal desktop widths.
-- **Row 2** — Full-width price chart (`PriceChart`). Ex-dividend date markers (emerald circle, `belowBar`) are overlaid on the price chart from `GET /api/securities/{symbol}/ex-dividend-dates`. Past and upcoming ex-dates are shown. Clicking a marker opens an `ExDivPopover` with the date and per-share amount.
+- **Row 2** — Full-width price chart (`PriceChart`). Ex-dividend date markers (emerald circle, `belowBar`) are overlaid on the price chart from `GET /api/securities/{symbol}/ex-dividend-dates`. Past and upcoming ex-dates are shown. Clicking a marker opens an `ExDivPopover` with the date and per-share amount. Pro overlays also include news and SEC event markers from `GET /api/news/chart-markers`; **news** chart dots are limited to press-release wire services (`publisher_section = 'press_releases'`), so analysis and opinion sources do not appear on the chart.
 - **Row 3** — Two-column grid: `IssuerNewsPreviewSection` and `IssuerSecFilingsPreviewSection` (both Pro-gated).
 - **Row 4** — Two-column grid: `YieldBreakdownCard` and `DividendSection`.
 - **Row 5** — Full-width `EtfExposureTable`.
@@ -260,6 +260,7 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 **Backend endpoints:**
 - `GET /api/securities/{symbol}`
 - `GET /api/securities/{symbol}/ex-dividend-dates` (ex-div chart markers)
+- `GET /api/news/chart-markers?symbol=...` (Pro — news/SEC event markers on chart; news limited to wire press releases)
 - `GET /api/dividends/{symbol}`
 - `GET /api/securities?common_stock=...` (related securities)
 - `GET /api/news?symbol=...` (Pro)
@@ -279,13 +280,13 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 | **Tier** | Free (middleware auth) |
 | **Purpose** | Detail page for a parent common stock (e.g. JPM, BAC). The top row pairs the hero card with the related preferred issues / baby bonds table, followed by the OHLC chart, Pro-gated News and SEC Filings previews, and a fundamentals grid. |
 
-The chart uses the same `PriceChart` component, which fetches ex-div markers via `GET /api/securities/{symbol}/ex-dividend-dates`; common stocks are not in the `dividends` table, so no ex-div markers appear.
+The chart uses the same `PriceChart` component, which fetches ex-div markers via `GET /api/securities/{symbol}/ex-dividend-dates`; common stocks are not in the `dividends` table, so no ex-div markers appear. News and SEC event markers use `GET /api/news/chart-markers`; news markers on the chart are restricted to press-release wire services (`publisher_section = 'press_releases'`), not analysis or opinion sites.
 
 **Key components:** `PriceChart`, `DetailBreadcrumb`, `IssuerNewsPreviewSection`, `IssuerSecFilingsPreviewSection`, `Card`, `Badge`, `Table`, `StatDisplay`
 
 **Backend endpoints:**
 - `GET /api/stocks/{symbol}?full=true`
-- `GET /api/news/chart-markers?symbol=...` (Pro marker overlay / badge)
+- `GET /api/news/chart-markers?symbol=...` (Pro — news/SEC chart markers; news limited to wire press releases)
 - `GET /api/securities?common_stock=...`
 - `GET /api/news?symbol=...` (Pro)
 - `GET /api/edgar/filings?symbol=...` (Pro)
@@ -336,7 +337,7 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 
 **Page structure:**
 - **Top control bar** — elevated control cluster with the Market-Moving toggle and `FILTER BY SYMBOL` input; active filters render as dismissible summary chips below.
-- **Publisher section grid** — overview cards for SeekingAlpha, Press Releases, Market Analysis, and YouTube with restored section-specific header accents (orange, blue, white, red) plus All News and Market-Moving feeds.
+- **Publisher section grid** — overview cards for SeekingAlpha, Press Releases (wire services including BusinessWire, PRNewswire, GlobeNewswire, AccessWire, AccessNewsWire via `accessnewswire.com`, TheNewsWire, EINPresswire, and other mapped domains), Market Analysis, and YouTube with restored section-specific header accents (orange, blue, white, red) plus All News and Market-Moving feeds.
 - **Section detail view** — selecting a section opens a paginated full-feed card that preserves the section accent treatment and optionally shows the Market-Moving state badge.
 
 **Backend endpoints:**
