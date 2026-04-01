@@ -413,6 +413,85 @@ type ChartMarkersApiResponse = {
   markers: ChartNewsMarker[];
 };
 
+type ExDivMarker = {
+  date: string; // YYYY-MM-DD
+  amount: number | null;
+  is_suspended: boolean;
+};
+
+type ExDivDatesResponse = { symbol: string; dates: ExDivMarker[] };
+
+/** Mirrors backend `securities._RANGE_DAYS` for ex-div fetch window. */
+const _RANGE_DAYS: Record<Range, number> = {
+  "1D": 2,
+  "1W": 10,
+  "1M": 35,
+  "3M": 100,
+  "6M": 195,
+  "1Y": 380,
+  "5Y": 1830,
+  All: 7300,
+};
+
+// ---------------------------------------------------------------------------
+// Ex-div popover (ex-dividend chart markers)
+// ---------------------------------------------------------------------------
+
+function ExDivPopover({ marker, onClose }: { marker: ExDivMarker; onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleOutside(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [onClose]);
+
+  return (
+    <div
+      ref={ref}
+      className="absolute z-50 bottom-2 left-2 w-72 max-h-[280px] overflow-y-auto rounded-xl border border-emerald-800/60 bg-[var(--ds-bg-card)] shadow-2xl text-xs"
+      style={{ backdropFilter: "blur(4px)" }}
+    >
+      <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--ds-border-default)] sticky top-0 bg-[var(--ds-bg-card)]">
+        <div className="flex items-center gap-2">
+          <span className="w-2 h-2 rounded-full bg-emerald-500 flex-shrink-0" />
+          <span className="font-semibold text-emerald-300">Ex-dividend</span>
+          <span className="text-[var(--ds-text-secondary)]">{marker.date}</span>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="text-[var(--ds-text-secondary)] hover:text-[var(--ds-text-primary)] transition-colors text-sm leading-none"
+          aria-label="Close"
+        >
+          ✕
+        </button>
+      </div>
+      <div className="px-3 py-3 text-[var(--ds-text-primary)]">
+        {marker.is_suspended ? (
+          <p className="font-medium text-amber-400">Suspended</p>
+        ) : (
+          <p>
+            <span className="text-[var(--ds-text-secondary)]">Amount: </span>
+            <span className="font-mono">
+              {marker.amount != null ? `$${marker.amount.toFixed(4)} / share` : "—"}
+            </span>
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -432,10 +511,13 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
   // Markers primitives (v5 API — separate from series)
   const candleMarkersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   const lineMarkersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
+  const candleExDivMarkersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
+  const lineExDivMarkersRef = useRef<ISeriesMarkersPluginApi<Time> | null>(null);
   // Keep raw candle data in a ref for crosshair lookups (no re-render on update)
   const rawCandlesRef = useRef<OHLCBar[]>([]);
   // Pre-computed map: snapped-trading-date → articles (rebuilt when markers/candles change)
   const markerDateMapRef = useRef<Map<string, ChartNewsMarker[]>>(new Map());
+  const exDivDateMapRef = useRef<Map<string, ExDivMarker>>(new Map());
 
   const [chartType, setChartType] = useState<ChartType>("candlestick");
   const [range, setRange] = useState<Range>("1Y");
@@ -447,9 +529,11 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
 
   // Popover state: date string for the clicked marker date
   const [popoverDate, setPopoverDate] = useState<string | null>(null);
+  const [exDivPopoverDate, setExDivPopoverDate] = useState<string | null>(null);
 
   // Internal markers fetched from API (used when externalMarkers not provided)
   const [fetchedMarkers, setFetchedMarkers] = useState<ChartNewsMarker[]>([]);
+  const [exDivMarkers, setExDivMarkers] = useState<ExDivMarker[]>([]);
 
   // Effective markers: prefer external prop, fall back to internally fetched
   const newsMarkers = externalMarkers ?? fetchedMarkers;
@@ -467,6 +551,18 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
       .then((d) => setFetchedMarkers(d.markers))
       .catch(() => setFetchedMarkers([])); // silent fail — chart renders fine without markers
   }, [symbol, range, externalMarkers, session?.accessToken]);
+
+  // Ex-dividend dates for chart markers (public endpoint; empty for unknown / common symbols)
+  useEffect(() => {
+    if (!symbol) return;
+    const days = _RANGE_DAYS[range] ?? 380;
+    const fromDate = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+    apiGet<ExDivDatesResponse>(
+      `/api/securities/${encodeURIComponent(symbol)}/ex-dividend-dates?from_date=${fromDate}`,
+    )
+      .then((d) => setExDivMarkers(d.dates))
+      .catch(() => setExDivMarkers([]));
+  }, [symbol, range]);
 
   // Initialize chart once
   useEffect(() => {
@@ -543,6 +639,8 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
     // Create markers primitives (v5 API)
     candleMarkersRef.current = createSeriesMarkers(cSeries, []);
     lineMarkersRef.current = createSeriesMarkers(lSeries, []);
+    candleExDivMarkersRef.current = createSeriesMarkers(cSeries, []);
+    lineExDivMarkersRef.current = createSeriesMarkers(lSeries, []);
 
     // Crosshair move → look up bar by date string and update hover state
     chart.subscribeCrosshairMove((param) => {
@@ -571,9 +669,16 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
     chart.subscribeClick((param) => {
       if (!param.time) {
         setPopoverDate(null);
+        setExDivPopoverDate(null);
         return;
       }
-      setPopoverDate(param.time as string);
+      const dateStr = param.time as string;
+      setPopoverDate(dateStr);
+      if (exDivDateMapRef.current.has(dateStr)) {
+        setExDivPopoverDate(dateStr);
+      } else {
+        setExDivPopoverDate(null);
+      }
     });
 
     // Resize observer
@@ -594,6 +699,8 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
       volumeSeriesRef.current = null;
       candleMarkersRef.current = null;
       lineMarkersRef.current = null;
+      candleExDivMarkersRef.current = null;
+      lineExDivMarkersRef.current = null;
     };
   }, []);
 
@@ -644,6 +751,7 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
     setError(null);
     setHover(null);
     setPopoverDate(null);
+    setExDivPopoverDate(null);
 
     apiGet<ChartResponse>(`/api/securities/${encodeURIComponent(symbol)}/chart?range=${range}`)
       .then((data) => {
@@ -719,6 +827,34 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
     lineMarkersRef.current.setMarkers(lwMarkers);
   }, [newsMarkers, loading]);
 
+  // Ex-dividend markers (below bar, emerald) — separate marker plugin from news markers
+  useEffect(() => {
+    if (!candleExDivMarkersRef.current || !lineExDivMarkersRef.current) return;
+    if (loading) return;
+
+    const sortedCandleDates = rawCandlesRef.current.map((b) => b.date);
+    const map = new Map<string, ExDivMarker>();
+    for (const m of exDivMarkers) {
+      const snapped = snapToTradingDate(m.date, sortedCandleDates);
+      if (!snapped) continue;
+      map.set(snapped, m);
+    }
+    exDivDateMapRef.current = map;
+
+    const sortedEntries = [...map.entries()].sort(([a], [b]) => (a < b ? -1 : 1));
+    const exLwMarkers: SeriesMarker<Time>[] = sortedEntries.map(([d, m]) => ({
+      time: d as Time,
+      position: "belowBar",
+      shape: "circle",
+      color: "#10b981",
+      text: m.is_suspended ? "D!" : "$",
+      size: 1,
+    }));
+
+    candleExDivMarkersRef.current.setMarkers(exLwMarkers);
+    lineExDivMarkersRef.current.setMarkers(exLwMarkers);
+  }, [exDivMarkers, loading]);
+
   // Determine which articles belong to the clicked date — O(1) map lookup
   const popoverArticles: ChartNewsMarker[] = popoverDate
     ? (markerDateMapRef.current.get(popoverDate) ?? [])
@@ -731,6 +867,9 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
     : "text-slate-300";
 
   const hasMarkersOnDate = popoverArticles.length > 0;
+
+  const exDivForPopover =
+    exDivPopoverDate != null ? exDivDateMapRef.current.get(exDivPopoverDate) : undefined;
 
   return (
     <div className="rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] px-6 py-5 mb-6">
@@ -760,6 +899,15 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
             >
               <span className="w-1.5 h-1.5 rounded-full bg-red-500 flex-shrink-0" />
               {newsMarkers.length} event{newsMarkers.length !== 1 ? "s" : ""}
+            </span>
+          )}
+          {exDivMarkers.length > 0 && (
+            <span
+              className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full bg-teal-950/60 border border-teal-800/50 text-teal-300 font-medium"
+              title="Ex-dividend dates (below price bars). Click a bar to see amount."
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-teal-400 flex-shrink-0" />
+              {exDivMarkers.length} ex-div
             </span>
           )}
           <div className="flex rounded overflow-hidden border border-slate-600 text-xs">
@@ -845,6 +993,9 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
             onClose={() => setPopoverDate(null)}
           />
         )}
+        {exDivForPopover && (
+          <ExDivPopover marker={exDivForPopover} onClose={() => setExDivPopoverDate(null)} />
+        )}
       </div>
 
       {/* Footer */}
@@ -854,6 +1005,11 @@ export default function PriceChart({ symbol, newsMarkers: externalMarkers }: Pro
           {newsMarkers.length > 0 && (
             <span className="ml-2 text-red-400/70">
               · {newsMarkers.length} flagged event{newsMarkers.length !== 1 ? "s" : ""} (click bar to view)
+            </span>
+          )}
+          {exDivMarkers.length > 0 && (
+            <span className="ml-2 text-emerald-500/90">
+              · {exDivMarkers.length} ex-div date{exDivMarkers.length !== 1 ? "s" : ""}
             </span>
           )}
         </p>

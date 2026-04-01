@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: April 2026 (screener `filter` param note; auth: refresh tokens, `/api/auth/refresh`, short-lived access JWT + `expires_in` on confirm-checkout)
+> Last updated: April 2026 (ex-dividend chart markers endpoint; screener `filter` param note; auth: refresh tokens, `/api/auth/refresh`, short-lived access JWT + `expires_in` on confirm-checkout)
 
 All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
 
@@ -19,7 +19,7 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 1. [Dashboard (9 endpoints)](#dashboard)
 2. [Auth (13 endpoints)](#auth)
 3. [Billing (4 endpoints)](#billing)
-4. [Securities (5 endpoints)](#securities)
+4. [Securities (6 endpoints)](#securities)
 5. [Comments (4 endpoints)](#comments)
 6. [Calculations (1 endpoint)](#calculations)
 7. [ETF Holdings (3 endpoints)](#etf-holdings)
@@ -249,6 +249,7 @@ Router prefix: `/api` | Tag: `securities` | File: `backend/routers/securities.py
 | GET | `/api/securities/search` | None | Quick search by symbol or company name (min 2 chars). |
 | GET | `/api/securities/{symbol}` | None | Full detail for a single security (price, metrics, ratings, dividends). |
 | GET | `/api/securities/{symbol}/chart` | None | OHLC price history for chart rendering. |
+| GET | `/api/securities/{symbol}/ex-dividend-dates` | None | Ex-dividend date history for chart markers. |
 | GET | `/api/dividends/{symbol}` | None | Dividend payment history for a security. |
 
 ### Parameters
@@ -288,6 +289,18 @@ Router prefix: `/api` | Tag: `securities` | File: `backend/routers/securities.py
 | Param | Type | Default | Description |
 |-------|------|---------|-------------|
 | `range` | query string | `"1Y"` | Time range: `1D`, `1W`, `1M`, `3M`, `6M`, `1Y`, `5Y`, `All` |
+
+**GET /api/securities/{symbol}/ex-dividend-dates**
+
+| Param       | Type         | Default         | Description                                    |
+|-------------|--------------|-----------------|------------------------------------------------|
+| `from_date` | query string | none            | ISO date lower bound (inclusive, YYYY-MM-DD)   |
+| `to_date`   | query string | today + 365 days | ISO date upper bound (inclusive, YYYY-MM-DD)  |
+
+Returns `{ symbol, dates }` where each item in `dates` has `date` (YYYY-MM-DD string),
+`amount` (float or null), and `is_suspended` (bool). Includes both historical and
+future declared ex-dates within the range. Returns an empty `dates` list for symbols
+not in the securities table (e.g. common stocks).
 
 **GET /api/dividends/{symbol}**
 

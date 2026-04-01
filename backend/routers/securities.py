@@ -6,6 +6,7 @@ Step 9.9: Pagination (page, limit, sort, order, search).
 Step 10.7: Server-side filtering via filter param (AG Grid filter model JSON).
 Step 29.1: GET /api/securities/{symbol} - single security detail.
 Step 29.2: GET /api/securities/{symbol}/chart - OHLC price chart data with range param.
+Step 29.3: GET /api/securities/{symbol}/ex-dividend-dates - ex-dates for chart markers.
 """
 
 import json
@@ -1388,6 +1389,75 @@ async def get_security_chart(
             ]
 
     return ChartResponse(symbol=sym, range=range, candles=candles, source=source)
+
+
+# ---------------------------------------------------------------------------
+# GET /api/securities/{symbol}/ex-dividend-dates — ex-dates for price chart markers
+# ---------------------------------------------------------------------------
+
+
+class ExDivDateItem(BaseModel):
+    date: str  # YYYY-MM-DD
+    amount: float | None = None
+    is_suspended: bool = False
+
+
+class ExDivDatesResponse(BaseModel):
+    symbol: str
+    dates: list[ExDivDateItem]
+
+
+@router.get("/securities/{symbol}/ex-dividend-dates", response_model=ExDivDatesResponse)
+async def get_ex_dividend_dates_for_chart(
+    symbol: str,
+    from_date: date | None = Query(
+        None,
+        description="ISO date lower bound (inclusive, YYYY-MM-DD). Defaults to ~20 years ago.",
+    ),
+    to_date: date | None = Query(
+        None,
+        description="ISO date upper bound (inclusive). Defaults to today + 365 days.",
+    ),
+    db: AsyncSession = Depends(get_db),
+) -> ExDivDatesResponse:
+    """
+    Ex-dividend dates from the `dividends` table for chart markers (past and declared future).
+    Unknown symbols (e.g. common stocks not in DB) return an empty `dates` list.
+    """
+    sym = symbol.strip().upper()
+    today = date.today()
+    fd = from_date if from_date is not None else (today - timedelta(days=7300))
+    td = to_date if to_date is not None else (today + timedelta(days=365))
+    if fd > td:
+        return ExDivDatesResponse(symbol=sym, dates=[])
+
+    sec_result = await db.execute(
+        select(Security.id).where(func.lower(Security.symbol) == sym.lower())
+    )
+    sec_row = sec_result.first()
+    if sec_row is None:
+        return ExDivDatesResponse(symbol=sym, dates=[])
+
+    result = await db.execute(
+        select(Dividend)
+        .where(
+            Dividend.security_id == sec_row[0],
+            Dividend.ex_date >= fd,
+            Dividend.ex_date <= td,
+        )
+        .order_by(Dividend.ex_date.asc())
+        .limit(200)
+    )
+    rows = result.scalars().all()
+    dates = [
+        ExDivDateItem(
+            date=r.ex_date.isoformat(),
+            amount=float(r.amount) if r.amount is not None else None,
+            is_suspended=bool(r.is_suspended),
+        )
+        for r in rows
+    ]
+    return ExDivDatesResponse(symbol=sym, dates=dates)
 
 
 # ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 # Pages Guide
 
-> Last updated: April 2026 (screener AG Grid + React integration notes)
+> Last updated: April 2026 (ex-div chart markers on security/stock detail; screener AG Grid + React integration notes)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -251,7 +251,7 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 **Page layout:**
 - **Row 1 (Hero + Related)** — Equal-width two-column grid (`lg:grid-cols-2`): left column contains the `HeroSection` card with fundamentals and credit ratings, plus the `PriceAlertButton` below it; right column contains the `RelatedSecuritiesSection` showing all preferred issues and baby bonds from the same parent company.
   - The currently-viewed security is highlighted with a blue-tinted row and blue symbol text in the Related Securities table. The table supports vertical scrolling (max height 400px) but does not show a horizontal scrollbar at normal desktop widths.
-- **Row 2** — Full-width price chart (`PriceChart`).
+- **Row 2** — Full-width price chart (`PriceChart`). Ex-dividend date markers (emerald circle, `belowBar`) are overlaid on the price chart from `GET /api/securities/{symbol}/ex-dividend-dates`. Past and upcoming ex-dates are shown. Clicking a marker opens an `ExDivPopover` with the date and per-share amount.
 - **Row 3** — Two-column grid: `IssuerNewsPreviewSection` and `IssuerSecFilingsPreviewSection` (both Pro-gated).
 - **Row 4** — Two-column grid: `YieldBreakdownCard` and `DividendSection`.
 - **Row 5** — Full-width `EtfExposureTable`.
@@ -259,6 +259,7 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 
 **Backend endpoints:**
 - `GET /api/securities/{symbol}`
+- `GET /api/securities/{symbol}/ex-dividend-dates` (ex-div chart markers)
 - `GET /api/dividends/{symbol}`
 - `GET /api/securities?common_stock=...` (related securities)
 - `GET /api/news?symbol=...` (Pro)
@@ -277,6 +278,8 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 | **File** | `frontend/src/app/stock/[symbol]/page.tsx` |
 | **Tier** | Free (middleware auth) |
 | **Purpose** | Detail page for a parent common stock (e.g. JPM, BAC). The top row pairs the hero card with the related preferred issues / baby bonds table, followed by the OHLC chart, Pro-gated News and SEC Filings previews, and a fundamentals grid. |
+
+The chart uses the same `PriceChart` component, which fetches ex-div markers via `GET /api/securities/{symbol}/ex-dividend-dates`; common stocks are not in the `dividends` table, so no ex-div markers appear.
 
 **Key components:** `PriceChart`, `DetailBreadcrumb`, `IssuerNewsPreviewSection`, `IssuerSecFilingsPreviewSection`, `Card`, `Badge`, `Table`, `StatDisplay`
 
