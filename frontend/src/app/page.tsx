@@ -25,6 +25,7 @@ import { useSession } from "next-auth/react";
 import { useSubscription } from "@/hooks/useSubscription";
 import WelcomeBanner from "@/components/WelcomeBanner";
 import LandingPage from "@/components/LandingPage";
+import DashboardEtfFlows from "@/components/DashboardEtfFlows";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -80,11 +81,6 @@ type EarningsItem = {
   sector: string | null;
 };
 
-type BenchmarkRate = {
-  benchmark: string;
-  rate: number | null;
-  change: number | null;
-};
 
 type EconomicEvent = {
   date: string | null;
@@ -508,7 +504,6 @@ export default function HomePage() {
   const [exDiv, setExDiv] = useState<UpcomingDividend[]>([]);
   const [earnings, setEarnings] = useState<EarningsItem[]>([]);
   const [benchmarkCharts, setBenchmarkCharts] = useState<Partial<Record<BenchmarkSymbol, StockChart | null>>>({});
-  const [benchmarks, setBenchmarks] = useState<BenchmarkRate[]>([]);
   const [econCal, setEconCal] = useState<EconomicEvent[]>([]);
   const [news, setNews] = useState<NewsItem[]>([]);
   const [marketMoving, setMarketMoving] = useState<NewsItem[]>([]);
@@ -518,7 +513,6 @@ export default function HomePage() {
     breadth: true,
     movers: true,
     events: true,
-    rates: true,
     econ: true,
     news: true,
     marketMoving: true,
@@ -573,11 +567,6 @@ export default function HomePage() {
       })
       .catch(() => {})
       .finally(() => setLoading((p) => ({ ...p, events: false })));
-
-    apiGet<BenchmarkRate[]>("/api/benchmarks")
-      .then(setBenchmarks)
-      .catch(() => {})
-      .finally(() => setLoading((p) => ({ ...p, rates: false })));
 
     apiGet<EconomicEvent[]>("/api/economic-calendar")
       .then(setEconCal)
@@ -642,9 +631,9 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* ── Row 2: Market Breadth + Benchmark Rates ── */}
+      {/* ── Row 2: Market Breadth (1/2) + ETF Flows (1/2) ── */}
       <section>
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[2fr_1fr]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <Card className="p-4" variant="default">
             <SectionHeading heading="Market Breadth · DB Preferred Universe" className="mb-4" />
             {loading.breadth ? (
@@ -685,52 +674,7 @@ export default function HomePage() {
             )}
           </Card>
 
-          <Card header={<h3 className="text-sm font-semibold text-[var(--ds-text-primary)]">📉 Benchmark Rates</h3>}>
-            {loading.rates ? (
-              <div className="p-3">
-                <TableRowsSkeleton />
-              </div>
-            ) : benchmarks.length === 0 ? (
-              <p className="p-3 text-sm text-[var(--ds-text-muted)]">No rate data</p>
-            ) : (
-              <Table density="compact" className="rounded-none border-0">
-                <Table.Table>
-                  <Table.Head>
-                    <Table.Row>
-                      <Table.HeaderCell>Rate</Table.HeaderCell>
-                      <Table.HeaderCell className="text-right">Value</Table.HeaderCell>
-                      <Table.HeaderCell className="text-right">Chg</Table.HeaderCell>
-                    </Table.Row>
-                  </Table.Head>
-                  <Table.Body>
-                  {benchmarks.filter((b) => b.rate != null).map((b) => (
-                    <Table.Row key={b.benchmark}>
-                      <Table.Cell className="py-1 font-medium text-[var(--ds-text-primary)]">{b.benchmark}</Table.Cell>
-                      <Table.Cell className="text-right font-semibold text-[var(--ds-text-primary)]">
-                        {b.rate != null ? b.rate.toFixed(2) + "%" : "—"}
-                      </Table.Cell>
-                      <Table.Cell
-                        className={`text-right text-xs ${
-                          b.change == null
-                            ? "text-[var(--ds-text-muted)]"
-                            : b.change > 0
-                            ? "text-[var(--ds-financial-gain)]"
-                            : b.change < 0
-                            ? "text-[var(--ds-financial-loss)]"
-                            : "text-[var(--ds-text-muted)]"
-                        }`}
-                      >
-                        {b.change != null
-                          ? (b.change >= 0 ? "+" : "") + (b.change * 100).toFixed(1) + "bp"
-                          : "—"}
-                      </Table.Cell>
-                    </Table.Row>
-                  ))}
-                  </Table.Body>
-                </Table.Table>
-              </Table>
-            )}
-          </Card>
+          <DashboardEtfFlows accessToken={accessToken} />
         </div>
       </section>
 
