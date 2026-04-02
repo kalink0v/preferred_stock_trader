@@ -1700,8 +1700,8 @@ function ScreenerPageContent() {
   );
 
   const doesExternalFilterPass = useCallback(
-    (params: { data: Security }) =>
-      externalFilterRef.current ? externalFilterRef.current(params.data) : true,
+    (node: { data: Security | undefined }) =>
+      node.data && externalFilterRef.current ? externalFilterRef.current(node.data) : true,
     []
   );
 
