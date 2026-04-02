@@ -7,18 +7,48 @@ providers. Complements the issuer-specific `/api/edgar/filings` search route.
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import require_tier
 from database import get_db
+from models.sec_filing_classification import SecFilingClassification
+from models.security import Security
 from services.sec_filings_feed import ImpactFeedRecord, fetch_impact_feed
 
 router = APIRouter(prefix="/api/sec-filings", tags=["sec-filings"])
 
 _DEFAULT_LIMIT = 50
 _MAX_LIMIT = 100
+
+
+class SecFilingRelatedSecurity(BaseModel):
+    symbol: str
+    company_name: str
+    security_type: str | None
+    fi_type: str | None
+
+
+class SecFilingDetailResponse(BaseModel):
+    id: int
+    filing_url: str
+    symbol: str
+    form_type: str | None
+    filing_date: str | None
+    impact_level: str | None
+    impact_category: str | None
+    impact_reason: str | None
+    affected_preferred_tickers: list[str]
+    expected_price_move: str | None
+    matched_8k_items: list[str]
+    classified_by: str | None
+    ai_summary: str | None
+    trader_action: str | None
+    common_price_impact: str | None
+    preferred_price_impact: str | None
+    related_securities: list[SecFilingRelatedSecurity]
 
 
 class ImpactFeedItemResponse(BaseModel):
@@ -106,4 +136,84 @@ async def get_impact_feed(
         limit=limit,
         offset=offset,
         filings=[_to_response_item(record) for record in records],
+    )
+
+
+# ---------------------------------------------------------------------------
+# GET /api/sec-filings/{id}  — public detail page endpoint
+# Must be defined AFTER all literal path routes to avoid shadowing them.
+# ---------------------------------------------------------------------------
+
+@router.get("/{filing_id}", response_model=SecFilingDetailResponse)
+async def get_sec_filing(
+    filing_id: int,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> SecFilingDetailResponse:
+    """
+    Public endpoint — no auth required.
+
+    Returns the full detail for a single SEC filing classification including
+    AI-generated summary, trader action, and price impact fields.
+    Returns 404 if the filing is not found.
+    """
+    response.headers["Cache-Control"] = "max-age=300, stale-while-revalidate=60"
+
+    stmt = select(SecFilingClassification).where(SecFilingClassification.id == filing_id)
+    filing: SecFilingClassification | None = (await db.execute(stmt)).scalar_one_or_none()
+
+    if filing is None:
+        raise HTTPException(status_code=404, detail="Filing not found")
+
+    # Resolve related preferred securities from the filing's common-stock symbol
+    sym_upper = filing.symbol.strip().upper() if filing.symbol else ""
+    related: list[SecFilingRelatedSecurity] = []
+    if sym_upper:
+        sec_stmt = (
+            select(
+                Security.symbol,
+                Security.company_name,
+                Security.security_type,
+                Security.fi_type,
+            )
+            .where(
+                or_(
+                    func.upper(Security.common_stock_symbol) == sym_upper,
+                    func.upper(Security.symbol) == sym_upper,
+                )
+            )
+            .order_by(Security.symbol)
+        )
+        rows = (await db.execute(sec_stmt)).all()
+        seen: set[str] = set()
+        for row in rows:
+            if row.symbol not in seen:
+                seen.add(row.symbol)
+                related.append(
+                    SecFilingRelatedSecurity(
+                        symbol=row.symbol,
+                        company_name=row.company_name,
+                        security_type=row.security_type,
+                        fi_type=row.fi_type,
+                    )
+                )
+
+    return SecFilingDetailResponse(
+        id=filing.id,
+        filing_url=filing.filing_url,
+        symbol=filing.symbol,
+        form_type=filing.form_type,
+        filing_date=filing.filing_date,
+        impact_level=filing.impact_level,
+        impact_category=filing.impact_category,
+        impact_reason=filing.impact_reason,
+        affected_preferred_tickers=list(filing.affected_preferred_tickers or []),
+        expected_price_move=filing.expected_price_move,
+        matched_8k_items=list(filing.matched_8k_items or []),
+        classified_by=filing.classified_by,
+        ai_summary=filing.ai_summary,
+        trader_action=filing.trader_action,
+        common_price_impact=filing.common_price_impact,
+        preferred_price_impact=filing.preferred_price_impact,
+        related_securities=related,
     )

@@ -86,6 +86,28 @@ class NewsPageResponse(BaseModel):
     data: list[NewsItemResponse]
 
 
+class NewsDetailResponse(BaseModel):
+    id: int
+    headline: str
+    summary: str | None
+    source_name: str | None
+    source_url: str
+    published_at: str | None
+    tagged_symbols: list[str]
+    publisher_section: str | None
+    related_securities: list[RelatedSecurity]
+    impact_level: str | None
+    impact_category: str | None
+    impact_reason: str | None
+    affected_preferred_tickers: list[str]
+    expected_price_move: str | None
+    ai_summary: str | None
+    trader_action: str | None
+    common_price_impact: str | None
+    preferred_price_impact: str | None
+    article_content: str | None
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -482,6 +504,71 @@ async def get_chart_markers(
     markers.sort(key=lambda m: m.date)
 
     return ChartMarkersResponse(markers=markers)
+
+
+# ---------------------------------------------------------------------------
+# GET /api/news/{id}  — public detail page endpoint
+# ---------------------------------------------------------------------------
+
+@router.get("/{article_id}", response_model=NewsDetailResponse)
+async def get_news_article(
+    article_id: int,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> NewsDetailResponse:
+    """
+    Public endpoint — no auth required.
+
+    Returns the full detail for a single news article including AI-generated
+    summary, trader action, and price impact fields. Returns 404 if the
+    article does not exist or has not been impact-classified yet
+    (impact_level is null).
+    """
+    response.headers["Cache-Control"] = "max-age=300, stale-while-revalidate=60"
+
+    stmt = select(NewsArticle).where(NewsArticle.id == article_id)
+    article: NewsArticle | None = (await db.execute(stmt)).scalar_one_or_none()
+
+    if article is None or article.impact_level is None:
+        raise HTTPException(status_code=404, detail="Article not found")
+
+    tagged = list(article.tagged_symbols or [])
+    related_map = await _fetch_related(tagged, db)
+
+    seen: set[str] = set()
+    related: list[RelatedSecurity] = []
+    for sym in tagged:
+        key = sym.strip().upper() if sym else ""
+        if not key:
+            continue
+        for sec in related_map.get(key, []):
+            if sec.symbol not in seen:
+                seen.add(sec.symbol)
+                related.append(sec)
+
+    pub = article.published_at.isoformat() if article.published_at else None
+
+    return NewsDetailResponse(
+        id=article.id,
+        headline=article.headline,
+        summary=article.summary,
+        source_name=article.source_name,
+        source_url=article.source_url,
+        published_at=pub,
+        tagged_symbols=tagged,
+        publisher_section=article.publisher_section,
+        related_securities=related,
+        impact_level=article.impact_level,
+        impact_category=article.impact_category,
+        impact_reason=article.impact_reason,
+        affected_preferred_tickers=list(article.affected_preferred_tickers or []),
+        expected_price_move=article.expected_price_move,
+        ai_summary=article.ai_summary,
+        trader_action=article.trader_action,
+        common_price_impact=article.common_price_impact,
+        preferred_price_impact=article.preferred_price_impact,
+        article_content=article.article_content,
+    )
 
 
 # ---------------------------------------------------------------------------

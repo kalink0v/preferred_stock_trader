@@ -25,15 +25,15 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 7. [ETF Holdings (7 endpoints)](#etf-holdings)
 8. [Portfolios (8 endpoints)](#portfolios)
 9. [Price Alerts (4 endpoints)](#price-alerts)
-10. [News (3 endpoints)](#news)
-11. [EDGAR / SEC Filings (2 endpoints)](#edgar)
+10. [News (4 endpoints)](#news)
+11. [EDGAR / SEC Filings (3 endpoints)](#edgar)
 12. [Yield Calculator (1 endpoint)](#yield-calculator)
 13. [Maps (1 endpoint)](#maps)
 14. [Groups (1 endpoint)](#groups)
 15. [Admin (46 endpoints)](#admin)
 16. [Utility (3 endpoints)](#utility)
 
-**Total: 114 endpoints** (111 router + 3 utility)
+**Total: 116 endpoints** (113 router + 3 utility)
 
 ---
 
@@ -454,12 +454,11 @@ All endpoints require **Pro** tier.
 
 Router prefix: `/api/news` | Tag: `news` | File: `backend/routers/news.py`
 
-All endpoints require Pro tier.
-
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | GET | `/api/news/market-moving` | Pro | High and medium impact articles, most recent first. |
 | GET | `/api/news/chart-markers` | Pro | High-impact press-release and SEC filing markers for price charts (news limited to wire services; see below). |
+| GET | `/api/news/{id}` | **None** | Public detail for a single classified article; 404 if unclassified. |
 | GET | `/api/news` | Pro | Full news feed with filtering by section, symbol, and impact. |
 
 Each article includes **`related_securities`**: preferred/ETD rows from `securities` whose **`common_stock_symbol`** or **`symbol`** matches a value in the article’s **`tagged_symbols`** (so preferred-only issuers still get chips when FMP tags the preferred ticker).
@@ -505,6 +504,7 @@ Router prefixes: `/api/edgar`, `/api/sec-filings` | Tags: `edgar`, `sec-filings`
 |--------|------|------|-------------|
 | GET | `/api/edgar/filings` | Pro | Search classified SEC filings. |
 | GET | `/api/sec-filings/impact-feed` | Pro | DB-backed latest medium/high impact SEC filings feed. |
+| GET | `/api/sec-filings/{id}` | **None** | Public detail for a single classified SEC filing; 404 if not found. |
 
 ### Parameters
 

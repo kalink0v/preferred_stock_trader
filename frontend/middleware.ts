@@ -3,11 +3,7 @@ import { NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 
 const AUTH_REQUIRED_PATHS = [
-  "/screener",
-  "/security",
   "/stock",
-  "/maps",
-  "/groups",
   "/news",
   "/sec-filings",
   "/calendar",
@@ -24,6 +20,11 @@ export async function middleware(request: NextRequest) {
     req: request,
     secret: process.env.NEXTAUTH_SECRET,
   });
+
+  // Public shareable detail pages — bypass auth check
+  if (/^\/news\/\d+/.test(pathname) || /^\/sec\/\d+/.test(pathname)) {
+    return NextResponse.next();
+  }
 
   if (pathname.startsWith("/admin")) {
     if (!token) {
@@ -53,13 +54,11 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     "/admin/:path*",
-    "/screener",
-    "/security/:path*",
     "/stock/:path*",
-    "/maps",
-    "/groups",
     "/news",
+    "/news/:path*",
     "/sec-filings",
+    "/sec/:path*",
     "/calendar",
     "/etf-holdings",
     "/portfolio",

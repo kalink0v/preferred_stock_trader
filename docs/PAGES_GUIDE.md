@@ -1,6 +1,6 @@
 # Pages Guide
 
-> Last updated: April 2026 (ETF Flows dashboard widget; ETF Holdings page: search filter, 4-mode tabs, time-series chart panel, cross-ETF panel, weekly digest, changelog; idle session: NextAuth-only refresh path + SessionProvider refetch)
+> Last updated: April 2026 (ETF Flows dashboard widget; ETF Holdings page: search filter, 4-mode tabs, time-series chart panel, cross-ETF panel, weekly digest, changelog; idle session: NextAuth-only refresh path + SessionProvider refetch; public access expansion: /maps, /groups, /screener, /security now open to unauthenticated visitors; new public /news/[id] and /sec/[id] detail pages)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -31,13 +31,15 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 | `/profile` | -- | RequireAuth | Free | -- |
 | `/privacy` | -- | -- | Public | -- |
 | `/terms` | -- | -- | Public | -- |
-| `/screener` | Yes | -- | Free | Row limit + banner for Free |
-| `/security/[symbol]` | Yes | -- | Free | News/SEC sections Pro-only |
+| `/screener` | -- | -- | **Public** | 50-row limit + `ScreenerPaywallBanner` for unauthenticated/Free |
+| `/security/[symbol]` | -- | -- | **Public** | News/SEC sub-sections Pro-only (paywall/login CTA shown) |
 | `/stock/[symbol]` | Yes | -- | Free | News/SEC sections Pro-only |
-| `/maps` | Yes | -- | Free | -- |
-| `/groups` | Yes | -- | Free | -- |
+| `/maps` | -- | -- | **Public** | Full treemap visible to everyone |
+| `/groups` | -- | -- | **Public** | Full grouping view visible to everyone |
 | `/news` | Yes | PaywallOverlay | Pro | Full page paywall; article ticker chips resolve related issues when tags match parent common **or** preferred symbol |
+| `/news/[id]` | -- | -- | **Public** | Single article detail page (SSR, `generateMetadata`); shows only classified articles |
 | `/sec-filings` | Yes | PaywallOverlay | Pro | Full page paywall |
+| `/sec/[id]` | -- | -- | **Public** | Single SEC filing detail page (SSR, `generateMetadata`) |
 | `/calendar` | Yes | PaywallOverlay | Pro | Full page paywall (Calendars) |
 | `/etf-holdings` | Yes | RequireAuth + PaywallOverlay | Pro | Full page paywall |
 | `/portfolio` | Yes | RequireAuth + PaywallOverlay | Pro | Full page paywall |
@@ -171,8 +173,8 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 | | |
 |---|---|
 | **File** | `frontend/src/app/screener/page.tsx` |
-| **Tier** | Free (middleware auth required) |
-| **Purpose** | AG Grid-powered data table of all preferred stocks and baby bonds. Supports sorting, filtering, search, and column customization. Free users see a fixed 50-row view with upgrade banner and no pagination controls; Pro users get full pagination and a configurable page size of 50, 100, or 200 rows. |
+| **Tier** | **Public** (no middleware auth); unauthenticated visitors get the 50-row capped view |
+| **Purpose** | AG Grid-powered data table of all preferred stocks and baby bonds. Supports sorting, filtering, search, and column customization. Unauthenticated and Free users see a fixed 50-row view with `ScreenerPaywallBanner` and no pagination controls; Pro users get full pagination and a configurable page size of 50, 100, or 200 rows. |
 
 **Key components:** `ScreenerPaywallBanner`, `PaywallOverlay` (unauthenticated fallback), AG Grid (`AgGridReact`)
 
@@ -243,7 +245,7 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 | | |
 |---|---|
 | **File** | `frontend/src/app/security/[symbol]/page.tsx` |
-| **Tier** | Free (middleware auth). News and SEC Filings sections are Pro-gated. |
+| **Tier** | **Public** (no middleware auth). News and SEC Filings sub-sections are Pro-gated (show paywall/login CTA for unauthenticated visitors). |
 | **Purpose** | Comprehensive detail page for a single preferred stock or baby bond: price chart, yield metrics, dividend history, credit ratings, floating rate params, related securities, comments, and (Pro) news/SEC filings. |
 
 **Key components:** `PriceChart`, `DetailBreadcrumb`, `PaywallOverlay` (in News/SEC sections), `Card`, `Badge`, `Table`, `StatDisplay`
@@ -298,7 +300,7 @@ The chart uses the same `PriceChart` component, which fetches ex-div markers via
 | | |
 |---|---|
 | **File** | `frontend/src/app/maps/page.tsx` |
-| **Tier** | Free (middleware auth) |
+| **Tier** | **Public** (no middleware auth) |
 | **Purpose** | Interactive treemap heatmap of parent common stocks sized by market cap and colored by price change. Shows preferred issue counts and average yields on hover. |
 
 **Key components:** `CommonStockTreemap` (D3-based), `PageShell`, `PageHeader`, `Card`
@@ -313,7 +315,7 @@ The chart uses the same `PriceChart` component, which fetches ex-div markers via
 | | |
 |---|---|
 | **File** | `frontend/src/app/groups/page.tsx` |
-| **Tier** | Free (middleware auth) |
+| **Tier** | **Public** (no middleware auth) |
 | **Purpose** | Aggregate statistics (count, avg CY, avg YTW, avg price, total market cap) grouped by a selectable dimension: sector, fi_type, rate_type, seniority, exchange, etc. |
 
 **Key components:** `Card`, `Table`, `Select`, `PageShell`, `PageHeader`
@@ -343,6 +345,36 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 **Backend endpoints:**
 - `GET /api/news/market-moving?page=...&limit=...&symbol=...`
 - `GET /api/news?page=...&limit=...&section=...&symbol=...&impact=...`
+
+---
+
+### `/news/[id]` -- News Article Detail
+
+| | |
+|---|---|
+| **File** | `frontend/src/app/news/[id]/page.tsx` |
+| **Tier** | **Public** (no auth required) |
+| **Purpose** | Shareable SSR detail page for a single classified news article. Includes AI summary card, trader action chip (SELL/HOLD/WATCH/BUY), common/preferred price impact one-liners, affected preferred ticker chips (linked to security detail pages), and a link to the original article. Returns 404 for unclassified articles (`impact_level` is null). |
+
+**Key components:** Server Component — uses `generateMetadata` for OG tags. No `"use client"` wrapper.
+
+**Backend endpoints:**
+- `GET /api/news/{id}` (public, no auth)
+
+---
+
+### `/sec/[id]` -- SEC Filing Detail
+
+| | |
+|---|---|
+| **File** | `frontend/src/app/sec/[id]/page.tsx` |
+| **Tier** | **Public** (no auth required) |
+| **Purpose** | Shareable SSR detail page for a single classified SEC filing. Shows form type, AI summary, trader action chip, price impact fields, matched 8-K items, affected preferred ticker chips, and a "View on SEC EDGAR" link. Returns 404 if filing not found. |
+
+**Key components:** Server Component — uses `generateMetadata` for OG tags. No `"use client"` wrapper.
+
+**Backend endpoints:**
+- `GET /api/sec-filings/{id}` (public, no auth)
 
 ---
 
