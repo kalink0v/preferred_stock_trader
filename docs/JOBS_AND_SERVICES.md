@@ -1,6 +1,6 @@
 # Jobs and Services
 
-> Last updated: April 2026 (FMPService row: ETF holdings are scraper-only, not FMP)
+> Last updated: April 2026 (FMPService row: ETF holdings are scraper-only, not FMP; **enhanced LLM summaries phase 1**: new `article_fetcher` + `security_market_context` services; richer LLM prompts with market context injection; `classify_news` and `classify_sec_filings` write `ai_summary`, `trader_action`, `common_price_impact`, `preferred_price_impact`; `send_alert_emails` passes enriched fields to templates)
 
 All scheduled background jobs and service modules in the backend. Jobs run via APScheduler (in-process, async). Services provide business logic and external API integration used by both jobs and route handlers.
 
@@ -42,7 +42,7 @@ Jobs are only registered when their required credentials are present at startup:
 | `RESEND_API_KEY` set | alert emails, price alerts |
 | Always registered | ETF holdings fetch, PFF holdings dedupe repair, job log purge, freshness monitors |
 
-**`send_alert_emails`:** Loads only `news_articles` and `sec_filing_classifications` rows with `impact_level` in `('high','medium')`. For each event, it matches the row’s stored `impact_category` to Pro users’ `notify_*_categories` (or treats null/empty category lists as “all categories” at the user’s enabled impact toggles). Low-impact classified rows are never emailed by this job.
+**`send_alert_emails`:** Loads only `news_articles` and `sec_filing_classifications` rows with `impact_level` in `('high','medium')`. For each event, it matches the row’s stored `impact_category` to Pro users’ `notify_*_categories` (or treats null/empty category lists as “all categories” at the user’s enabled impact toggles). Low-impact classified rows are never emailed by this job. Email templates now include: `ai_summary` (AI analysis block), `trader_action` chip (color-coded: SELL=red, HOLD=green, WATCH=orange, BUY=blue), `expected_price_move`, and two buttons -- **'View Analysis'** (`/news/{id}` or `/sec/{id}`, placeholder for Phase 2 public pages) and the external source link.
 
 ### Timing Offsets
 
@@ -143,20 +143,20 @@ Symbol list: distinct `common_stock_symbol` when set, otherwise the preferred `s
 | | |
 |---|---|
 | **File** | `backend/jobs/classify_news.py` |
-| **Service** | `keyword_prefilter`, `llm_classifier` |
-| **Data flow** | `news_articles` (unclassified, keyword_score >= 3) → LLM → update impact fields |
+| **Service** | `keyword_prefilter`, `llm_classifier`, `security_market_context` |
+| **Data flow** | `news_articles` (unclassified, keyword_score >= 3) → market context lookup → LLM → update impact fields + AI summary fields |
 
-Two-stage pipeline: keyword pre-filter scores articles (0 = noise, 1--2 = low, >= 3 = LLM candidate). Articles meeting the threshold are sent to the LLM for impact classification (high/medium/low with category and reason).
+Two-stage pipeline: keyword pre-filter scores articles (0 = noise, 1--2 = low, >= 3 = LLM candidate). For LLM candidates, the job looks up real-time market context (last price, par, accrued dividend, EPS, 52-week range) for all `tagged_symbols` via `security_market_context`, then sends the article with this context to the LLM. Output includes the standard impact fields plus: `ai_summary` (2–3 sentence trader summary), `trader_action` (sell/hold/watch/buy), `common_price_impact`, and `preferred_price_impact`.
 
 ### classify_sec_filings_30min
 
 | | |
 |---|---|
 | **File** | `backend/jobs/classify_sec_filings.py` |
-| **Service** | `sec_filing_classifier`, `FMPService`, `llm_classifier` |
-| **Data flow** | FMP SEC filings → SEC EDGAR (content fetch) → rules + LLM → `sec_filing_classifications` table |
+| **Service** | `sec_filing_classifier`, `FMPService`, `llm_classifier`, `security_market_context` |
+| **Data flow** | FMP SEC filings → SEC EDGAR (content fetch, first 50KB) → rules + LLM with market context → `sec_filing_classifications` table |
 
-Multi-stage pipeline: fetch recent filings from FMP, filter big-bank MTN noise, apply 8-K item rules, fetch first 12KB from SEC EDGAR for content analysis, then LLM for ambiguous cases.
+Multi-stage pipeline: fetch recent filings from FMP, filter big-bank MTN noise, apply 8-K item rules, fetch first **50KB** from SEC EDGAR (increased from 12KB) for content analysis — up to 10,000 cleaned chars stored in `filing_content_cache`. For high/medium filings, the job looks up market context for the symbol via `security_market_context` before the LLM call. Stores enriched output: `ai_summary`, `trader_action`, `common_price_impact`, `preferred_price_impact`, `filing_content_cache`.
 Filings are queried per distinct `common_stock_symbol` when set, otherwise per preferred `symbol`.
 
 ### fetch_etf_holdings_daily
@@ -252,10 +252,12 @@ All service modules live in `backend/services/`. They are used by both scheduled
 
 | Service | File | Purpose |
 |---------|------|---------|
-| **llm_classifier** | `llm_classifier.py` | Multi-provider LLM classification (Groq, DeepSeek, Together, OpenAI). Classifies news articles and SEC filings for impact level, category, and affected tickers. |
+| **llm_classifier** | `llm_classifier.py` | Multi-provider LLM classification (Groq, DeepSeek, Together, OpenAI). Classifies news articles and SEC filings; `max_tokens` increased to 700; outputs `ai_summary`, `trader_action`, `common_price_impact`, `preferred_price_impact` in addition to impact level and category. Accepts optional `market_context` string injected into the user prompt. |
 | **keyword_prefilter** | `keyword_prefilter.py` | Zero-cost keyword scoring before LLM. Scores articles on high (3pt), medium (2pt), edge (1pt) tiers. Score >= 3 triggers LLM; below is auto-classified as low. Includes noise blocklist. |
 | **news_classifier** | `news_classifier.py` | Maps publisher domains to section slugs (`seekingalpha`, `press_releases`, `analysis`, `youtube`, `other`). |
-| **sec_filing_classifier** | `sec_filing_classifier.py` | Multi-stage SEC filing pipeline: big-bank MTN filter → content fetch from EDGAR → 8-K item rules → keyword content rules → LLM for ambiguous cases. |
+| **sec_filing_classifier** | `sec_filing_classifier.py` | Multi-stage SEC filing pipeline: big-bank MTN filter → content fetch from EDGAR (first 50KB, 10K cleaned chars) → 8-K item rules → keyword content rules → LLM for ambiguous cases. Returns `filing_content`, `ai_summary`, `trader_action`, `common_price_impact`, `preferred_price_impact`. |
+| **article_fetcher** | `article_fetcher.py` | Detects press-release wire sources (BusinessWire, PRNewswire, GlobeNewswire, AccessWire, Cision/PRWeb) and fetches + strips article content via httpx. Returns first 3,000 clean chars. Called by `fetch_news.py` at ingest time to populate `article_content`. |
+| **security_market_context** | `security_market_context.py` | Builds LLM market context blocks for affected securities: last price, par, coupon, accrued dividend, 52-week range, EPS surprise, distress flag. Appends a comprehensive event-benchmark table (redemption, dividend suspension, bankruptcy, credit downgrade, tender offer, going-private merger, earnings, new issuance, credit upgrade) to guide the LLM's price impact estimates. Exposes `get_market_context_for_symbols()` and `get_market_context_for_single_symbol()`. |
 
 ### Web Scraping Services
 
@@ -280,3 +282,4 @@ All service modules live in `backend/services/`. They are used by both scheduled
 | **health** | `health.py` | Aggregated health check: tests PostgreSQL and Redis connectivity. Returns status for the `/health` endpoint. |
 | **job_log** | `job_log.py` | Async database-backed job execution logger. Records to `job_logs` table with fallback to local JSONL file. Provides `record()`, `record_nowait()`, and `purge_old()`. |
 | **grouping** | `grouping.py` | Builds SQLAlchemy grouping expressions for the Groups page. Supports 9 dimensions: sector, gics_industry, security_type, fi_type, rate_type, seniority, exchange, sp_rating_bucket, benchmark_type. |
+

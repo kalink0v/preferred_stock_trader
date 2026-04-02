@@ -73,3 +73,20 @@ class SecFilingClassification(Base):
 
     # e.g. '8k_rule', 'keyword_only', 'llm_groq', '8k_rule+llm_groq', 'rule'
     classified_by: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    # --- Enhanced summaries (plan: enhanced_llm_summaries) -------------------
+
+    # Cleaned text extracted from first 50KB of filing (populated for high/medium)
+    filing_content_cache: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Enriched 2–3 sentence trader-specific action summary from LLM
+    ai_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # 'sell', 'hold', 'watch', or 'buy' from LLM
+    trader_action: Mapped[str | None] = mapped_column(String(10), nullable=True)
+
+    # LLM-generated one-liner on common stock price effect
+    common_price_impact: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # LLM-generated one-liner on preferred/baby bond price effect
+    preferred_price_impact: Mapped[str | None] = mapped_column(Text, nullable=True)

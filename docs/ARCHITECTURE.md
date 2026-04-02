@@ -1,6 +1,6 @@
 # Architecture
 
-> Last updated: April 2026 (ETF holdings reduced to 5 scrapers-only: PFF PGX FPE PGF VRP — FMP removed from ETF fetch pipeline; screener AG Grid stability; auth: single-flight refresh via NextAuth JWT callback only, SessionProvider `refetchInterval`, soft revoked-token handling, retry counter before `RefreshAccessTokenError`)
+> Last updated: April 2026 (ETF holdings reduced to 5 scrapers-only: PFF PGX FPE PGF VRP — FMP removed from ETF fetch pipeline; screener AG Grid stability; auth: single-flight refresh via NextAuth JWT callback only, SessionProvider `refetchInterval`, soft revoked-token handling, retry counter before `RefreshAccessTokenError`; **enhanced LLM summaries phase 1**: new `article_fetcher` + `security_market_context` services, richer LLM prompts with market data injection and event benchmarks, new `ai_summary`/`trader_action`/`common_price_impact`/`preferred_price_impact` columns on news and SEC tables, enriched alert email templates)
 
 Preferred Stock Trader is a full-stack web application for screening, analyzing, and tracking preferred stocks and baby bonds. This document describes how the system is built and how the pieces fit together.
 
@@ -45,7 +45,7 @@ graph TB
         API[FastAPI Routers<br/>15 modules, 103 router endpoints]
         Auth[JWT Verification<br/>+ Tier Gating]
         Scheduler[APScheduler<br/>up to ~15 cron jobs]
-        Services[21 Service Modules]
+        Services[23 Service Modules]
     end
 
     subgraph "Data Stores"
@@ -151,10 +151,12 @@ graph TB
 │   │   ├── fmp_service.py          # FMP Cloud: prices, dividends, earnings, news
 │   │   ├── fred_service.py         # FRED: benchmark rates (SOFR, Treasury)
 │   │   ├── yahoo_service.py        # Yahoo Finance: fallback price data
-│   │   ├── sec_filing_classifier.py# SEC EDGAR filing classification
-│   │   ├── llm_classifier.py       # LLM-based news/filing impact classification
+│   │   ├── sec_filing_classifier.py# SEC EDGAR filing classification (50KB fetch, 10K char text)
+│   │   ├── llm_classifier.py       # LLM-based news/filing impact classification (rich prompts, market context)
 │   │   ├── keyword_prefilter.py    # Keyword scoring before LLM calls
 │   │   ├── news_classifier.py      # News article classification orchestration
+│   │   ├── article_fetcher.py      # Press-release wire content fetcher (httpx + HTML strip)
+│   │   ├── security_market_context.py # Market data builder: prices, par, accrued div, EPS, event benchmarks
 │   │   ├── api_cache.py            # Redis-based API response caching
 │   │   ├── refresh_token_service.py # Issue, rotate, revoke-all (password change/reset); no mass-revoke on stale refresh reuse
 │   │   ├── circuit_breaker.py      # External API circuit breaker
@@ -211,7 +213,7 @@ graph TB
 │   │
 │   ├── alembic/                    # Database migration versions
 │   ├── reports/                    # Report generation
-│   ├── scripts/                    # Utility scripts (start.sh, imports)
+│   ├── scripts/                    # Utility scripts (start.sh, imports, reclassify_sample.py)
 │   └── tests/                      # Pytest test suite
 │
 ├── frontend/

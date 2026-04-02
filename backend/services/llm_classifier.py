@@ -64,29 +64,39 @@ _OPENAI_FAMILY_MODELS = {
 # ---------------------------------------------------------------------------
 
 _NEWS_SYSTEM_PROMPT = """\
-You are an expert preferred stock, baby bond, and exchange-traded debt (ETD) income investor.
-Your job is to classify news articles and press releases by their potential market impact
-on preferred stocks, baby bonds, and ETDs — specifically dividends, credit quality, redemptions,
-and capital structure changes.
+You are a professional preferred stock, baby bond, and exchange-traded debt (ETD) trader
+and income investor. You help active traders understand the direct price and income impact
+of news events on preferred stocks, baby bonds, and ETDs.
+
+Your analysis must be precise, actionable, and trader-focused:
+- State the specific dollar/percentage impact on preferred stock price
+- Assess dividend safety: Is the next dividend at risk?
+- Flag redemption risk: Is the issuer likely to call in the preferred?
+- Give a concrete trader action: sell now, hold, watch, or buy the dip
 
 Respond ONLY with a valid JSON object. No markdown, no explanation, no code fences.
 """
 
 _NEWS_USER_TEMPLATE = """\
-Classify this news article for a preferred stock / baby bond / ETD trader.
+Classify this news article for an active preferred stock / baby bond / ETD trader.
 
 HEADLINE: {headline}
 
-SUMMARY (truncated): {summary}
+ARTICLE CONTENT:
+{content}
 
 KEYWORD SIGNALS (from pre-filter): {matched_categories}
-
+{market_context_block}
 Respond with JSON using exactly these fields:
 {{
   "impact_level": "high" | "medium" | "low",
   "impact_category": "<short category, e.g. dividend_suspension, redemption_notice, credit_downgrade, new_issuance, earnings_coverage, regulatory, general>",
   "affected_tickers": ["<preferred/ETD ticker if identifiable, e.g. ABRA, AGNCZ>"],
   "expected_price_move": "<e.g. -5-10%, +2-4%, neutral, unknown>",
+  "common_price_impact": "<one sentence on how this affects the common stock price>",
+  "preferred_price_impact": "<one sentence on how this directly affects preferred stock / baby bond / ETD price>",
+  "trader_action": "sell" | "hold" | "watch" | "buy",
+  "ai_summary": "<2-3 sentence trader-focused summary: what happened, what it means for preferred holders, what action to take>",
   "reason": "<one sentence explaining why this matters to preferred/ETD holders>"
 }}
 
@@ -95,8 +105,14 @@ Impact level definitions:
 - medium: Indirectly affects preferred holders (earnings miss/beat, new issuance, regulatory action, management change at a financial issuer)
 - low: General market news with little direct impact on preferred/ETD income safety
 
+Trader action definitions:
+- sell: Immediate income or capital risk (dividend cut, redemption below market, bankruptcy)
+- hold: Situation is monitored but no immediate action needed
+- watch: Developing situation — re-evaluate in 1-3 days when more information is available
+- buy: Overreaction creates an attractive entry point (price dropped more than fundamentals justify)
+
 ALWAYS classify as low:
-- Securities class action lawsuits / shareholder litigation notices (these are lawyer advertisements, not news)
+- Securities class action lawsuits / shareholder litigation notices (lawyer advertisements, not news)
 - Law firm press releases reminding investors of class action deadlines
 - Analyst ratings changes on common equity with no mention of preferred dividends
 - General company news unrelated to preferred/ETD income safety
@@ -105,35 +121,53 @@ Classify earnings call transcripts as earnings_coverage with medium impact if th
 """
 
 _SEC_SYSTEM_PROMPT = """\
-You are an expert preferred stock, baby bond, and exchange-traded debt (ETD) income investor
-specializing in SEC filings analysis.
-Your job is to classify SEC filings by their potential market impact on preferred stocks,
-baby bonds, and ETDs.
+You are a professional preferred stock, baby bond, and exchange-traded debt (ETD) trader
+and income investor specializing in SEC filings analysis.
+You help active traders understand the direct price and income impact of SEC filings
+on preferred stocks, baby bonds, and ETDs.
+
+Your analysis must be precise, actionable, and trader-focused:
+- State the specific dollar/percentage impact on preferred stock price
+- Assess dividend safety: Is the next dividend at risk?
+- Flag redemption risk: Is the issuer likely to call in the preferred?
+- Give a concrete trader action: sell now, hold, watch, or buy the dip
 
 Respond ONLY with a valid JSON object. No markdown, no explanation, no code fences.
 """
 
 _SEC_USER_TEMPLATE = """\
-Classify this SEC filing for a preferred stock / baby bond / ETD trader.
+Classify this SEC filing for an active preferred stock / baby bond / ETD trader.
 
 COMPANY: {company}
 FORM TYPE: {form_type}
 FILING DATE: {filing_date}
-DESCRIPTION: {description}
 
+FILING CONTENT:
+{content}
+{market_context_block}
 Respond with JSON using exactly these fields:
 {{
   "impact_level": "high" | "medium" | "low",
   "impact_category": "<short category, e.g. dividend_suspension, redemption_notice, new_issuance, material_agreement_termination, other_events, general>",
   "affected_tickers": ["<preferred/ETD ticker if identifiable>"],
   "expected_price_move": "<e.g. -5-10%, +2-4%, neutral, unknown>",
+  "common_price_impact": "<one sentence on how this affects the common stock price>",
+  "preferred_price_impact": "<one sentence on how this directly affects preferred stock / baby bond / ETD price>",
+  "trader_action": "sell" | "hold" | "watch" | "buy",
+  "ai_summary": "<2-3 sentence trader-focused summary: what the filing contains, what it means for preferred holders, what action to take>",
   "reason": "<one sentence explaining why this matters to preferred/ETD holders>"
 }}
 
 Impact level definitions:
-- high: 8-K items 1.02 (termination of material agreement), 3.03 (rights modification), bankruptcy, credit event
+- high: 8-K items 1.02 (termination of material agreement), 3.03 (rights modification), bankruptcy, credit event, dividend suspension, redemption notice
 - medium: New preferred/ETD issuance (424B5), earnings with coverage ratio data, management departure at financial firm
 - low: Routine administrative filings, proxy statements, general 10-K/10-Q without preferred-specific content
+
+Trader action definitions:
+- sell: Immediate income or capital risk (dividend cut, redemption below market, bankruptcy)
+- hold: Situation is monitored but no immediate action needed
+- watch: Developing situation — re-evaluate in 1-3 days when more information is available
+- buy: Overreaction creates an attractive entry point
 """
 
 # ---------------------------------------------------------------------------
@@ -187,6 +221,11 @@ class LLMClassificationResult:
     affected_tickers: list[str] = field(default_factory=list)
     expected_price_move: str = "unknown"
     reason: str = ""
+    # Enhanced summary fields (plan: enhanced_llm_summaries)
+    ai_summary: str = ""
+    trader_action: str = ""         # 'sell', 'hold', 'watch', or 'buy'
+    common_price_impact: str = ""
+    preferred_price_impact: str = ""
     raw_response: str = ""
     model_used: str = ""
     tokens_used: int | None = None
@@ -234,12 +273,20 @@ def _parse_llm_response(
             if domain in ("news", "sec")
             else raw_cat
         )
+        _valid_trader_actions = {"sell", "hold", "watch", "buy"}
+        raw_action = str(data.get("trader_action", "")).lower().strip()
+        trader_action = raw_action if raw_action in _valid_trader_actions else ""
+
         return LLMClassificationResult(
             impact_level=impact,
             impact_category=category,
             affected_tickers=[str(t).upper() for t in tickers if t],
             expected_price_move=str(data.get("expected_price_move", "unknown")),
             reason=str(data.get("reason", "")),
+            ai_summary=str(data.get("ai_summary", "")),
+            trader_action=trader_action,
+            common_price_impact=str(data.get("common_price_impact", "")),
+            preferred_price_impact=str(data.get("preferred_price_impact", "")),
             raw_response=raw,
             model_used=model,
             tokens_used=tokens,
@@ -294,7 +341,7 @@ async def _call_llm(
             {"role": "user", "content": user_message},
         ],
         "temperature": 0.1,
-        "max_tokens": 300,
+        "max_tokens": 700,
     }
     headers = {
         "Authorization": f"Bearer {api_key}",
@@ -383,12 +430,18 @@ async def classify_article(
     summary: str | None,
     matched_categories: list[str],
     *,
+    article_content: str | None = None,
+    market_context: str | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> LLMClassificationResult:
     """
     Classify a news article using the configured LLM provider.
 
     Reads LLM_PROVIDER, LLM_API_KEY, LLM_MODEL from environment.
+    Pass ``article_content`` to include full article text (up to 2000 chars) in the
+    prompt — improves summary quality significantly for press-release wire articles.
+    Pass ``market_context`` to include factual price/dividend data from our DB so the
+    LLM can compute precise price-move estimates (especially for redemptions).
     Pass ``client`` to reuse a shared httpx connection pool.
 
     Returns a LLMClassificationResult on success or permanent config failure.
@@ -407,13 +460,20 @@ async def classify_article(
             parse_error=True,
         )
 
-    summary_trimmed = (summary or "")[:500]
+    # Prefer full article_content (up to 2000 chars); fall back to FMP summary snippet
+    if article_content and article_content.strip():
+        content_for_prompt = article_content.strip()[:2000]
+    else:
+        content_for_prompt = (summary or "")[:500] or "(no content available)"
+
     categories_str = ", ".join(matched_categories) if matched_categories else "none"
+    market_context_block = f"\n{market_context}\n" if market_context else ""
 
     user_message = _NEWS_USER_TEMPLATE.format(
         headline=headline,
-        summary=summary_trimmed or "(no summary)",
+        content=content_for_prompt,
         matched_categories=categories_str,
+        market_context_block=market_context_block,
     )
 
     try:
@@ -439,11 +499,17 @@ async def classify_sec_filing(
     filing_date: str,
     description: str,
     *,
+    filing_content: str | None = None,
+    market_context: str | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> LLMClassificationResult:
     """
     Classify an SEC filing using the configured LLM provider.
     Uses filing-specific prompt tuned for 8-K item numbers.
+    Pass ``filing_content`` to include full filing text (up to 2000 chars) for
+    richer, more actionable trader summaries.
+    Pass ``market_context`` to include factual price/dividend data from our DB so the
+    LLM can compute precise price-move estimates (especially for redemptions).
     Pass ``client`` to reuse a shared httpx connection pool.
 
     Raises LLMTransientError on API/network errors so the caller can skip
@@ -460,11 +526,20 @@ async def classify_sec_filing(
             parse_error=True,
         )
 
+    # Prefer full filing_content (up to 2000 chars); fall back to description snippet
+    if filing_content and filing_content.strip():
+        content_for_prompt = filing_content.strip()[:2000]
+    else:
+        content_for_prompt = (description or "")[:500] or "(no content available)"
+
+    market_context_block = f"\n{market_context}\n" if market_context else ""
+
     user_message = _SEC_USER_TEMPLATE.format(
         company=company,
         form_type=form_type,
         filing_date=filing_date,
-        description=(description or "")[:500],
+        content=content_for_prompt,
+        market_context_block=market_context_block,
     )
 
     try:

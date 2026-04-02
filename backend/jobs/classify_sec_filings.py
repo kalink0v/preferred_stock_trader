@@ -27,6 +27,7 @@ from jobs.fmp_parent_symbols import load_fmp_query_symbols
 from models.sec_filing_classification import SecFilingClassification
 from services.fmp_service import FMPService, FMPServiceError
 from services.sec_filing_classifier import classify_filing
+from services.security_market_context import get_market_context_for_single_symbol
 
 logger = logging.getLogger(__name__)
 
@@ -218,6 +219,14 @@ async def classify_recent_sec_filings(
             filing_date_str = ""
 
         try:
+            # Look up market context for this symbol (preferred stocks linked to parent)
+            mkt_ctx: str | None = None
+            if use_llm:
+                async with session_maker() as _ctx_session:
+                    mkt_ctx = await get_market_context_for_single_symbol(
+                        sym, session=_ctx_session
+                    )
+
             cls = await classify_filing(
                 symbol=sym,
                 company=company,
@@ -227,7 +236,11 @@ async def classify_recent_sec_filings(
                 filing_url=url,
                 cik=filing.cik,
                 use_llm=use_llm,
+                market_context=mkt_ctx,
             )
+
+            # Populate filing_content_cache only for high/medium results
+            content_to_cache = cls.filing_content if cls.impact_level in ("high", "medium") else None
 
             # Upsert into sec_filing_classifications
             stmt = pg_insert(SecFilingClassification).values(
@@ -245,6 +258,11 @@ async def classify_recent_sec_filings(
                 matched_categories=cls.matched_categories or None,
                 classified_by=cls.classified_by,
                 classified_at=datetime.now(tz=timezone.utc),
+                filing_content_cache=content_to_cache or None,
+                ai_summary=cls.ai_summary or None,
+                trader_action=cls.trader_action or None,
+                common_price_impact=cls.common_price_impact or None,
+                preferred_price_impact=cls.preferred_price_impact or None,
             ).on_conflict_do_update(
                 index_elements=["filing_url"],
                 set_={
@@ -253,6 +271,11 @@ async def classify_recent_sec_filings(
                     "impact_reason": cls.impact_reason,
                     "classified_by": cls.classified_by,
                     "classified_at": datetime.now(tz=timezone.utc),
+                    "filing_content_cache": content_to_cache or None,
+                    "ai_summary": cls.ai_summary or None,
+                    "trader_action": cls.trader_action or None,
+                    "common_price_impact": cls.common_price_impact or None,
+                    "preferred_price_impact": cls.preferred_price_impact or None,
                 },
             )
 

@@ -29,6 +29,7 @@ from database import job_session_maker
 from models.news_article import NewsArticle
 from models.security import Security
 from services.llm_classifier import LLMTransientError, classify_article
+from services.security_market_context import get_market_context_for_symbols
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,8 @@ async def _classify_one(
     headline: str,
     summary: str | None,
     matched_categories: list[str],
+    article_content: str | None,
+    market_context: str | None,
     *,
     sem: asyncio.Semaphore,
     http_client: httpx.AsyncClient,
@@ -81,6 +84,8 @@ async def _classify_one(
                 headline=headline or "",
                 summary=summary,
                 matched_categories=matched_categories or [],
+                article_content=article_content,
+                market_context=market_context,
                 client=http_client,
             )
             return _ArticleOutcome(article_id=article_id, classification=classification)
@@ -125,6 +130,8 @@ async def classify_unprocessed_news(
                 NewsArticle.headline,
                 NewsArticle.summary,
                 NewsArticle.matched_categories,
+                NewsArticle.article_content,
+                NewsArticle.tagged_symbols,
             )
             .where(
                 NewsArticle.keyword_score >= 3,
@@ -149,14 +156,25 @@ async def classify_unprocessed_news(
         for i in range(0, len(articles), batch_size):
             batch = articles[i : i + batch_size]
 
+            # Build market context per article (one DB session per batch, not per article)
+            batch_market_contexts: dict[int, str | None] = {}
+            async with session_maker() as session:
+                for article_id, _headline, _summary, _cats, _content, tagged_symbols in batch:
+                    ctx = await get_market_context_for_symbols(
+                        tagged_symbols or [], session=session
+                    )
+                    batch_market_contexts[article_id] = ctx
+
             # Fire LLM calls concurrently (bounded by semaphore)
             outcomes: list[_ArticleOutcome] = await asyncio.gather(*(
                 _classify_one(
                     article_id, headline, summary, matched_categories or [],
+                    article_content,
+                    batch_market_contexts.get(article_id),
                     sem=sem,
                     http_client=http_client,
                 )
-                for article_id, headline, summary, matched_categories in batch
+                for article_id, headline, summary, matched_categories, article_content, _tagged in batch
             ))
 
             # Batch-write successful classifications in a single session
@@ -184,6 +202,10 @@ async def classify_unprocessed_news(
                     "impact_reason": cls.reason,
                     "affected_preferred_tickers": validated_tickers or None,
                     "expected_price_move": cls.expected_price_move,
+                    "ai_summary": cls.ai_summary or None,
+                    "trader_action": cls.trader_action or None,
+                    "common_price_impact": cls.common_price_impact or None,
+                    "preferred_price_impact": cls.preferred_price_impact or None,
                     "classified_at": now,
                     "classified_by": f"llm_{provider}",
                 })
@@ -220,6 +242,10 @@ async def classify_unprocessed_news(
                                 impact_reason=row["impact_reason"],
                                 affected_preferred_tickers=row["affected_preferred_tickers"],
                                 expected_price_move=row["expected_price_move"],
+                                ai_summary=row["ai_summary"],
+                                trader_action=row["trader_action"],
+                                common_price_impact=row["common_price_impact"],
+                                preferred_price_impact=row["preferred_price_impact"],
                                 classified_at=row["classified_at"],
                                 classified_by=row["classified_by"],
                             )

@@ -80,3 +80,20 @@ class NewsArticle(Base):
 
     # Who classified: 'keyword_only', 'llm_groq', 'llm_deepseek', 'manual'
     classified_by: Mapped[str | None] = mapped_column(String(50), nullable=True)
+
+    # --- Enhanced summaries (plan: enhanced_llm_summaries) -------------------
+
+    # Full fetched article text for press-release wire articles
+    article_content: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Enriched 2–3 sentence trader-specific action summary from LLM
+    ai_summary: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # 'sell', 'hold', 'watch', or 'buy' from LLM
+    trader_action: Mapped[str | None] = mapped_column(String(10), nullable=True)
+
+    # LLM-generated one-liner on common stock price effect
+    common_price_impact: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # LLM-generated one-liner on preferred/baby bond price effect
+    preferred_price_impact: Mapped[str | None] = mapped_column(Text, nullable=True)

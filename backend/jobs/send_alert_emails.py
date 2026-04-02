@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from config import settings
 from database import job_session_maker
 from models.email_log import EmailLog
 from models.news_article import NewsArticle
@@ -193,8 +194,12 @@ async def send_alert_emails() -> AlertJobResult:
                         "headline": article.headline,
                         "impact_category": article.impact_category,
                         "impact_reason": article.impact_reason,
+                        "ai_summary": article.ai_summary,
+                        "expected_price_move": article.expected_price_move,
+                        "trader_action": article.trader_action,
                         "affected_tickers": article.affected_preferred_tickers,
                         "article_url": article.source_url,
+                        "detail_url": f"{settings.app_url.rstrip('/')}/news/{article.id}",
                         "unsubscribe_url": _unsubscribe_url(user, "news"),
                     })
                     msg = EmailMessage(
@@ -253,8 +258,12 @@ async def send_alert_emails() -> AlertJobResult:
                         "company_name": filing.symbol,
                         "impact_category": filing.impact_category,
                         "impact_reason": filing.impact_reason,
+                        "ai_summary": filing.ai_summary,
+                        "expected_price_move": filing.expected_price_move,
+                        "trader_action": filing.trader_action,
                         "affected_tickers": filing.affected_preferred_tickers,
                         "filing_url": filing.filing_url,
+                        "detail_url": f"{settings.app_url.rstrip('/')}/sec/{filing.id}",
                         "unsubscribe_url": _unsubscribe_url(user, "sec"),
                     })
                     msg = EmailMessage(
@@ -294,5 +303,4 @@ async def send_alert_emails() -> AlertJobResult:
 
 
 def _unsubscribe_url(user: User, alert_type: str) -> str:
-    from config import settings
     return f"{settings.app_url.rstrip('/')}/api/auth/unsubscribe?token={user.unsubscribe_token}&type={alert_type}"

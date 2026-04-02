@@ -393,8 +393,8 @@ _SEC_FETCH_HEADERS = {
     "User-Agent": "PreferredStockTrader/1.0 research@psttrader.com",
     "Accept": "text/html,application/xhtml+xml",
 }
-_SEC_FETCH_BYTES = 12000  # 12KB — enough to cover inline XBRL preamble + title block
-_SEC_FETCH_TIMEOUT = 4.0  # seconds — reduced from 10s; slow SEC fetches not worth waiting for
+_SEC_FETCH_BYTES = 50000  # 50KB — enough for 8-K/6-K body text beyond XBRL preamble
+_SEC_FETCH_TIMEOUT = 8.0  # seconds — increased to handle larger fetches
 
 
 async def _fetch_filing_text(url: str) -> str:
@@ -434,9 +434,9 @@ async def _fetch_filing_text(url: str) -> str:
     text = re.sub(r"&#\d+;", " ", text)
     text = re.sub(r"&[a-z]{2,6};", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
-    # Return first 4000 chars of cleaned text — enough to contain the offering title
-    # even after stripping a ~3KB inline XBRL preamble (GAIN-style iXBRL files need ~3400 chars)
-    return text[:4000]
+    # Return first 10000 chars of cleaned text — enough for 8-K event body text
+    # even after stripping the ~3KB inline XBRL preamble present in post-2020 filings
+    return text[:10000]
 
 
 # ---------------------------------------------------------------------------
@@ -503,6 +503,12 @@ class SecFilingClassificationResult:
     keyword_score: int
     matched_categories: list[str]
     llm_used: bool
+    # Enhanced summary fields (plan: enhanced_llm_summaries)
+    filing_content: str = ""        # fetched text (populated for high/medium; empty otherwise)
+    ai_summary: str = ""
+    trader_action: str = ""
+    common_price_impact: str = ""
+    preferred_price_impact: str = ""
 
 
 # ---------------------------------------------------------------------------
@@ -572,6 +578,7 @@ async def classify_filing(
     filing_url: str | None = None,
     cik: str | None = None,
     use_llm: bool = True,
+    market_context: str | None = None,
 ) -> SecFilingClassificationResult:
     """
     Classify a single SEC filing.
@@ -686,12 +693,16 @@ async def classify_filing(
                         )
 
             if use_llm and any(i in _LLM_CANDIDATE_ITEMS for i in items):
+                # Fetch content if we don't have it yet (may have been fetched above for 2.02/3.03)
+                _llm_content = await _fetch_filing_text(filing_url or "") if filing_url else ""
                 try:
                     llm = await classify_sec_filing(
                         company=company,
                         form_type=f"8-K {', '.join('Item ' + i for i in items)}",
                         filing_date=filing_date,
                         description=desc,
+                        filing_content=_llm_content,
+                        market_context=market_context,
                     )
                     return SecFilingClassificationResult(
                         impact_level=level,
@@ -704,6 +715,11 @@ async def classify_filing(
                         keyword_score=0,
                         matched_categories=[],
                         llm_used=True,
+                        filing_content=_llm_content if level in ("high", "medium") else "",
+                        ai_summary=llm.ai_summary,
+                        trader_action=llm.trader_action,
+                        common_price_impact=llm.common_price_impact,
+                        preferred_price_impact=llm.preferred_price_impact,
                     )
                 except Exception as exc:
                     logger.warning("SEC filing LLM classify failed for %s: %s", symbol, exc)
@@ -811,6 +827,8 @@ async def classify_filing(
                     form_type=form_type,
                     filing_date=filing_date,
                     description=scan_text,
+                    filing_content=content_text,
+                    market_context=market_context,
                 )
                 return SecFilingClassificationResult(
                     impact_level=llm.impact_level,
@@ -823,6 +841,11 @@ async def classify_filing(
                     keyword_score=kw["keyword_score"],
                     matched_categories=kw["matched_categories"],
                     llm_used=True,
+                    filing_content=content_text if llm.impact_level in ("high", "medium") else "",
+                    ai_summary=llm.ai_summary,
+                    trader_action=llm.trader_action,
+                    common_price_impact=llm.common_price_impact,
+                    preferred_price_impact=llm.preferred_price_impact,
                 )
             except Exception as exc:
                 logger.warning("8-K Item 8.01 LLM classify failed for %s: %s", symbol, exc)
@@ -894,12 +917,13 @@ async def classify_filing(
         # Step 4: ambiguous — send to LLM with extracted content as description
         if use_llm:
             try:
-                llm_desc = content_text if content_text else desc
                 llm = await classify_sec_filing(
                     company=company,
                     form_type=form_type,
                     filing_date=filing_date,
-                    description=llm_desc,
+                    description=content_text if content_text else desc,
+                    filing_content=content_text,
+                    market_context=market_context,
                 )
                 return SecFilingClassificationResult(
                     impact_level=llm.impact_level,
@@ -912,6 +936,11 @@ async def classify_filing(
                     keyword_score=kw["keyword_score"],
                     matched_categories=kw["matched_categories"],
                     llm_used=True,
+                    filing_content=content_text if llm.impact_level in ("high", "medium") else "",
+                    ai_summary=llm.ai_summary,
+                    trader_action=llm.trader_action,
+                    common_price_impact=llm.common_price_impact,
+                    preferred_price_impact=llm.preferred_price_impact,
                 )
             except Exception as exc:
                 logger.warning("424B content+LLM classify failed for %s: %s", symbol, exc)

@@ -1,33 +1,60 @@
 {% extends "base.html" %}
 {% block content %}
 <h2>Market-Moving News Alert</h2>
+
 <div class="alert-card">
   <div class="label">Impact</div>
   <div class="value {% if impact_level == 'high' %}impact-high{% elif impact_level == 'medium' %}impact-medium{% endif %}">{{ impact_level | upper }}</div>
 </div>
+
 <div class="alert-card">
   <div class="label">Headline</div>
   <div class="value">{{ headline }}</div>
 </div>
+
+{% if ai_summary %}
+<div class="ai-summary">
+  <div class="label">AI Analysis</div>
+  {{ ai_summary }}
+</div>
+{% elif impact_reason %}
+<div class="alert-card">
+  <div class="label">Why This Matters</div>
+  <div class="value">{{ impact_reason }}</div>
+</div>
+{% endif %}
+
+{% if trader_action or expected_price_move %}
+<div class="signal-row">
+  {% if trader_action %}
+  <span class="trader-chip chip-{{ trader_action | lower }}">{{ trader_action | upper }}</span>
+  {% endif %}
+  {% if expected_price_move %}
+  <span class="price-move">{{ expected_price_move }}</span>
+  {% endif %}
+</div>
+{% endif %}
+
 {% if impact_category %}
 <div class="alert-card">
   <div class="label">Category</div>
   <div class="value">{{ impact_category }}</div>
 </div>
 {% endif %}
-{% if impact_reason %}
-<div class="alert-card">
-  <div class="label">Why This Matters</div>
-  <div class="value">{{ impact_reason }}</div>
-</div>
-{% endif %}
+
 {% if affected_tickers %}
 <div class="alert-card">
   <div class="label">Affected Preferred Stocks</div>
   <div class="value">{{ affected_tickers | join(", ") }}</div>
 </div>
 {% endif %}
-<p style="text-align: center; margin-top: 24px;">
-  <a href="{{ article_url }}" class="btn">Read Full Article</a>
+
+<p style="text-align: center; margin-top: 28px;">
+  {% if detail_url %}
+  <a href="{{ detail_url }}" class="btn" style="margin-right: 12px;">View Analysis &rarr;</a>
+  {% endif %}
+  {% if article_url %}
+  <a href="{{ article_url }}" class="btn-secondary">Read Original Article</a>
+  {% endif %}
 </p>
 {% endblock %}
