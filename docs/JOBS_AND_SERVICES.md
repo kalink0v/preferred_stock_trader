@@ -1,6 +1,6 @@
 # Jobs and Services
 
-> Last updated: April 2026
+> Last updated: April 2026 (FMPService row: ETF holdings are scraper-only, not FMP)
 
 All scheduled background jobs and service modules in the backend. Jobs run via APScheduler (in-process, async). Services provide business logic and external API integration used by both jobs and route handlers.
 
@@ -244,7 +244,7 @@ All service modules live in `backend/services/`. They are used by both scheduled
 
 | Service | File | External API | Purpose |
 |---------|------|-------------|---------|
-| **FMPService** | `fmp_service.py` | FMP Cloud (`financialmodelingprep.com`) | Prices, dividends, earnings, news, ETF holdings, SEC filings, economic calendar, company profiles. News requests normalize tickers via `_primary_fmp_symbol` (e.g. `PRIFpJ` → `PRIF-PJ`). SEC filing search by symbol uses the same normalization. |
+| **FMPService** | `fmp_service.py` | FMP Cloud (`financialmodelingprep.com`) | Prices, dividends, earnings, news, SEC filings, economic calendar, company profiles. **Not used for ETF holdings** (those come from iShares / Invesco / First Trust scrapers in `fetch_etf_holdings.py`). News requests normalize tickers via `_primary_fmp_symbol` (e.g. `PRIFpJ` → `PRIF-PJ`). SEC filing search by symbol uses the same normalization. |
 | **FredService** | `fred_service.py` | FRED (`api.stlouisfed.org`) | Benchmark rates: SOFR, SOFR3M, Treasury 5Y/10Y, 3-month T-bill |
 | **YahooFinanceService** | `yahoo_service.py` | Yahoo Finance (via `yahooquery`) | Fallback price provider for symbols missing from FMP |
 
