@@ -33,6 +33,9 @@ from services.first_trust_service import FIRST_TRUST_ETF_CATALOG, fetch_first_tr
 
 logger = logging.getLogger(__name__)
 
+# Pattern for preferred-stock symbols in compact FMP form (e.g. "BMLpL" → base="BML", suffix="L").
+_PREFERRED_SYMBOL_RE = re.compile(r"^([A-Za-z]+)p([A-Za-z0-9]+)$")
+
 # Official-site scrapers
 ISHARES_ETF_SYMBOLS: frozenset[str] = frozenset(ISHARES_ETF_CATALOG.keys())
 INVESCO_ETF_SYMBOLS: frozenset[str] = frozenset(INVESCO_ETF_CATALOG.keys())
@@ -96,17 +99,51 @@ def _shares_to_int(value: float | None) -> int | None:
 
 
 def _security_symbol_aliases(symbol: str) -> list[str]:
-    """Return all lookup aliases for a DB security symbol (handles dash/dot variants)."""
-    aliases = [candidate.upper() for candidate in FMPService._candidate_symbols(symbol)]
-    primary_fmp = FMPService._primary_fmp_symbol(symbol).strip().upper()
-    aliases.append(primary_fmp.replace("-", "."))
+    """
+    Return all lookup aliases for a DB security symbol (handles dash/dot/compact variants).
+
+    Preferred-stock symbols may be stored in several notations:
+      BML-PL  (dash — canonical DB form)
+      BMLpL   (FMP compact form)
+      BML.PL  (dot — some ETF providers)
+      BMLPL   (no separator — compact key used by _normalize_symbol_key)
+    """
+    normalized = symbol.strip().upper()
+    if not normalized:
+        return []
+
+    candidates: list[str] = []
     seen: set[str] = set()
-    ordered: list[str] = []
-    for alias in aliases:
-        if alias and alias not in seen:
-            seen.add(alias)
-            ordered.append(alias)
-    return ordered
+
+    def add(value: str) -> None:
+        v = value.strip().upper()
+        if v and v not in seen:
+            seen.add(v)
+            candidates.append(v)
+
+    preferred_match = _PREFERRED_SYMBOL_RE.match(symbol.strip())
+    if preferred_match:
+        base, suffix = preferred_match.groups()
+        base, suffix = base.upper(), suffix.upper()
+        add(f"{base}-P{suffix}")   # canonical dash form
+        add(f"{base}.P{suffix}")   # dot form
+        add(normalized)            # original compact form (e.g. BMLpL → BMLPL after upper)
+    elif "-" in normalized:
+        add(normalized)
+        add(normalized.replace("-", "."))
+        add(normalized.replace("-", "P"))
+    elif "." in normalized:
+        add(normalized)
+        add(normalized.replace(".", "-"))
+    else:
+        add(normalized)
+
+    # Always include the dot variant of the dash primary (catches edge cases).
+    if candidates:
+        dot_variant = candidates[0].replace("-", ".")
+        add(dot_variant)
+
+    return candidates
 
 
 def _normalize_symbol_key(symbol: str) -> str:
