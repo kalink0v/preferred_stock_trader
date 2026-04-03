@@ -109,7 +109,11 @@ async def classify_unprocessed_news(
     concurrency: int = _CONCURRENCY,
 ) -> ClassifyNewsResult:
     """
-    Classify all news_articles with keyword_score >= 3 and impact_level IS NULL.
+    Classify press-release wire articles with keyword_score >= 3 and impact_level IS NULL.
+
+    Only articles with publisher_section='press_releases' are sent to the LLM.
+    SeekingAlpha, analysis, YouTube, and other third-party opinion sources are
+    excluded from LLM classification — they receive keyword scoring only.
 
     Articles are processed in batches with bounded concurrency to stay within
     LLM rate-limits while being much faster than sequential execution.
@@ -136,6 +140,11 @@ async def classify_unprocessed_news(
             .where(
                 NewsArticle.keyword_score >= 3,
                 NewsArticle.impact_level.is_(None),
+                # Only classify press-release wire articles via LLM.
+                # SeekingAlpha, analysis, and YouTube articles are opinion /
+                # third-party content — they are keyword-flagged but must not
+                # generate AI summaries based on analyst opinions.
+                NewsArticle.publisher_section == "press_releases",
             )
             .order_by(NewsArticle.published_at.desc())
         )

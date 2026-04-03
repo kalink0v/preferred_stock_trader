@@ -202,7 +202,7 @@ export default async function NewsDetailPage({
         </h1>
 
         {/* AI Summary card */}
-        {article.ai_summary && (
+        {article.ai_summary ? (
           <div className="mb-6 rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] p-5">
             <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--ds-text-accent)]">
               AI Analysis
@@ -235,7 +235,16 @@ export default async function NewsDetailPage({
               </div>
             )}
           </div>
-        )}
+        ) : article.impact_reason ? (
+          <div className="mb-6 rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] p-5">
+            <p className="mb-1 text-xs font-semibold uppercase tracking-wider text-[var(--ds-text-accent)]">
+              Impact Summary
+            </p>
+            <p className="text-base leading-relaxed text-[var(--ds-text-primary)]">
+              {article.impact_reason}
+            </p>
+          </div>
+        ) : null}
 
         {/* Trader action chip */}
         {article.trader_action && (
@@ -302,6 +311,32 @@ export default async function NewsDetailPage({
               <line x1="10" y1="14" x2="21" y2="3" />
             </svg>
           </a>
+        </div>
+
+        {/* Sign-up CTA */}
+        <div className="mb-8 rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card-elevated)] p-5">
+          <p className="mb-1 text-sm font-semibold text-[var(--ds-text-primary)]">
+            Get real-time alerts for high-impact news
+          </p>
+          <p className="mb-4 text-sm text-[var(--ds-text-muted)]">
+            Preferred Stock Trader monitors SEC filings, dividend actions, and
+            credit events across 500+ preferred stocks and baby bonds. Get
+            email alerts the moment something like this is classified.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <a
+              href="/register"
+              className="inline-flex items-center rounded-lg bg-[var(--ds-text-accent)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity"
+            >
+              Create free account
+            </a>
+            <a
+              href="/pricing"
+              className="inline-flex items-center rounded-lg border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] px-4 py-2 text-sm font-medium text-[var(--ds-text-secondary)] hover:bg-[var(--ds-bg-card-elevated)] transition-colors"
+            >
+              See Pro features
+            </a>
+          </div>
         </div>
 
         {/* Divider */}

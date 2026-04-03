@@ -1,6 +1,6 @@
-# Pages Guide
+﻿# Pages Guide
 
-> Last updated: April 2026 (ETF Flows dashboard widget; ETF Holdings page: search filter, 4-mode tabs, time-series chart panel, cross-ETF panel, weekly digest, changelog; idle session: NextAuth-only refresh path + SessionProvider refetch; public access expansion: /maps, /groups, /screener, /security now open to unauthenticated visitors; new public /news/[id] and /sec/[id] detail pages)
+> Last updated: April 2026 (ETF Flows dashboard widget; ETF Holdings page: search filter, 4-mode tabs, time-series chart panel, cross-ETF panel, weekly digest, changelog; idle session: NextAuth-only refresh path + SessionProvider refetch; public access expansion: /maps, /groups, /screener, /security now open to unauthenticated visitors; new public /news/[id] and /sec/[id] detail pages; LLM classification restricted to press releases: SeekingAlpha and analysis articles are keyword-scored only and will not have ai_summary set)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -354,7 +354,7 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 |---|---|
 | **File** | `frontend/src/app/news/[id]/page.tsx` |
 | **Tier** | **Public** (no auth required) |
-| **Purpose** | Shareable SSR detail page for a single classified news article. Includes AI summary card, trader action chip (SELL/HOLD/WATCH/BUY), common/preferred price impact one-liners, affected preferred ticker chips (linked to security detail pages), and a link to the original article. Returns 404 for unclassified articles (`impact_level` is null). |
+| **Purpose** | Shareable SSR detail page for a single classified news article. Includes AI summary card (present only for press-release wire articles; SeekingAlpha and analysis articles are not LLM-classified and will not have an ai_summary), trader action chip (SELL/HOLD/WATCH/BUY), common/preferred price impact one-liners, affected preferred ticker chips (linked to security detail pages), a sign-up CTA for unauthenticated visitors, and a link to the original article. Returns 404 for unclassified articles (`impact_level` is null). |
 
 **Key components:** Server Component — uses `generateMetadata` for OG tags. No `"use client"` wrapper.
 

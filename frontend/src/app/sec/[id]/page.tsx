@@ -332,6 +332,32 @@ export default async function SecFilingDetailPage({
           </a>
         </div>
 
+        {/* Sign-up CTA */}
+        <div className="mb-8 rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card-elevated)] p-5">
+          <p className="mb-1 text-sm font-semibold text-[var(--ds-text-primary)]">
+            Get real-time SEC filing alerts
+          </p>
+          <p className="mb-4 text-sm text-[var(--ds-text-muted)]">
+            Preferred Stock Trader classifies SEC filings across 500+ preferred
+            stocks and baby bonds and sends email alerts for high-impact events
+            — dividend suspensions, redemption notices, credit events, and more.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <a
+              href="/register"
+              className="inline-flex items-center rounded-lg bg-[var(--ds-text-accent)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity"
+            >
+              Create free account
+            </a>
+            <a
+              href="/pricing"
+              className="inline-flex items-center rounded-lg border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] px-4 py-2 text-sm font-medium text-[var(--ds-text-secondary)] hover:bg-[var(--ds-bg-card-elevated)] transition-colors"
+            >
+              See Pro features
+            </a>
+          </div>
+        </div>
+
         {/* Divider */}
         <hr className="mb-4 border-[var(--ds-border-muted)]" />
 

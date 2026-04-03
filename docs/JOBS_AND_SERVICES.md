@@ -1,6 +1,6 @@
-# Jobs and Services
+﻿# Jobs and Services
 
-> Last updated: April 2026 (FMPService row: ETF holdings are scraper-only, not FMP; **enhanced LLM summaries phase 1**: new `article_fetcher` + `security_market_context` services; richer LLM prompts with market context injection; `classify_news` and `classify_sec_filings` write `ai_summary`, `trader_action`, `common_price_impact`, `preferred_price_impact`; `send_alert_emails` passes enriched fields to templates)
+> Last updated: April 2026 (FMPService row: ETF holdings are scraper-only, not FMP; **enhanced LLM summaries phase 1**: new `article_fetcher` + `security_market_context` services; richer LLM prompts with market context injection; `classify_news` and `classify_sec_filings` write `ai_summary`, `trader_action`, `common_price_impact`, `preferred_price_impact`; `send_alert_emails` passes enriched fields to templates; **press-release-only LLM scope**: `classify_news` now restricts LLM calls to `publisher_section = 'press_releases'` — SeekingAlpha, analysis, and YouTube articles are keyword-scored only)
 
 All scheduled background jobs and service modules in the backend. Jobs run via APScheduler (in-process, async). Services provide business logic and external API integration used by both jobs and route handlers.
 
@@ -144,9 +144,9 @@ Symbol list: distinct `common_stock_symbol` when set, otherwise the preferred `s
 |---|---|
 | **File** | `backend/jobs/classify_news.py` |
 | **Service** | `keyword_prefilter`, `llm_classifier`, `security_market_context` |
-| **Data flow** | `news_articles` (unclassified, keyword_score >= 3) → market context lookup → LLM → update impact fields + AI summary fields |
+| **Data flow** | `news_articles` (unclassified, keyword_score >= 3, **press_releases only**) → market context lookup → LLM → update impact fields + AI summary fields |
 
-Two-stage pipeline: keyword pre-filter scores articles (0 = noise, 1--2 = low, >= 3 = LLM candidate). For LLM candidates, the job looks up real-time market context (last price, par, accrued dividend, EPS, 52-week range) for all `tagged_symbols` via `security_market_context`, then sends the article with this context to the LLM. Output includes the standard impact fields plus: `ai_summary` (2–3 sentence trader summary), `trader_action` (sell/hold/watch/buy), `common_price_impact`, and `preferred_price_impact`.
+Two-stage pipeline: keyword pre-filter scores articles (0 = noise, 1--2 = low, >= 3 = LLM candidate). **Only articles with `publisher_section = 'press_releases'`** are sent to the LLM — SeekingAlpha, analysis, YouTube, and other third-party opinion sources are excluded; they receive keyword scoring only and will not have `ai_summary` or `trader_action` set. For LLM candidates (press releases), the job looks up real-time market context (last price, par, accrued dividend, EPS, 52-week range) for all `tagged_symbols` via `security_market_context`, then sends the article with this context to the LLM. Output includes the standard impact fields plus: `ai_summary` (2–3 sentence trader summary), `trader_action` (sell/hold/watch/buy), `common_price_impact`, and `preferred_price_impact`.
 
 ### classify_sec_filings_30min
 
