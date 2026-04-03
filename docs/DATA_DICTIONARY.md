@@ -1,6 +1,6 @@
 # Data Dictionary
 
-> Last updated: April 2026 (etf_holdings: 5 scrapers-only — PFF, PGX, FPE, PGF, VRP; FMP source removed; users: `subscription_valid_until` semantics; **enhanced LLM summaries**: new columns on `news_articles` and `sec_filing_classifications` for `ai_summary`, `trader_action`, `common_price_impact`, `preferred_price_impact`, `article_content` / `filing_content_cache`)
+> Last updated: April 2026 (admin backfill `enrich_summaries` may append `+enriched` to `news_articles.classified_by` when AI fields are backfilled; etf_holdings: 5 scrapers-only — PFF, PGX, FPE, PGF, VRP; **enhanced LLM summaries**: `ai_summary`, `trader_action`, price-impact fields, `article_content` / `filing_content_cache`)
 
 All PostgreSQL 16 database models defined in `backend/models/`. Each table is documented with column name, SQL type, nullability, default value, constraints, and description.
 
@@ -423,7 +423,7 @@ Fetched and classified news articles. Deduplicated by `source_url`.
 | keyword_score | Integer | yes | `0` | | Pre-filter keyword match score |
 | matched_categories | ARRAY(String) | yes | | | Keyword categories matched |
 | classified_at | DateTime(tz) | yes | | INDEX | When classification last ran |
-| classified_by | String(50) | yes | | | e.g. `keyword_only`, `llm_groq`, `manual` |
+| classified_by | String(50) | yes | | | e.g. `keyword_only`, `llm_groq`, `manual`; after admin **Enrich News Summaries**, may end with `+enriched` |
 | article_content | Text | yes | | | Full fetched article text (press-release wire sources only; populated at ingest by `article_fetcher`) |
 | ai_summary | Text | yes | | | Enriched 2–3 sentence trader-specific action summary from LLM (populated for high/medium after enhanced classification) |
 | trader_action | String(10) | yes | | | LLM-recommended trader signal: `sell`, `hold`, `watch`, or `buy` |

@@ -1,6 +1,6 @@
 ﻿# Pages Guide
 
-> Last updated: April 2026 (ETF Flows dashboard widget; ETF Holdings page: search filter, 4-mode tabs, time-series chart panel, cross-ETF panel, weekly digest, changelog; idle session: NextAuth-only refresh path + SessionProvider refetch; public access expansion: /maps, /groups, /screener, /security now open to unauthenticated visitors; new public /news/[id] and /sec/[id] detail pages; LLM classification restricted to press releases: SeekingAlpha and analysis articles are keyword-scored only and will not have ai_summary set)
+> Last updated: April 2026 (**routing:** classified news → `/news/[id]` in list/home/preview panels when `impact_level` is set; SEC rows → `/sec/[id]` when `classification_id` is returned (e.g. from `GET /api/edgar/filings`); chart-marker popovers → internal detail pages; **admin:** Enrich News/SEC Summary backfill. Also: ETF Flows widget; ETF Holdings search/tabs/chart/digest/changelog; idle session refresh; public `/maps`, `/groups`, `/screener`, `/security`; public `/news/[id]` and `/sec/[id]`; press-release-only LLM for news — SeekingAlpha/analysis lack `ai_summary`.)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -253,7 +253,7 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 **Page layout:**
 - **Row 1 (Hero + Related)** — Equal-width two-column grid (`lg:grid-cols-2`): left column contains the `HeroSection` card with fundamentals and credit ratings, plus the `PriceAlertButton` below it; right column contains the `RelatedSecuritiesSection` showing all preferred issues and baby bonds from the same parent company.
   - The currently-viewed security is highlighted with a blue-tinted row and blue symbol text in the Related Securities table. The table supports vertical scrolling (max height 400px) but does not show a horizontal scrollbar at normal desktop widths.
-- **Row 2** — Full-width price chart (`PriceChart`). Ex-dividend date markers (emerald circle, `belowBar`) are overlaid on the price chart from `GET /api/securities/{symbol}/ex-dividend-dates`. Past and upcoming ex-dates are shown. Clicking a marker opens an `ExDivPopover` with the date and per-share amount. Pro overlays also include news and SEC event markers from `GET /api/news/chart-markers`; **news** chart dots are limited to press-release wire services (`publisher_section = 'press_releases'`), so analysis and opinion sources do not appear on the chart.
+- **Row 2** — Full-width price chart (`PriceChart`). Ex-dividend date markers (emerald circle, `belowBar`) are overlaid on the price chart from `GET /api/securities/{symbol}/ex-dividend-dates`. Past and upcoming ex-dates are shown. Clicking a marker opens an `ExDivPopover` with the date and per-share amount. Pro overlays also include news and SEC event markers from `GET /api/news/chart-markers`; **news** chart dots are limited to press-release wire services (`publisher_section = 'press_releases'`), so analysis and opinion sources do not appear on the chart. News/SEC popover links navigate in-app to `/news/{article_id}` and `/sec/{id}` (for SEC markers, `article_id` in the API is negative — the UI uses `abs(article_id)` as the filing classification id).
 - **Row 3** — Two-column grid: `IssuerNewsPreviewSection` and `IssuerSecFilingsPreviewSection` (both Pro-gated).
 - **Row 4** — Two-column grid: `YieldBreakdownCard` and `DividendSection`.
 - **Row 5** — Full-width `EtfExposureTable`.
@@ -342,6 +342,8 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 - **Publisher section grid** — overview cards for SeekingAlpha, Press Releases (wire services including BusinessWire, PRNewswire, GlobeNewswire, AccessWire, AccessNewsWire via `accessnewswire.com`, TheNewsWire, EINPresswire, and other mapped domains), Market Analysis, and YouTube with restored section-specific header accents (orange, blue, white, red) plus All News and Market-Moving feeds.
 - **Section detail view** — selecting a section opens a paginated full-feed card that preserves the section accent treatment and optionally shows the Market-Moving state badge.
 
+**Link behavior:** Headlines and “Read →” use in-app routes to `/news/{id}` when the article is classified (`impact_level` set). Unclassified rows continue to open the publisher `source_url` in a new tab.
+
 **Backend endpoints:**
 - `GET /api/news/market-moving?page=...&limit=...&symbol=...`
 - `GET /api/news?page=...&limit=...&section=...&symbol=...&impact=...`
@@ -384,7 +386,7 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 |---|---|
 | **File** | `frontend/src/app/sec-filings/page.tsx` |
 | **Tier** | Pro (middleware auth + PaywallOverlay) |
-| **Purpose** | Two-part SEC filings page: (1) a global "Latest High & Medium Impact Filings" feed showing the newest classified medium/high impact filings across all issuers from the DB, and (2) the existing issuer-specific search section for recent filings by ticker and form type. Both sections show impact classification metadata, affected tickers, and links to EDGAR. |
+| **Purpose** | Two-part SEC filings page: (1) a global "Latest High & Medium Impact Filings" feed showing the newest classified medium/high impact filings across all issuers from the DB, and (2) the existing issuer-specific search section for recent filings by ticker and form type. Both sections show impact classification metadata, affected tickers, and links — in-app to `/sec/{classification_id}` when the API provides `classification_id` (issuer search via `GET /api/edgar/filings`), otherwise external EDGAR URLs. |
 
 The header includes a link to **Profile → Notifications** (`/profile?tab=notifications`) for email alert settings.
 
@@ -513,13 +515,13 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 |---|---|
 | **File** | `frontend/src/app/admin/page.tsx` |
 | **Tier** | Admin (middleware + RequireAdmin component) |
-| **Purpose** | Tabbed admin interface for managing securities, credit ratings, data quality, ETF holdings, news classification, SEC filing classification, job triggers, scheduler control, job logs, and user management. |
+| **Purpose** | Tabbed admin interface for managing securities, credit ratings, data quality, ETF holdings, news classification, SEC filing classification (including **Enrich News Summaries** and **Enrich SEC Summaries** backfill jobs for legacy rows missing `ai_summary`), job triggers, scheduler control, job logs, and user management. |
 
 **System Overview tab:** Table of all APScheduler jobs (cron, next run, last job-log result, Pause / Run Now / Edit schedule). Job `dedupe_pff_etf_holdings_weekdays` includes an extra **Run (sync)** action that calls `POST /api/admin/etf-holdings/dedupe-pff` and shows row counts inline.
 
 **Key components:** `RequireAdmin`, `AdminTabBar`, `Card`, `Table`, `Button`, `Input`, `Select`, `Textarea`, `Badge`, `SectionHeading`
 
-**Backend endpoints:** Extensive use of `/api/admin/*` — see [API Reference](API_REFERENCE.md#admin) for the current list (46 admin endpoints).
+**Backend endpoints:** Extensive use of `/api/admin/*` — see [API Reference](API_REFERENCE.md#admin) for the current list (48 admin endpoints).
 
 ---
 

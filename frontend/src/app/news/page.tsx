@@ -501,14 +501,23 @@ function ArticleRow({
 
   return (
     <div className={`px-4 py-2.5 transition-colors ${impactRowBg(article.impact_level)}`}>
-      <a
-        href={article.source_url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="block text-sm font-medium leading-snug text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
-      >
-        {article.headline}
-      </a>
+      {article.impact_level ? (
+        <a
+          href={`/news/${article.id}`}
+          className="block text-sm font-medium leading-snug text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+        >
+          {article.headline}
+        </a>
+      ) : (
+        <a
+          href={article.source_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block text-sm font-medium leading-snug text-slate-900 dark:text-slate-100 hover:underline dark:hover:text-sky-300"
+        >
+          {article.headline}
+        </a>
+      )}
 
       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
         {badgeCfg && <WhyFlaggedTooltip article={article} cfg={badgeCfg} />}
@@ -531,14 +540,23 @@ function ArticleRow({
         >
           {timeAgo(article.published_at)}
         </span>
-        <a
-          href={article.source_url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="ml-auto text-[10px] text-slate-500 dark:text-slate-400 hover:text-sky-300"
-        >
-          Read →
-        </a>
+        {article.impact_level ? (
+          <a
+            href={`/news/${article.id}`}
+            className="ml-auto text-[10px] text-slate-500 dark:text-slate-400 hover:text-sky-300"
+          >
+            Read →
+          </a>
+        ) : (
+          <a
+            href={article.source_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ml-auto text-[10px] text-slate-500 dark:text-slate-400 hover:text-sky-300"
+          >
+            Read →
+          </a>
+        )}
       </div>
 
       {article.affected_preferred_tickers.length > 0 && (

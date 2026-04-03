@@ -12,6 +12,7 @@ import {
   formatSecFilingDate,
   getSecFilingImpactLevel,
   SecFilingImpactBadge,
+  secHref,
   type SecFilingListItem,
 } from "@/components/SecFilingsTable";
 
@@ -198,14 +199,23 @@ function NewsArticleCard({ article }: { article: NewsItem }) {
           <ImpactBadge article={article} cfg={cfg} />
         </div>
       )}
-      <a
-        href={article.source_url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="block text-sm font-medium leading-snug text-[var(--ds-text-accent)] hover:underline"
-      >
-        {article.headline}
-      </a>
+      {article.impact_level ? (
+        <Link
+          href={`/news/${article.id}`}
+          className="block text-sm font-medium leading-snug text-[var(--ds-text-accent)] hover:underline"
+        >
+          {article.headline}
+        </Link>
+      ) : (
+        <a
+          href={article.source_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block text-sm font-medium leading-snug text-[var(--ds-text-accent)] hover:underline"
+        >
+          {article.headline}
+        </a>
+      )}
       {article.affected_preferred_tickers.length > 0 && (
         <div className="mt-1 flex flex-wrap items-center gap-1">
           <span className="text-[9px] uppercase tracking-wide text-[var(--ds-text-muted)]">Affected:</span>
@@ -226,14 +236,23 @@ function NewsArticleCard({ article }: { article: NewsItem }) {
         <span>{article.source_name ?? "Unknown source"}</span>
         <span className="text-[var(--ds-text-muted)]">·</span>
         <span title={article.published_at ?? undefined}>{timeAgo(article.published_at)}</span>
-        <a
-          href={article.source_url}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="ml-auto text-xs text-[var(--ds-text-muted)] hover:text-[var(--ds-text-accent)]"
-        >
-          Read →
-        </a>
+        {article.impact_level ? (
+          <Link
+            href={`/news/${article.id}`}
+            className="ml-auto text-xs text-[var(--ds-text-muted)] hover:text-[var(--ds-text-accent)]"
+          >
+            Read →
+          </Link>
+        ) : (
+          <a
+            href={article.source_url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="ml-auto text-xs text-[var(--ds-text-muted)] hover:text-[var(--ds-text-accent)]"
+          >
+            Read →
+          </a>
+        )}
       </div>
     </article>
   );
@@ -505,15 +524,24 @@ export function IssuerSecFilingsPreviewSection({
                       </div>
                     )}
                   </div>
-                  {filing.edgar_url && (
-                    <a
-                      href={filing.edgar_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="shrink-0 text-xs text-[var(--ds-text-accent)] hover:opacity-90"
-                    >
-                      SEC →
-                    </a>
+                  {secHref(filing) && (
+                    filing.classification_id ? (
+                      <Link
+                        href={`/sec/${filing.classification_id}`}
+                        className="shrink-0 text-xs text-[var(--ds-text-accent)] hover:opacity-90"
+                      >
+                        View →
+                      </Link>
+                    ) : (
+                      <a
+                        href={filing.edgar_url!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="shrink-0 text-xs text-[var(--ds-text-accent)] hover:opacity-90"
+                      >
+                        SEC →
+                      </a>
+                    )
                   )}
                 </div>
               </div>

@@ -15,6 +15,7 @@ export type SecFilingListItem = {
   title?: string | null;
   summary?: string | null;
   edgar_url?: string | null;
+  classification_id?: number | null;
   impact?: string | null;
   impact_level?: string | null;
   impact_category?: string | null;
@@ -30,6 +31,11 @@ type SecFilingsTableProps = {
   mode?: "search" | "impact-feed";
   emptyMessage?: string;
 };
+
+export function secHref(filing: SecFilingListItem): string | null {
+  if (filing.classification_id) return `/sec/${filing.classification_id}`;
+  return filing.edgar_url ?? null;
+}
 
 export function formatSecFilingDate(value: string | null | undefined): string {
   if (!value) return "—";
@@ -246,15 +252,24 @@ export default function SecFilingsTable({
                     <SecFilingImpactBadge filing={filing} />
                   </Table.Cell>
                   <Table.Cell className="text-right">
-                    {filing.edgar_url ? (
-                      <a
-                        href={filing.edgar_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="ds-link-external text-[var(--ds-text-accent)] hover:opacity-90"
-                      >
-                        Open SEC →
-                      </a>
+                    {secHref(filing) ? (
+                      filing.classification_id ? (
+                        <Link
+                          href={`/sec/${filing.classification_id}`}
+                          className="text-[var(--ds-text-accent)] hover:opacity-90"
+                        >
+                          View →
+                        </Link>
+                      ) : (
+                        <a
+                          href={filing.edgar_url!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="ds-link-external text-[var(--ds-text-accent)] hover:opacity-90"
+                        >
+                          Open SEC →
+                        </a>
+                      )
                     ) : (
                       <span className="text-[var(--ds-text-muted)]">—</span>
                     )}
@@ -306,15 +321,24 @@ export default function SecFilingsTable({
                   </div>
                 </Table.Cell>
                 <Table.Cell className="text-right">
-                  {filing.edgar_url ? (
-                    <a
-                      href={filing.edgar_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="ds-link-external text-[var(--ds-text-accent)] hover:opacity-90"
-                    >
-                      Open SEC →
-                    </a>
+                  {secHref(filing) ? (
+                    filing.classification_id ? (
+                      <Link
+                        href={`/sec/${filing.classification_id}`}
+                        className="text-[var(--ds-text-accent)] hover:opacity-90"
+                      >
+                        View →
+                      </Link>
+                    ) : (
+                      <a
+                        href={filing.edgar_url!}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="ds-link-external text-[var(--ds-text-accent)] hover:opacity-90"
+                      >
+                        Open SEC →
+                      </a>
+                    )
                   ) : (
                     <span className="text-[var(--ds-text-muted)]">—</span>
                   )}

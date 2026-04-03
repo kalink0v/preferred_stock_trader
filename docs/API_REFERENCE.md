@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: April 2026 (ETF holdings reduced to 5 scrapers-only: PFF, PGX, FPE, PGF, VRP — PFFA and all FMP-sourced funds removed; changelog + ETF Flows summary now include `increased_shares`/`decreased_shares`; holding-history deduplicates by date with matched-row preference; ex-dividend chart markers; screener `filter` param note; auth: refresh token rotation; revoked refresh reuse returns 401 without revoking other sessions; admin: `POST /api/admin/etf-holdings/dedupe-pff` + scheduler job `dedupe_pff_etf_holdings_weekdays`; admin endpoint count 46)
+> Last updated: April 2026 (admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; admin 48 routes; total **118** API routes: 115 router + 3 utility; dashboard router has 11 routes)
 
 All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
 
@@ -16,13 +16,13 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 
 ## Table of Contents
 
-1. [Dashboard (10 endpoints)](#dashboard)
+1. [Dashboard (11 endpoints)](#dashboard)
 2. [Auth (13 endpoints)](#auth)
 3. [Billing (4 endpoints)](#billing)
 4. [Securities (6 endpoints)](#securities)
 5. [Comments (4 endpoints)](#comments)
 6. [Calculations (1 endpoint)](#calculations)
-7. [ETF Holdings (7 endpoints)](#etf-holdings)
+7. [ETF Holdings (6 endpoints)](#etf-holdings)
 8. [Portfolios (8 endpoints)](#portfolios)
 9. [Price Alerts (4 endpoints)](#price-alerts)
 10. [News (4 endpoints)](#news)
@@ -30,10 +30,10 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 12. [Yield Calculator (1 endpoint)](#yield-calculator)
 13. [Maps (1 endpoint)](#maps)
 14. [Groups (1 endpoint)](#groups)
-15. [Admin (46 endpoints)](#admin)
+15. [Admin (48 endpoints)](#admin)
 16. [Utility (3 endpoints)](#utility)
 
-**Total: 116 endpoints** (113 router + 3 utility)
+**Total: 118 endpoints** (115 router + 3 utility)
 
 ---
 
@@ -502,9 +502,11 @@ Router prefixes: `/api/edgar`, `/api/sec-filings` | Tags: `edgar`, `sec-filings`
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/api/edgar/filings` | Pro | Search classified SEC filings. |
+| GET | `/api/edgar/filings` | Pro | Search classified SEC filings (FMP results merged with DB classifications). |
 | GET | `/api/sec-filings/impact-feed` | Pro | DB-backed latest medium/high impact SEC filings feed. |
 | GET | `/api/sec-filings/{id}` | **None** | Public detail for a single classified SEC filing; 404 if not found. |
+
+Each filing object from **GET /api/edgar/filings** includes `classification_id` (integer or null): the `sec_filing_classifications.id` when a classification row exists. The frontend uses this to link to `/sec/{id}`; when null, clients fall back to `edgar_url` (external SEC).
 
 ### Parameters
 
@@ -647,23 +649,25 @@ All endpoints require admin role. Organized by functional area.
 | POST | `/api/admin/etf-holdings/fetch` | Trigger ETF holdings fetch for specific ETFs. |
 | POST | `/api/admin/etf-holdings/dedupe-pff` | Repair duplicate PFF holding rows (same preferred ticker per snapshot). Blocks until complete; returns counts. Same logic as scheduled job `dedupe_pff_etf_holdings_weekdays`. |
 
-### News Admin (7 endpoints)
+### News Admin (8 endpoints)
 
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/api/admin/news/fetch` | Trigger news fetch job. |
 | POST | `/api/admin/news/classify` | Trigger news classification job. |
+| POST | `/api/admin/news/enrich-summaries` | Backfill `ai_summary`, `trader_action`, `expected_price_move` on the latest high/medium articles with `ai_summary` null. Query: `limit` (default 20, max 200). Blocks until complete; 409 if already running; 503 if `LLM_API_KEY` unset. Response: `enriched`, `skipped`, `errors`, `duration_ms`. Logs `news_enrich_summaries` in job log. |
 | POST | `/api/admin/news/reset-noise` | Reset low-impact articles to unclassified. |
 | GET | `/api/admin/news/classification-stats` | News classification statistics. |
 | POST | `/api/admin/news/override` | Override classification for an article. |
 | POST | `/api/admin/news/reclassify/{article_id}` | Re-run LLM classification on a single article. |
 | GET | `/api/admin/news/classification-audit` | Paginated audit log of news classifications. `limit`, `offset`, `impact`, `classified_by`, `search` params. |
 
-### SEC Filings Admin (5 endpoints)
+### SEC Filings Admin (6 endpoints)
 
 | Method | Path | Description |
 |--------|------|-------------|
 | POST | `/api/admin/sec-filings/classify` | Trigger SEC filing classification. `lookback_days` param. |
+| POST | `/api/admin/sec-filings/enrich-summaries` | Backfill `ai_summary`, `trader_action`, `expected_price_move` on the latest high/medium `sec_filing_classifications` rows with `ai_summary` null. Query: `limit` (default 20, max 200). Blocks until complete; 409 if already running; 503 if `LLM_API_KEY` unset. Response: `enriched`, `skipped`, `errors`, `duration_ms`. Logs `sec_enrich_summaries` in job log. |
 | GET | `/api/admin/sec-filings/classification-stats` | SEC filing classification statistics. |
 | POST | `/api/admin/sec-filings/override` | Override classification for a filing. |
 | POST | `/api/admin/sec-filings/reclassify/{filing_id}` | Re-run LLM classification on a single filing. |

@@ -1,6 +1,6 @@
 ﻿# Jobs and Services
 
-> Last updated: April 2026 (FMPService row: ETF holdings are scraper-only, not FMP; **enhanced LLM summaries phase 1**: new `article_fetcher` + `security_market_context` services; richer LLM prompts with market context injection; `classify_news` and `classify_sec_filings` write `ai_summary`, `trader_action`, `common_price_impact`, `preferred_price_impact`; `send_alert_emails` passes enriched fields to templates; **press-release-only LLM scope**: `classify_news` now restricts LLM calls to `publisher_section = 'press_releases'` — SeekingAlpha, analysis, and YouTube articles are keyword-scored only)
+> Last updated: April 2026 (**manual backfill:** `enrich_summaries` module — `enrich_news_summaries` / `enrich_sec_summaries` — invoked from `POST /api/admin/news/enrich-summaries` and `POST /api/admin/sec-filings/enrich-summaries`, not scheduled. FMPService row: ETF holdings are scraper-only; **enhanced LLM summaries phase 1**: `article_fetcher` + `security_market_context`; `classify_news` and `classify_sec_filings` write `ai_summary`, `trader_action`, price-impact fields; `send_alert_emails` uses `/news/{id}` and `/sec/{id}` in templates; **press-release-only LLM scope** for `classify_news`.)
 
 All scheduled background jobs and service modules in the backend. Jobs run via APScheduler (in-process, async). Services provide business logic and external API integration used by both jobs and route handlers.
 
@@ -42,7 +42,17 @@ Jobs are only registered when their required credentials are present at startup:
 | `RESEND_API_KEY` set | alert emails, price alerts |
 | Always registered | ETF holdings fetch, PFF holdings dedupe repair, job log purge, freshness monitors |
 
-**`send_alert_emails`:** Loads only `news_articles` and `sec_filing_classifications` rows with `impact_level` in `('high','medium')`. For each event, it matches the row’s stored `impact_category` to Pro users’ `notify_*_categories` (or treats null/empty category lists as “all categories” at the user’s enabled impact toggles). Low-impact classified rows are never emailed by this job. Email templates now include: `ai_summary` (AI analysis block), `trader_action` chip (color-coded: SELL=red, HOLD=green, WATCH=orange, BUY=blue), `expected_price_move`, and two buttons -- **'View Analysis'** (`/news/{id}` or `/sec/{id}`, placeholder for Phase 2 public pages) and the external source link.
+**`send_alert_emails`:** Loads only `news_articles` and `sec_filing_classifications` rows with `impact_level` in `('high','medium')`. For each event, it matches the row’s stored `impact_category` to Pro users’ `notify_*_categories` (or treats null/empty category lists as “all categories” at the user’s enabled impact toggles). Low-impact classified rows are never emailed by this job. Email templates include: `ai_summary` (AI analysis block), `trader_action` chip (color-coded: SELL=red, HOLD=green, WATCH=orange, BUY=blue), `expected_price_move`, and two actions — **View Analysis** (in-app link to `/news/{id}` or `/sec/{id}`) and the external publisher / SEC document link.
+
+### enrich_summaries (manual / admin only)
+
+| | |
+|---|---|
+| **File** | `backend/jobs/enrich_summaries.py` |
+| **Trigger** | `POST /api/admin/news/enrich-summaries` and `POST /api/admin/sec-filings/enrich-summaries` (admin UI buttons on the Classification tab) |
+| **Data flow** | Selects latest N high/medium rows with `ai_summary IS NULL`, re-runs `classify_article` or `classify_sec_filing` from `llm_classifier`, writes `ai_summary`, `trader_action`, `expected_price_move` (news also appends `+enriched` to `classified_by` when appropriate). |
+
+Not registered in APScheduler — run after deploy to backfill legacy rows that were classified before enhanced LLM fields existed. Results are logged to `job_logs` as `news_enrich_summaries` / `sec_enrich_summaries`.
 
 ### Timing Offsets
 

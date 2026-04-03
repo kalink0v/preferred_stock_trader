@@ -131,21 +131,22 @@ graph TB
 │   │   └── scheduler_override.py   # Admin job pause/cron overrides
 │   │
 │   ├── routers/                    # API route modules
-│   │   ├── dashboard.py            # 10 endpoints: charts, breadth, top movers, benchmarks, calendars
+│   │   ├── dashboard.py            # 11 endpoints: charts, breadth, top movers, benchmarks, calendars, ETF flows summary
 │   │   ├── auth.py                 # 13 endpoints: login, refresh, register, profile, password, verify, forgot/reset, unsubscribe
 │   │   ├── billing.py              # 4 endpoints: checkout, portal, confirm, webhook
-│   │   ├── securities.py           # 5 endpoints: list, detail, search, prices
+│   │   ├── securities.py           # 6 endpoints: list, detail, search, prices, ex-dividend-dates
 │   │   ├── comments.py             # 4 endpoints: CRUD + voting
 │   │   ├── calculations.py         # 1 endpoint: batch recalculation trigger
-│   │   ├── etf_holdings.py         # 3 endpoints: holdings by ETF/security (Pro)
+│   │   ├── etf_holdings.py         # 6 endpoints: holdings by ETF/security, changelog, flows, history (Pro)
 │   │   ├── portfolios.py           # 8 endpoints: CRUD + holdings (Pro)
-│   │   ├── news.py                 # 3 endpoints: articles, by security (Pro)
-│   │   ├── edgar.py                # 1 endpoint: SEC filings (Pro)
+│   │   ├── news.py                 # 4 endpoints: list, chart-markers, market-moving, article detail (Pro/public mix)
+│   │   ├── edgar.py                # 1 endpoint: SEC filings search merged with DB (Pro)
+│   │   ├── sec_filings.py          # 2 endpoints: impact-feed (Pro), filing detail (public)
 │   │   ├── yield_calc.py           # 1 endpoint: yield calculator (Pro)
 │   │   ├── maps.py                 # 1 endpoint: treemap data (no auth)
 │   │   ├── groups.py               # 1 endpoint: grouping data (no auth)
 │   │   ├── price_alerts.py         # 4 endpoints: CRUD price alerts (Pro)
-│   │   └── admin.py                # 45 endpoints: full admin CRUD + job control + email log
+│   │   └── admin.py                # 48 endpoints: full admin CRUD + job control + email log
 │   │
 │   ├── services/                   # Business logic + external API clients
 │   │   ├── fmp_service.py          # FMP Cloud: prices, dividends, earnings, news
@@ -185,6 +186,7 @@ graph TB
 │   │   ├── fetch_benchmarks.py     # Rates from FRED
 │   │   ├── classify_news.py        # Every 5 min (LLM classification)
 │   │   ├── classify_sec_filings.py # Every 30 min (market hours)
+│   │   ├── enrich_summaries.py     # Manual admin: backfill ai_summary on legacy high/medium rows
 │   │   ├── scout_news_publishers.py# Daily 9:00 AM ET
 │   │   ├── scrape_ipo_listings.py  # Daily 8:00 AM ET
 │   │   ├── send_alert_emails.py   # Every 5 min at :05 (news/SEC alerts; high/medium rows only, category match vs user prefs)
@@ -529,23 +531,25 @@ TLS bootstrap uses a two-phase approach: `nginx_bootstrap` (HTTP-only profile) s
 
 ## API Organization
 
-The backend exposes router endpoints across 14 routers, all under the `/api` prefix (see `docs/API_REFERENCE.md` for the exact count and paths):
+The backend exposes router endpoints across **16** routers, all under the `/api` prefix (see `docs/API_REFERENCE.md` for the exact count and paths):
 
 | Router | Endpoints | Auth | Tier | Purpose |
 |--------|-----------|------|------|---------|
-| `dashboard` | 10 | Mixed | Free | Charts, breadth, top movers, benchmarks, dividend/earnings/economic calendar data |
+| `dashboard` | 11 | Mixed | Free | Charts, breadth, top movers, benchmarks, calendars, ETF flows summary |
 | `auth` | 13 | None/Auth | -- | Login, refresh, register, profile, password, notifications, verify, forgot/reset, unsubscribe |
 | `billing` | 4 | Auth | -- | Stripe checkout, portal, webhook |
-| `securities` | 5 | Auth | Free | Security list, detail, search |
+| `securities` | 6 | Auth | Free | Security list, detail, search, chart, ex-dividend dates, dividends |
 | `comments` | 4 | Auth | Free | CRUD + voting on security comments |
 | `calculations` | 1 | Admin | -- | Trigger batch recalculation |
-| `etf_holdings` | 3 | Auth | Pro | ETF constituent data |
+| `etf_holdings` | 6 | Auth | Pro | ETF holdings, changelog, flows, history |
 | `portfolios` | 8 | Auth | Pro | Portfolio CRUD + holdings |
-| `news` | 3 | Auth | Pro | Classified news articles |
-| `edgar` | 1 | Auth | Pro | SEC filing classifications |
+| `news` | 4 | Mixed | Pro / public | News list, chart markers, market-moving, article detail |
+| `edgar` | 1 | Auth | Pro | SEC filing search (FMP + DB merge; `classification_id` on items) |
+| `sec-filings` | 2 | Mixed | Pro / public | Impact feed, filing detail |
 | `yield_calc` | 1 | Auth | Pro | Interactive yield calculator |
 | `maps` | 1 | None | -- | Treemap visualization data |
 | `groups` | 1 | None | -- | Security grouping data |
-| `admin` | 43 | Admin | -- | Full admin CRUD, job control, overrides |
+| `price_alerts` | 4 | Auth | Pro | Price alert CRUD |
+| `admin` | 48 | Admin | -- | Full admin CRUD, job control, overrides |
 
 Plus 3 utility endpoints on the app root: `/health`, `/api/test`, `/api/db-check`. The authoritative per-route list is `docs/API_REFERENCE.md`.

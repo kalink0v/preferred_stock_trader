@@ -577,6 +577,17 @@ export default function AdminPage() {
   const [secFilingClassifyResult, setSecFilingClassifyResult] = useState<SecFilingClassifyResponse | null>(null);
   const [secFilingClassifyError, setSecFilingClassifyError] = useState<string | null>(null);
 
+  // News Enrich Summaries section
+  type EnrichSummariesResult = { enriched: number; skipped: number; errors: number; duration_ms: number; message: string };
+  const [newsEnrichRunning, setNewsEnrichRunning] = useState(false);
+  const [newsEnrichResult, setNewsEnrichResult] = useState<EnrichSummariesResult | null>(null);
+  const [newsEnrichError, setNewsEnrichError] = useState<string | null>(null);
+
+  // SEC Enrich Summaries section
+  const [secEnrichRunning, setSecEnrichRunning] = useState(false);
+  const [secEnrichResult, setSecEnrichResult] = useState<EnrichSummariesResult | null>(null);
+  const [secEnrichError, setSecEnrichError] = useState<string | null>(null);
+
   // SEC Filing Classification Stats
   type SecFilingStats = {
     total_classified: number;
@@ -1003,6 +1014,44 @@ export default function AdminPage() {
       setSecFilingClassifyError(err instanceof Error ? err.message : "SEC filing classify failed.");
     } finally {
       setSecFilingClassifyRunning(false);
+    }
+  };
+
+  // ── Enrich Summary handlers ───────────────────────────────────────────────
+
+  const runNewsEnrich = async () => {
+    if (!authHeaders) { setNewsEnrichError("Your admin session is not ready."); return; }
+    setNewsEnrichError(null);
+    setNewsEnrichResult(null);
+    setNewsEnrichRunning(true);
+    try {
+      const data = await apiPost<EnrichSummariesResult, void>(
+        "/api/admin/news/enrich-summaries", undefined, { headers: authHeaders }
+      );
+      setNewsEnrichResult(data);
+      loadJobLog();
+    } catch (err) {
+      setNewsEnrichError(err instanceof Error ? err.message : "News enrich failed.");
+    } finally {
+      setNewsEnrichRunning(false);
+    }
+  };
+
+  const runSecEnrich = async () => {
+    if (!authHeaders) { setSecEnrichError("Your admin session is not ready."); return; }
+    setSecEnrichError(null);
+    setSecEnrichResult(null);
+    setSecEnrichRunning(true);
+    try {
+      const data = await apiPost<EnrichSummariesResult, void>(
+        "/api/admin/sec-filings/enrich-summaries", undefined, { headers: authHeaders }
+      );
+      setSecEnrichResult(data);
+      loadJobLog();
+    } catch (err) {
+      setSecEnrichError(err instanceof Error ? err.message : "SEC enrich failed.");
+    } finally {
+      setSecEnrichRunning(false);
     }
   };
 
@@ -2453,6 +2502,42 @@ export default function AdminPage() {
         ) : null}
       </Card>
 
+      {/* ── Enrich News Summaries ─────────────────────────────────────────── */}
+      <Card className={`p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Enrich News Summaries (last 20)</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Run the LLM on the latest 20 high/medium news articles with no AI summary yet and write back
+              <code className="rounded bg-slate-800 px-1 text-slate-300">ai_summary</code>,{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">trader_action</code>, and{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">expected_price_move</code>.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runNewsEnrich}
+            disabled={!canUseAdminApi || newsEnrichRunning}
+            className="rounded bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {newsEnrichRunning ? "Running…" : "Enrich News Summaries"}
+          </button>
+        </div>
+        {newsEnrichError ? (
+          <p className="mb-3 text-sm text-red-400">{newsEnrichError}</p>
+        ) : null}
+        {newsEnrichResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">{newsEnrichResult.message}</p>
+            <dl className="grid grid-cols-3 gap-x-4 gap-y-1">
+              <div><dt className="text-slate-500">Enriched</dt><dd className="text-emerald-400">{newsEnrichResult.enriched}</dd></div>
+              <div><dt className="text-slate-500">Skipped</dt><dd className="text-slate-400">{newsEnrichResult.skipped}</dd></div>
+              <div><dt className="text-slate-500">Errors</dt><dd className={newsEnrichResult.errors > 0 ? "text-amber-400" : "text-slate-400"}>{newsEnrichResult.errors}</dd></div>
+            </dl>
+          </div>
+        ) : null}
+      </Card>
+
       {/* ── 39.48: News Classification Stats ────────────────────────────────── */}
       <Card className={`p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -2703,9 +2788,15 @@ export default function AdminPage() {
                         <td className={`py-2 pr-3 font-medium capitalize ${lvlCls}`}>{item.impact_level ?? "—"}</td>
                         <td className="py-2 pr-3 text-slate-400">{item.impact_category ?? "—"}</td>
                         <td className="py-2 pr-3 max-w-xs">
-                          <a href={item.source_url} target="_blank" rel="noopener noreferrer" className="text-slate-200 hover:text-sky-300 line-clamp-2 leading-snug" title={item.headline}>
-                            {item.headline}
-                          </a>
+                          {item.impact_level ? (
+                            <a href={`/news/${item.id}`} className="text-slate-200 hover:text-sky-300 line-clamp-2 leading-snug" title={item.headline}>
+                              {item.headline}
+                            </a>
+                          ) : (
+                            <a href={item.source_url} target="_blank" rel="noopener noreferrer" className="text-slate-200 hover:text-sky-300 line-clamp-2 leading-snug" title={item.headline}>
+                              {item.headline}
+                            </a>
+                          )}
                         </td>
                         <td className="py-2 pr-3 text-slate-500 font-mono">{item.classified_by ?? "—"}</td>
                         <td className="py-2 pr-3 text-slate-500 whitespace-nowrap">{item.classified_at ? new Date(item.classified_at).toLocaleDateString() : "—"}</td>
@@ -2809,6 +2900,42 @@ export default function AdminPage() {
                 ))}
               </div>
             ) : null}
+          </div>
+        ) : null}
+      </Card>
+
+      {/* ── Enrich SEC Summaries ──────────────────────────────────────────── */}
+      <Card className={`p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">Enrich SEC Summaries (last 20)</h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Run the LLM on the latest 20 high/medium SEC filing classifications with no AI summary yet and write back
+              <code className="rounded bg-slate-800 px-1 text-slate-300">ai_summary</code>,{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">trader_action</code>, and{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">expected_price_move</code>.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runSecEnrich}
+            disabled={!canUseAdminApi || secEnrichRunning}
+            className="rounded bg-sky-700 px-4 py-2 text-sm font-medium text-white hover:bg-sky-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {secEnrichRunning ? "Running…" : "Enrich SEC Summaries"}
+          </button>
+        </div>
+        {secEnrichError ? (
+          <p className="mb-3 text-sm text-red-400">{secEnrichError}</p>
+        ) : null}
+        {secEnrichResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-2 font-semibold text-slate-200">{secEnrichResult.message}</p>
+            <dl className="grid grid-cols-3 gap-x-4 gap-y-1">
+              <div><dt className="text-slate-500">Enriched</dt><dd className="text-emerald-400">{secEnrichResult.enriched}</dd></div>
+              <div><dt className="text-slate-500">Skipped</dt><dd className="text-slate-400">{secEnrichResult.skipped}</dd></div>
+              <div><dt className="text-slate-500">Errors</dt><dd className={secEnrichResult.errors > 0 ? "text-amber-400" : "text-slate-400"}>{secEnrichResult.errors}</dd></div>
+            </dl>
           </div>
         ) : null}
       </Card>
@@ -3039,6 +3166,7 @@ export default function AdminPage() {
                         <td className="py-2 pr-3 text-slate-500 font-mono">{item.classified_by ?? "—"}</td>
                         <td className="py-2 pr-3 text-slate-500 whitespace-nowrap">{item.classified_at ? new Date(item.classified_at).toLocaleDateString() : "—"}</td>
                         <td className="py-2 flex gap-2">
+                          <a href={`/sec/${item.id}`} className="text-slate-500 hover:text-slate-300 text-[10px]">View ↗</a>
                           <a href={item.filing_url} target="_blank" rel="noopener noreferrer" className="text-slate-500 hover:text-slate-300 text-[10px]">SEC ↗</a>
                           <button type="button" onClick={() => { setSecReclassifyId(String(item.id)); }}
                             className="text-violet-400 hover:text-violet-300 text-[10px] transition-colors" title="Copy ID to re-queue field">

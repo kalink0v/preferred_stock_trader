@@ -246,14 +246,13 @@ function MarkerPopover({ articles, onClose, symbol, isCommonStock }: MarkerPopov
         <div className="flex items-center gap-1.5">
           <EntryBadge art={art} />
         </div>
-        <a
-          href={art.source_url}
-          target="_blank"
-          rel="noopener noreferrer"
+        <Link
+          href={`/news/${art.article_id}`}
+          onClick={onClose}
           className="block text-slate-100 hover:text-sky-300 leading-snug font-medium transition-colors"
         >
           {art.headline}
-        </a>
+        </Link>
         {art.reason && <p className="text-slate-400 leading-relaxed">{art.reason}</p>}
         {art.expected_price_move && (
           <div className="flex items-center gap-1.5 text-slate-400">
@@ -293,6 +292,7 @@ function MarkerPopover({ articles, onClose, symbol, isCommonStock }: MarkerPopov
   }
 
   function SecFilingEntry({ art }: { art: ChartNewsMarker }) {
+    const secId = Math.abs(art.article_id);
     return (
       <div className="px-3 py-3 space-y-1.5">
         <div className="flex items-center gap-1.5 flex-wrap">
@@ -303,14 +303,13 @@ function MarkerPopover({ articles, onClose, symbol, isCommonStock }: MarkerPopov
             </span>
           )}
         </div>
-        <a
-          href={art.source_url}
-          target="_blank"
-          rel="noopener noreferrer"
+        <Link
+          href={`/sec/${secId}`}
+          onClick={onClose}
           className="block text-slate-100 hover:text-sky-300 leading-snug font-medium transition-colors"
         >
           {art.headline}
-        </a>
+        </Link>
         {art.reason && <p className="text-slate-400 leading-relaxed">{art.reason}</p>}
         {art.expected_price_move && art.expected_price_move !== "unknown" && (
           <div className="flex items-center gap-1.5 text-slate-400">
@@ -336,14 +335,13 @@ function MarkerPopover({ articles, onClose, symbol, isCommonStock }: MarkerPopov
           </div>
         )}
         <div className="flex items-center gap-2 pt-0.5">
-          <a
-            href={art.source_url}
-            target="_blank"
-            rel="noopener noreferrer"
+          <Link
+            href={`/sec/${secId}`}
+            onClick={onClose}
             className="text-slate-500 hover:text-slate-300 transition-colors"
           >
-            View on SEC ↗
-          </a>
+            View filing →
+          </Link>
           <Link
             href={`/sec-filings?symbol=${encodeURIComponent(symbol)}`}
             onClick={onClose}

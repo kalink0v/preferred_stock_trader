@@ -49,6 +49,7 @@ class FilingItemResponse(BaseModel):
     description: str | None
     edgar_url: str | None
     # Impact classification (populated when a classification exists in DB)
+    classification_id: int | None = None
     impact_level: str | None = None
     impact_category: str | None = None
     impact_reason: str | None = None
@@ -164,6 +165,7 @@ def _to_response_item(
         accepted_at=filing.accepted_date.isoformat() if filing.accepted_date else None,
         description=_filing_description(filing.form_type),
         edgar_url=_normalize_sec_url(filing.url),
+        classification_id=cls.id if cls else None,
         impact_level=cls.impact_level if cls else None,
         impact_category=cls.impact_category if cls else None,
         impact_reason=cls.impact_reason if cls else None,

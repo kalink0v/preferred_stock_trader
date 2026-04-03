@@ -6,6 +6,7 @@ import {
   formatSecFilingDate,
   getSecFilingDateValue,
   SecFilingImpactBadge,
+  secHref,
 } from "@/components/SecFilingsTable";
 import { useSecImpactFeed } from "@/hooks/useSecImpactFeed";
 import { Badge, Card, EmptyState, SectionHeading } from "@/components/ui";
@@ -119,15 +120,24 @@ export default function HomeSecFilingsPanel({
                     </Badge>
                   </Link>
                 ))}
-                {filing.edgar_url && (
-                  <a
-                    href={filing.edgar_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="ml-auto text-xs text-[var(--ds-text-accent)] hover:underline"
-                  >
-                    Open SEC →
-                  </a>
+                {secHref(filing) && (
+                  filing.classification_id ? (
+                    <Link
+                      href={`/sec/${filing.classification_id}`}
+                      className="ml-auto text-xs text-[var(--ds-text-accent)] hover:underline"
+                    >
+                      View →
+                    </Link>
+                  ) : (
+                    <a
+                      href={filing.edgar_url!}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ml-auto text-xs text-[var(--ds-text-accent)] hover:underline"
+                    >
+                      Open SEC →
+                    </a>
+                  )
                 )}
               </div>
             </div>

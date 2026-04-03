@@ -1187,14 +1187,23 @@ export default function HomePage() {
                           <ImpactBadge article={article} />
                         </div>
                       )}
-                      <a
-                        href={article.source_url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="block text-sm text-[var(--ds-text-primary)] hover:text-[var(--ds-text-accent)] leading-snug font-medium line-clamp-2"
-                      >
-                        {article.headline}
-                      </a>
+                      {article.impact_level ? (
+                        <a
+                          href={`/news/${article.id}`}
+                          className="block text-sm text-[var(--ds-text-primary)] hover:text-[var(--ds-text-accent)] leading-snug font-medium line-clamp-2"
+                        >
+                          {article.headline}
+                        </a>
+                      ) : (
+                        <a
+                          href={article.source_url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="block text-sm text-[var(--ds-text-primary)] hover:text-[var(--ds-text-accent)] leading-snug font-medium line-clamp-2"
+                        >
+                          {article.headline}
+                        </a>
+                      )}
                       {/* Reason */}
                       {article.impact_reason && (
                         <p className="mt-1 text-xs text-[var(--ds-text-muted)] line-clamp-1">{article.impact_reason}</p>
@@ -1268,20 +1277,35 @@ export default function HomePage() {
                       }`}
                     >
                       <div className="flex-1 min-w-0">
-                        <a
-                    href={article.source_url ?? "#"}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="block text-sm text-[var(--ds-text-primary)] hover:text-[var(--ds-text-accent)] leading-snug font-medium line-clamp-1"
-                          title={article.headline}
-                        >
-                          {cfg && (
-                            <span className="inline-block mr-1.5 align-middle">
-                              <ImpactBadge article={article} />
-                            </span>
-                          )}
-                          {article.headline}
-                        </a>
+                        {article.impact_level ? (
+                          <a
+                            href={`/news/${article.id}`}
+                            className="block text-sm text-[var(--ds-text-primary)] hover:text-[var(--ds-text-accent)] leading-snug font-medium line-clamp-1"
+                            title={article.headline}
+                          >
+                            {cfg && (
+                              <span className="inline-block mr-1.5 align-middle">
+                                <ImpactBadge article={article} />
+                              </span>
+                            )}
+                            {article.headline}
+                          </a>
+                        ) : (
+                          <a
+                            href={article.source_url ?? "#"}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="block text-sm text-[var(--ds-text-primary)] hover:text-[var(--ds-text-accent)] leading-snug font-medium line-clamp-1"
+                            title={article.headline}
+                          >
+                            {cfg && (
+                              <span className="inline-block mr-1.5 align-middle">
+                                <ImpactBadge article={article} />
+                              </span>
+                            )}
+                            {article.headline}
+                          </a>
+                        )}
                         <div className="flex items-center gap-2 mt-0.5">
                           <span className="text-xs text-[var(--ds-text-muted)]">{article.source_name ?? ""}</span>
                           <span className="text-xs text-[var(--ds-text-muted)]">·</span>

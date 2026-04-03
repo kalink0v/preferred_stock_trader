@@ -26,6 +26,7 @@ from jobs.backfill_dividends import backfill_dividend_history
 from jobs.backfill_price_history import backfill_price_history_52w
 from jobs.classify_news import classify_unprocessed_news
 from jobs.classify_sec_filings import classify_recent_sec_filings
+from jobs.enrich_summaries import enrich_news_summaries, enrich_sec_summaries
 from jobs.dedupe_pff_etf_holdings import dedupe_pff_etf_holdings
 from jobs.fetch_benchmarks import fetch_and_store_benchmark_rates
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
@@ -77,6 +78,8 @@ _benchmarks_fetch_running: bool = False
 _calculations_running: bool = False
 _earnings_fetch_running: bool = False
 _pff_holdings_dedupe_running: bool = False
+_news_enrich_running: bool = False
+_sec_enrich_running: bool = False
 
 
 def _expected_data_date(today: date) -> date:
@@ -1030,6 +1033,64 @@ async def trigger_news_classify(
 
 
 # ---------------------------------------------------------------------------
+# News: backfill ai_summary for existing high/medium articles
+# ---------------------------------------------------------------------------
+
+class EnrichSummariesResponse(BaseModel):
+    enriched: int
+    skipped: int
+    errors: int
+    duration_ms: int
+    error_messages: list[str]
+    message: str
+
+
+@router.post("/news/enrich-summaries", response_model=EnrichSummariesResponse)
+async def trigger_news_enrich_summaries(
+    limit: int = Query(default=20, ge=1, le=200),
+    _: None = Depends(require_admin),
+) -> EnrichSummariesResponse:
+    """
+    Backfill ai_summary, trader_action, and expected_price_move on the latest
+    ``limit`` high/medium news articles that have ai_summary IS NULL.
+    Blocks until complete. Returns 409 if already running.
+    """
+    global _news_enrich_running
+    if _news_enrich_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="News summary enrichment is already running.",
+        )
+    if not (settings.llm_api_key or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM_API_KEY is not configured.",
+        )
+    _news_enrich_running = True
+    t0 = _time.monotonic()
+    try:
+        result = await enrich_news_summaries(limit=limit)
+        duration_ms = int((_time.monotonic() - t0) * 1000)
+        await job_log.record(
+            "news_enrich_summaries", "manual",
+            "error" if result.errors else "ok",
+            {"enriched": result.enriched, "skipped": result.skipped, "errors": result.errors},
+            duration_ms=duration_ms,
+            error_message=result.error_messages[0] if result.error_messages else None,
+        )
+        return EnrichSummariesResponse(
+            enriched=result.enriched,
+            skipped=result.skipped,
+            errors=result.errors,
+            duration_ms=duration_ms,
+            error_messages=result.error_messages[:10],
+            message=f"Enriched {result.enriched} / {limit} articles in {duration_ms / 1000:.1f}s",
+        )
+    finally:
+        _news_enrich_running = False
+
+
+# ---------------------------------------------------------------------------
 # News: reset noise-blocked & error articles to low impact
 # ---------------------------------------------------------------------------
 
@@ -1486,6 +1547,55 @@ async def trigger_sec_filing_classify(
         )
     finally:
         _sec_filing_classify_running = False
+
+
+# ---------------------------------------------------------------------------
+# SEC Filings: backfill ai_summary for existing high/medium classifications
+# ---------------------------------------------------------------------------
+
+@router.post("/sec-filings/enrich-summaries", response_model=EnrichSummariesResponse)
+async def trigger_sec_enrich_summaries(
+    limit: int = Query(default=20, ge=1, le=200),
+    _: None = Depends(require_admin),
+) -> EnrichSummariesResponse:
+    """
+    Backfill ai_summary, trader_action, and expected_price_move on the latest
+    ``limit`` high/medium SEC filing classifications that have ai_summary IS NULL.
+    Blocks until complete. Returns 409 if already running.
+    """
+    global _sec_enrich_running
+    if _sec_enrich_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="SEC summary enrichment is already running.",
+        )
+    if not (settings.llm_api_key or "").strip():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="LLM_API_KEY is not configured.",
+        )
+    _sec_enrich_running = True
+    t0 = _time.monotonic()
+    try:
+        result = await enrich_sec_summaries(limit=limit)
+        duration_ms = int((_time.monotonic() - t0) * 1000)
+        await job_log.record(
+            "sec_enrich_summaries", "manual",
+            "error" if result.errors else "ok",
+            {"enriched": result.enriched, "skipped": result.skipped, "errors": result.errors},
+            duration_ms=duration_ms,
+            error_message=result.error_messages[0] if result.error_messages else None,
+        )
+        return EnrichSummariesResponse(
+            enriched=result.enriched,
+            skipped=result.skipped,
+            errors=result.errors,
+            duration_ms=duration_ms,
+            error_messages=result.error_messages[:10],
+            message=f"Enriched {result.enriched} / {limit} filings in {duration_ms / 1000:.1f}s",
+        )
+    finally:
+        _sec_enrich_running = False
 
 
 # ---------------------------------------------------------------------------
