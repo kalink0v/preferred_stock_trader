@@ -30,6 +30,7 @@ type SecFilingDetail = {
   trader_action: string | null;
   common_price_impact: string | null;
   preferred_price_impact: string | null;
+  filing_excerpt: string | null;
   related_securities: RelatedSecurity[];
 };
 
@@ -109,6 +110,18 @@ function impactBadgeStyle(level: string | null): string {
   return "bg-[var(--ds-bg-card-elevated)] text-[var(--ds-text-secondary)]";
 }
 
+function classificationMethodLabel(classifiedBy: string | null): {
+  label: string;
+  title: string;
+} {
+  if (!classifiedBy) return { label: "Rule-Based", title: "Classified by deterministic rule" };
+  const lower = classifiedBy.toLowerCase();
+  if (lower.includes("llm") || lower.includes("openai") || lower.includes("groq") || lower.includes("deepseek") || lower.includes("together")) {
+    return { label: "AI Analysis", title: `Classified using AI model (${classifiedBy})` };
+  }
+  return { label: "Rule-Based", title: `Classified by deterministic rule (${classifiedBy})` };
+}
+
 function traderActionStyle(action: string | null): {
   bg: string;
   label: string;
@@ -143,6 +156,7 @@ export default async function SecFilingDetailPage({
   if (!filing) notFound();
 
   const actionStyle = traderActionStyle(filing.trader_action);
+  const methodLabel = classificationMethodLabel(filing.classified_by);
   const tickers =
     filing.affected_preferred_tickers.length > 0
       ? filing.affected_preferred_tickers
@@ -168,7 +182,7 @@ export default async function SecFilingDetailPage({
           </Link>
         </div>
 
-        {/* Meta row: impact badge + form type + date + company symbol */}
+        {/* Meta row: impact badge + form type + date + company symbol + classification method */}
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {filing.impact_level && (
             <span
@@ -191,6 +205,18 @@ export default async function SecFilingDetailPage({
               </span>
             </>
           )}
+          <span className="text-[var(--ds-text-muted)]">·</span>
+          <span
+            title={methodLabel.title}
+            className="inline-flex items-center gap-1 rounded-full border border-[var(--ds-border-default)] px-2 py-0.5 text-xs text-[var(--ds-text-muted)]"
+          >
+            {methodLabel.label === "AI Analysis" ? (
+              <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 8v4l3 3"/><path d="M16 2v4"/><path d="M20 2h-4"/></svg>
+            ) : (
+              <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+            )}
+            {methodLabel.label}
+          </span>
         </div>
 
         {/* Headline */}
@@ -302,6 +328,20 @@ export default async function SecFilingDetailPage({
               ))}
             </div>
           </div>
+        )}
+
+        {/* Filing Excerpt — collapsible, only shown when we have cached content */}
+        {filing.filing_excerpt && (
+          <details className="mb-6 rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)]">
+            <summary className="cursor-pointer select-none px-5 py-3 text-sm font-medium text-[var(--ds-text-secondary)] hover:text-[var(--ds-text-primary)]">
+              Filing Excerpt
+            </summary>
+            <div className="border-t border-[var(--ds-border-muted)] px-5 py-4">
+              <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-[var(--ds-text-secondary)]">
+                {filing.filing_excerpt}
+              </pre>
+            </div>
+          </details>
         )}
 
         {/* View on SEC EDGAR */}

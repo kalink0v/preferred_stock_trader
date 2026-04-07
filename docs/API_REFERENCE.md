@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: April 2026 (admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; admin 48 routes; total **118** API routes: 115 router + 3 utility; dashboard router has 11 routes)
+> Last updated: April 2026 (**SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content`; admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; admin 48 routes; total **118** API routes: 115 router + 3 utility; dashboard router has 11 routes)
 
 All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
 
@@ -463,6 +463,8 @@ Router prefix: `/api/news` | Tag: `news` | File: `backend/routers/news.py`
 
 Each article includes **`related_securities`**: preferred/ETD rows from `securities` whose **`common_stock_symbol`** or **`symbol`** matches a value in the article’s **`tagged_symbols`** (so preferred-only issuers still get chips when FMP tags the preferred ticker).
 
+**GET /api/news/{id}** (public detail) returns, when the article exists and `impact_level` is set: `headline`, `summary`, `source_name`, `source_url`, `published_at`, `tagged_symbols`, `publisher_section`, `related_securities`, impact fields, `ai_summary`, `trader_action`, `common_price_impact`, `preferred_price_impact`, **`article_content`** (full wire text when fetched at ingest; may be null), and **`classified_by`** (e.g. `llm_groq` — indicates whether analysis was LLM vs keyword-only). Returns **404** if the article is missing or not yet classified.
+
 ### Parameters
 
 **GET /api/news/market-moving**
@@ -509,6 +511,8 @@ Router prefixes: `/api/edgar`, `/api/sec-filings` | Tags: `edgar`, `sec-filings`
 Each filing object from **GET /api/edgar/filings** includes `classification_id` (integer or null): the `sec_filing_classifications.id` when a classification row exists. The frontend uses this to link to `/sec/{id}`; when null, clients fall back to `edgar_url` (external SEC).
 
 Each filing object from **GET /api/sec-filings/impact-feed** includes `classification_id` (integer, always set): it is the same primary key as `sec_filing_classifications.id` for that row. Clients should link to `/sec/{classification_id}` for the in-app AI summary page; `edgar_url` remains available for a secondary “view on SEC” action.
+
+**GET /api/sec-filings/{id}** (public detail) returns the full classification row for `sec_filing_classifications.id`, including `ai_summary`, `trader_action`, price-impact fields, `matched_8k_items`, `classified_by`, `related_securities`, and **`filing_excerpt`**: up to **2000** characters of `filing_content_cache` (cleaned filing text used for rules/LLM) so clients can show a “Filing Excerpt” without returning the full cache. Field is null when no excerpt was stored.
 
 ### Parameters
 

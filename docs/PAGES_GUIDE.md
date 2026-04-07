@@ -1,6 +1,6 @@
 ﻿# Pages Guide
 
-> Last updated: April 2026 (**routing:** classified news → `/news/[id]` in list/home/preview panels when `impact_level` is set; SEC rows → `/sec/[id]` when `classification_id` is returned (e.g. from `GET /api/edgar/filings`); chart-marker popovers → internal detail pages; **admin:** Enrich News/SEC Summary backfill. Also: ETF Flows widget; ETF Holdings search/tabs/chart/digest/changelog; idle session refresh; public `/maps`, `/groups`, `/screener`, `/security`; public `/news/[id]` and `/sec/[id]`; press-release-only LLM for news — SeekingAlpha/analysis lack `ai_summary`.)
+> Last updated: April 2026 (**SEC/news detail UX:** `/news/[id]` shows collapsible **Press Release Content** when `article_content` is present and a **classification method** badge (AI vs rule-based) from `classified_by`; `/sec/[id]` shows collapsible **Filing Excerpt** from `filing_excerpt` and the same classification badge. **Routing:** classified news → `/news/[id]` when `impact_level` is set; SEC rows → `/sec/[id]` when `classification_id` is returned; chart-marker popovers → internal detail pages; **admin:** Enrich News/SEC Summary backfill. Also: ETF Flows widget; ETF Holdings search/tabs/chart/digest/changelog; idle session refresh; public `/maps`, `/groups`, `/screener`, `/security`; press-release-only LLM for news — SeekingAlpha/analysis lack `ai_summary`.)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -356,12 +356,12 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 |---|---|
 | **File** | `frontend/src/app/news/[id]/page.tsx` |
 | **Tier** | **Public** (no auth required) |
-| **Purpose** | Shareable SSR detail page for a single classified news article. Includes AI summary card (present only for press-release wire articles; SeekingAlpha and analysis articles are not LLM-classified and will not have an ai_summary), trader action chip (SELL/HOLD/WATCH/BUY), common/preferred price impact one-liners, affected preferred ticker chips (linked to security detail pages), a sign-up CTA for unauthenticated visitors, and a link to the original article. Returns 404 for unclassified articles (`impact_level` is null). |
+| **Purpose** | Shareable SSR detail page for a single classified news article. Includes AI summary card (present only for press-release wire articles; SeekingAlpha and analysis articles are not LLM-classified and will not have an ai_summary), trader action chip (SELL/HOLD/WATCH/BUY), common/preferred price impact one-liners, affected preferred ticker chips (linked to security detail pages), a **classification method** pill in the meta row (**AI Analysis** vs **Rule-Based**, derived from `classified_by`), collapsible **Press Release Content** when `article_content` is present (truncated display for very long bodies), a sign-up CTA for unauthenticated visitors, and a link to the original article. Returns 404 for unclassified articles (`impact_level` is null). |
 
 **Key components:** Server Component — uses `generateMetadata` for OG tags. No `"use client"` wrapper.
 
 **Backend endpoints:**
-- `GET /api/news/{id}` (public, no auth)
+- `GET /api/news/{id}` (public, no auth — includes `article_content`, `classified_by`)
 
 ---
 
@@ -371,12 +371,12 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 |---|---|
 | **File** | `frontend/src/app/sec/[id]/page.tsx` |
 | **Tier** | **Public** (no auth required) |
-| **Purpose** | Shareable SSR detail page for a single classified SEC filing. Shows form type, AI summary, trader action chip, price impact fields, matched 8-K items, affected preferred ticker chips, and a "View on SEC EDGAR" link. Returns 404 if filing not found. |
+| **Purpose** | Shareable SSR detail page for a single classified SEC filing. Shows form type, **classification method** pill (AI vs rule-based from `classified_by`), AI summary, trader action chip, price impact fields, matched 8-K items, affected preferred ticker chips, collapsible **Filing Excerpt** when `filing_excerpt` is returned (truncated server-side excerpt of stored filing text), and a "View on SEC EDGAR" link. Returns 404 if filing not found. |
 
 **Key components:** Server Component — uses `generateMetadata` for OG tags. No `"use client"` wrapper.
 
 **Backend endpoints:**
-- `GET /api/sec-filings/{id}` (public, no auth)
+- `GET /api/sec-filings/{id}` (public, no auth — includes `filing_excerpt`)
 
 ---
 

@@ -33,6 +33,7 @@ type NewsDetail = {
   common_price_impact: string | null;
   preferred_price_impact: string | null;
   article_content: string | null;
+  classified_by: string | null;
 };
 
 // ---------------------------------------------------------------------------
@@ -131,6 +132,18 @@ function formatCategory(cat: string | null): string {
   return cat.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+function classificationMethodLabel(classifiedBy: string | null): {
+  label: string;
+  title: string;
+} {
+  if (!classifiedBy) return { label: "Rule-Based", title: "Classified by deterministic rule" };
+  const lower = classifiedBy.toLowerCase();
+  if (lower.includes("llm") || lower.includes("openai") || lower.includes("groq") || lower.includes("deepseek") || lower.includes("together")) {
+    return { label: "AI Analysis", title: `Classified using AI model (${classifiedBy})` };
+  }
+  return { label: "Rule-Based", title: `Classified by deterministic rule (${classifiedBy})` };
+}
+
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
@@ -145,6 +158,7 @@ export default async function NewsDetailPage({
   if (!article) notFound();
 
   const actionStyle = traderActionStyle(article.trader_action);
+  const methodLabel = classificationMethodLabel(article.classified_by);
   const tickers =
     article.affected_preferred_tickers.length > 0
       ? article.affected_preferred_tickers
@@ -164,7 +178,7 @@ export default async function NewsDetailPage({
           </Link>
         </div>
 
-        {/* Meta row: impact badge + category + date */}
+        {/* Meta row: impact badge + category + date + classification method */}
         <div className="mb-3 flex flex-wrap items-center gap-2">
           {article.impact_level && (
             <span
@@ -191,6 +205,22 @@ export default async function NewsDetailPage({
               <span className="text-[var(--ds-text-muted)]">·</span>
               <span className="text-sm text-[var(--ds-text-muted)]">
                 {article.source_name}
+              </span>
+            </>
+          )}
+          {article.classified_by && (
+            <>
+              <span className="text-[var(--ds-text-muted)]">·</span>
+              <span
+                title={methodLabel.title}
+                className="inline-flex items-center gap-1 rounded-full border border-[var(--ds-border-default)] px-2 py-0.5 text-xs text-[var(--ds-text-muted)]"
+              >
+                {methodLabel.label === "AI Analysis" ? (
+                  <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 8v4l3 3"/><path d="M16 2v4"/><path d="M20 2h-4"/></svg>
+                ) : (
+                  <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+                )}
+                {methodLabel.label}
               </span>
             </>
           )}
@@ -283,6 +313,25 @@ export default async function NewsDetailPage({
               ))}
             </div>
           </div>
+        )}
+
+        {/* Article Content — collapsible, shown for press releases where content was fetched */}
+        {article.article_content && (
+          <details className="mb-6 rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)]">
+            <summary className="cursor-pointer select-none px-5 py-3 text-sm font-medium text-[var(--ds-text-secondary)] hover:text-[var(--ds-text-primary)]">
+              Press Release Content
+            </summary>
+            <div className="border-t border-[var(--ds-border-muted)] px-5 py-4">
+              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--ds-text-secondary)]">
+                {article.article_content.slice(0, 3000)}
+                {article.article_content.length > 3000 && (
+                  <span className="text-[var(--ds-text-muted)]">
+                    {" "}… (truncated — read full article via link below)
+                  </span>
+                )}
+              </p>
+            </div>
+          </details>
         )}
 
         {/* Original article link */}

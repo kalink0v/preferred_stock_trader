@@ -60,7 +60,172 @@ _OPENAI_FAMILY_MODELS = {
 }
 
 # ---------------------------------------------------------------------------
-# Prompt templates (39.8)
+# Canonical impact category sets (1D)
+# Post-parse validation maps unknown categories to "general"
+# ---------------------------------------------------------------------------
+
+SEC_CANONICAL_CATEGORIES: frozenset[str] = frozenset({
+    "dividend_suspension",
+    "redemption_notice",
+    "preferred_issuance",
+    "listed_notes",
+    "unlisted_notes",
+    "preferred_conversion",
+    "preferred_delisting",
+    "tender_offer_preferred",
+    "going_private_merger",
+    "earnings_coverage",
+    "common_equity_offering",
+    "material_agreement_termination",
+    "material_agreement_entry",
+    "bankruptcy_receivership",
+    "default_triggering_event",
+    "financial_restatement",
+    "change_in_control",
+    "management_departure",
+    "articles_amendment",
+    "shareholder_vote",
+    "structured_note",
+    "debt_program",
+    "merger_proxy",
+    "regulation_fd",
+    "other_events",
+    "general",
+    # legacy aliases kept for backward compat
+    "delisting_notice",
+    "rights_modification",
+    "auditor_change",
+    "bylaws_amendment",
+    "unregistered_equity_sale",
+    "financial_statements",
+    "new_issuance",
+})
+
+NEWS_CANONICAL_CATEGORIES: frozenset[str] = frozenset({
+    "dividend_suspension",
+    "redemption_notice",
+    "credit_downgrade",
+    "credit_upgrade",
+    "new_issuance",
+    "earnings_coverage",
+    "tender_offer",
+    "restructuring",
+    "regulatory",
+    "management_change",
+    "general",
+})
+
+_SEC_CATEGORIES_STR = ", ".join(sorted(SEC_CANONICAL_CATEGORIES))
+_NEWS_CATEGORIES_STR = ", ".join(sorted(NEWS_CANONICAL_CATEGORIES))
+
+# ---------------------------------------------------------------------------
+# Per-category summary instructions (2A)
+# Injected into prompts for high/medium impact filings to produce richer,
+# more actionable trader summaries.
+# ---------------------------------------------------------------------------
+
+_SEC_CATEGORY_SUMMARY_INSTRUCTIONS: dict[str, str] = {
+    "dividend_suspension": """\
+For this dividend suspension/deferral/omission, extract and state clearly:
+1. Which specific preferred series had dividends suspended/deferred/omitted
+2. Is this a suspension (indefinite), deferral (will resume), or omission (one-time skip)?
+3. Is the preferred cumulative? If yes, dividends accumulate and remain owed.
+4. What caused the suspension (covenant breach, cash shortfall, strategic decision)?
+5. Any stated timeline for resumption?
+6. Trader action: sell if suspension is indefinite and non-cumulative; hold if cumulative and likely to resume.""",
+
+    "redemption_notice": """\
+For this redemption notice, extract and state clearly:
+1. Which preferred series or baby bond is being redeemed
+2. Redemption price (typically $25.00 par or stated liquidation preference)
+3. Redemption date
+4. Full or partial redemption?
+5. If market data available: calculate gain/loss = (redemption_price + accrued_div - last_price) / last_price
+6. If price is above par, holders lose capital — flag this clearly as sell signal.""",
+
+    "earnings_coverage": """\
+For this earnings release, extract and state clearly:
+1. EPS actual vs estimate — was it a beat or miss?
+2. Net investment income or net interest income vs quarterly preferred dividend (for BDCs/mREITs/banks)
+3. Dividend coverage ratio if stated — is it above 1.0x?
+4. Any management commentary on dividend sustainability or preferred dividend safety
+5. Is coverage trending up or down vs prior quarter?""",
+
+    "preferred_issuance": """\
+For this new preferred stock offering, extract and state clearly:
+1. Series name and ticker (if stated)
+2. Dividend rate (fixed or floating) and type (cumulative/non-cumulative)
+3. Liquidation preference per share (typically $25.00)
+4. Call date / first redemption date
+5. Use of proceeds — does this strengthen or weaken the issuer's balance sheet?
+6. Impact on existing preferred series (dilution, covenant changes)""",
+
+    "going_private_merger": """\
+For this merger/going-private transaction, extract and state clearly:
+1. Terms for preferred holders — are they being cashed out, converted, or rolled over?
+2. Per-share consideration for each preferred series affected
+3. Timeline to closing
+4. Any change of control provisions that affect preferred terms
+5. Is the merger consideration above or below current trading price?""",
+
+    "preferred_conversion": """\
+For this preferred-to-common conversion, extract and state clearly:
+1. Which preferred series is being converted and the conversion ratio
+2. Is conversion mandatory or optional?
+3. Value of common shares received vs current preferred price
+4. Impact on income: preferred dividends stop at conversion — income loss per share
+5. Timeline for conversion""",
+
+    "bankruptcy_receivership": """\
+For this bankruptcy/receivership filing, extract and state clearly:
+1. Chapter type (7 liquidation vs 11 reorganization)
+2. Impact on preferred dividends — expect immediate suspension
+3. Recovery estimates for preferred holders in the capital structure
+4. Any debtor-in-possession financing that primes existing preferred
+5. Estimated timeline for resolution""",
+
+    "default_triggering_event": """\
+For this default triggering event, extract and state clearly:
+1. Nature of the default (covenant breach, missed payment, cross-default)
+2. Which debt obligations are in default
+3. Likelihood of preferred dividend suspension as a result
+4. Cure period or waiver possibility
+5. Creditor remedies that could affect preferred holders""",
+
+    "tender_offer_preferred": """\
+For this tender offer for preferred stock, extract and state clearly:
+1. Tender price vs current market price — is it at a premium or discount?
+2. Which series is targeted and how many shares
+3. Is participation voluntary or part of a forced conversion/redemption?
+4. Deadline for tendering
+5. What happens to non-tendered shares?""",
+
+    "preferred_delisting": """\
+For this delisting of preferred stock or baby bond, extract and state clearly:
+1. Which securities are being delisted and from which exchange
+2. Reason for delisting (voluntary vs forced)
+3. Will securities trade OTC after delisting? (significant liquidity risk)
+4. Impact on price — illiquid OTC markets typically cause 10-30% discount
+5. Any redemption offer accompanying the delisting?""",
+
+    "credit_downgrade": """\
+For this credit rating downgrade, extract and state clearly:
+1. Rating agency, previous rating, and new rating
+2. Is the issuer now below investment grade (fallen angel)?
+3. Direct impact: are any preferred covenants or dividend stoppers triggered?
+4. Expected price move for preferred — typically -3-8% per notch at junk threshold
+5. Outlook: Stable, Negative, or Watch Negative?""",
+
+    "credit_upgrade": """\
+For this credit rating upgrade, extract and state clearly:
+1. Rating agency, previous rating, and new rating
+2. Does this strengthen dividend coverage confidence?
+3. Expected price move — credit upgrades are generally positive for preferred
+4. Are any call options more likely now that issuer creditworthiness improved?""",
+}
+
+# ---------------------------------------------------------------------------
+# Prompt templates (39.8, updated for 1D/2A)
 # ---------------------------------------------------------------------------
 
 _NEWS_SYSTEM_PROMPT = """\
@@ -86,11 +251,11 @@ ARTICLE CONTENT:
 {content}
 
 KEYWORD SIGNALS (from pre-filter): {matched_categories}
-{market_context_block}
+{market_context_block}{category_instructions}
 Respond with JSON using exactly these fields:
 {{
   "impact_level": "high" | "medium" | "low",
-  "impact_category": "<short category, e.g. dividend_suspension, redemption_notice, credit_downgrade, new_issuance, earnings_coverage, regulatory, general>",
+  "impact_category": "<one of: {news_categories}>",
   "affected_tickers": ["<preferred/ETD ticker if identifiable, e.g. ABRA, AGNCZ>"],
   "expected_price_move": "<e.g. -5-10%, +2-4%, neutral, unknown>",
   "common_price_impact": "<one sentence on how this affects the common stock price>",
@@ -144,11 +309,11 @@ FILING DATE: {filing_date}
 
 FILING CONTENT:
 {content}
-{market_context_block}
+{market_context_block}{category_instructions}
 Respond with JSON using exactly these fields:
 {{
   "impact_level": "high" | "medium" | "low",
-  "impact_category": "<short category, e.g. dividend_suspension, redemption_notice, new_issuance, material_agreement_termination, other_events, general>",
+  "impact_category": "<one of: {sec_categories}>",
   "affected_tickers": ["<preferred/ETD ticker if identifiable>"],
   "expected_price_move": "<e.g. -5-10%, +2-4%, neutral, unknown>",
   "common_price_impact": "<one sentence on how this affects the common stock price>",
@@ -182,25 +347,44 @@ _LLM_SYNONYMS_ALL: dict[str, str] = {
 }
 _LLM_SYNONYMS_SEC: dict[str, str] = {
     "other_event": "other_events",
+    "delisting": "preferred_delisting",
+    "going_private": "going_private_merger",
+    "dividend_cut": "dividend_suspension",
+    "dividend_omission": "dividend_suspension",
 }
 _LLM_SYNONYMS_NEWS: dict[str, str] = {
     "other_event": "general",
     "other_events": "general",
+    "dividend_cut": "dividend_suspension",
+    "dividend_omission": "dividend_suspension",
+    "credit_rating_downgrade": "credit_downgrade",
+    "credit_rating_upgrade": "credit_upgrade",
 }
 
 
 def _normalize_impact_category(raw: str, *, domain: str) -> str:
-    """Normalize LLM output to canonical snake_case keys for news vs SEC."""
+    """
+    Normalize LLM output to canonical snake_case keys for news vs SEC.
+    Post-parse validation: if the result is not in the canonical set, map to 'general'.
+    """
     s = raw.strip().lower().replace("-", "_")
     s = re.sub(r"\s+", "_", s)
     s = re.sub(r"_+", "_", s).strip("_")
     if not s:
-        s = "general"
+        return "general"
     s = _LLM_SYNONYMS_ALL.get(s, s)
     if domain == "sec":
         s = _LLM_SYNONYMS_SEC.get(s, s)
+        # Post-parse canonical validation — unknown categories fall back to general
+        if s not in SEC_CANONICAL_CATEGORIES:
+            logger.debug("_normalize_impact_category: unknown SEC category %r -> general", s)
+            return "general"
     else:
         s = _LLM_SYNONYMS_NEWS.get(s, s)
+        # Post-parse canonical validation — unknown categories fall back to general
+        if s not in NEWS_CANONICAL_CATEGORIES:
+            logger.debug("_normalize_impact_category: unknown news category %r -> general", s)
+            return "general"
     return s
 
 
@@ -425,6 +609,32 @@ def _resolve_provider_and_model() -> tuple[str, str]:
 # Public API
 # ---------------------------------------------------------------------------
 
+def _build_category_instructions(category: str | None, *, domain: str) -> str:
+    """
+    Return category-specific extraction instructions for the given impact category.
+    Injected into the prompt so the LLM knows exactly what trader-relevant details
+    to extract for this event type.  Returns empty string for unknown/general categories.
+    """
+    if not category:
+        return ""
+    lookup_key = category
+    if domain == "news":
+        # Map news categories to nearest SEC instruction where applicable
+        _news_to_sec_map = {
+            "dividend_suspension": "dividend_suspension",
+            "redemption_notice": "redemption_notice",
+            "credit_downgrade": "credit_downgrade",
+            "credit_upgrade": "credit_upgrade",
+            "earnings_coverage": "earnings_coverage",
+            "tender_offer": "tender_offer_preferred",
+        }
+        lookup_key = _news_to_sec_map.get(category, category)
+    instructions = _SEC_CATEGORY_SUMMARY_INSTRUCTIONS.get(lookup_key, "")
+    if not instructions:
+        return ""
+    return f"\nSUMMARY EXTRACTION GUIDE for {category}:\n{instructions}\n"
+
+
 async def classify_article(
     headline: str,
     summary: str | None,
@@ -432,16 +642,19 @@ async def classify_article(
     *,
     article_content: str | None = None,
     market_context: str | None = None,
+    hint_category: str | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> LLMClassificationResult:
     """
     Classify a news article using the configured LLM provider.
 
     Reads LLM_PROVIDER, LLM_API_KEY, LLM_MODEL from environment.
-    Pass ``article_content`` to include full article text (up to 2000 chars) in the
+    Pass ``article_content`` to include full article text (up to 4000 chars) in the
     prompt — improves summary quality significantly for press-release wire articles.
     Pass ``market_context`` to include factual price/dividend data from our DB so the
     LLM can compute precise price-move estimates (especially for redemptions).
+    Pass ``hint_category`` to inject category-specific extraction instructions when
+    the category is already known from a prior rule-based pass.
     Pass ``client`` to reuse a shared httpx connection pool.
 
     Returns a LLMClassificationResult on success or permanent config failure.
@@ -460,20 +673,23 @@ async def classify_article(
             parse_error=True,
         )
 
-    # Prefer full article_content (up to 2000 chars); fall back to FMP summary snippet
+    # Prefer full article_content (up to 4000 chars for richer summaries); fall back to FMP summary snippet
     if article_content and article_content.strip():
-        content_for_prompt = article_content.strip()[:2000]
+        content_for_prompt = article_content.strip()[:4000]
     else:
         content_for_prompt = (summary or "")[:500] or "(no content available)"
 
     categories_str = ", ".join(matched_categories) if matched_categories else "none"
     market_context_block = f"\n{market_context}\n" if market_context else ""
+    category_instructions = _build_category_instructions(hint_category, domain="news")
 
     user_message = _NEWS_USER_TEMPLATE.format(
         headline=headline,
         content=content_for_prompt,
         matched_categories=categories_str,
         market_context_block=market_context_block,
+        category_instructions=category_instructions,
+        news_categories=_NEWS_CATEGORIES_STR,
     )
 
     try:
@@ -501,15 +717,18 @@ async def classify_sec_filing(
     *,
     filing_content: str | None = None,
     market_context: str | None = None,
+    hint_category: str | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> LLMClassificationResult:
     """
     Classify an SEC filing using the configured LLM provider.
     Uses filing-specific prompt tuned for 8-K item numbers.
-    Pass ``filing_content`` to include full filing text (up to 2000 chars) for
+    Pass ``filing_content`` to include full filing text (up to 4000 chars) for
     richer, more actionable trader summaries.
     Pass ``market_context`` to include factual price/dividend data from our DB so the
     LLM can compute precise price-move estimates (especially for redemptions).
+    Pass ``hint_category`` to inject category-specific extraction instructions when
+    the category is already known from a prior rule-based pass.
     Pass ``client`` to reuse a shared httpx connection pool.
 
     Raises LLMTransientError on API/network errors so the caller can skip
@@ -526,13 +745,14 @@ async def classify_sec_filing(
             parse_error=True,
         )
 
-    # Prefer full filing_content (up to 2000 chars); fall back to description snippet
+    # Prefer full filing_content (up to 4000 chars for detailed summaries); fall back to description snippet
     if filing_content and filing_content.strip():
-        content_for_prompt = filing_content.strip()[:2000]
+        content_for_prompt = filing_content.strip()[:4000]
     else:
         content_for_prompt = (description or "")[:500] or "(no content available)"
 
     market_context_block = f"\n{market_context}\n" if market_context else ""
+    category_instructions = _build_category_instructions(hint_category, domain="sec")
 
     user_message = _SEC_USER_TEMPLATE.format(
         company=company,
@@ -540,6 +760,8 @@ async def classify_sec_filing(
         filing_date=filing_date,
         content=content_for_prompt,
         market_context_block=market_context_block,
+        category_instructions=category_instructions,
+        sec_categories=_SEC_CATEGORIES_STR,
     )
 
     try:

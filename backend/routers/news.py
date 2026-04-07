@@ -106,6 +106,7 @@ class NewsDetailResponse(BaseModel):
     common_price_impact: str | None
     preferred_price_impact: str | None
     article_content: str | None
+    classified_by: str | None
 
 
 # ---------------------------------------------------------------------------
@@ -568,6 +569,7 @@ async def get_news_article(
         common_price_impact=article.common_price_impact,
         preferred_price_impact=article.preferred_price_impact,
         article_content=article.article_content,
+        classified_by=article.classified_by,
     )
 
 

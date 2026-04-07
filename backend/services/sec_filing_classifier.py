@@ -173,15 +173,22 @@ _SHELF_PROGRAM_RE = re.compile(
 # ---------------------------------------------------------------------------
 
 # Preferred dividend suspension / omission / deferral — HIGH
+# Negative lookaheads prevent common false-positives:
+#   - "deferred tax" (residual XBRL taxonomy text e.g. "PreferredStockDividendsDeferredTax")
+#   - "certificate of designations" boilerplate that discusses historic dividend terms
+#   - "risk factors" disclosures that describe hypothetical scenarios
 _DIV_SUSPENSION_RE = re.compile(
     r"suspend(?:ed|ing|s)?\s+(?:its\s+)?(?:the\s+)?(?:preferred\s+)?dividend"
-    r"|dividend[s]?\s+(?:on\s+.*preferred.*)?\s*(?:suspend|omit|defer|discontinu)"
-    r"|omit(?:ted|ting|s)?\s+(?:its\s+)?(?:the\s+)?(?:preferred\s+)?dividend"
-    r"|defer(?:red|ring|s)?\s+(?:its\s+)?(?:the\s+)?(?:preferred\s+)?dividend"
-    r"|will\s+not\s+(?:declare|pay)\s+(?:a\s+)?(?:preferred\s+)?dividend"
+    r"|dividend[s]?\s+(?:on\s+(?:\w+\s+){0,6}preferred(?:\s+\w+){0,3}\s+)?\s*(?:suspend|omit)(?:ted|ting|s|ed|s)?"
+    r"|dividend[s]?\s+(?:on\s+(?:\w+\s+){0,6}preferred(?:\s+\w+){0,3}\s+)?\s*(?:discontinu)"
+    r"|dividend[s]?\s+(?:on\s+(?:\w+\s+){0,6}preferred(?:\s+\w+){0,3}\s+)?\s*defer(?!red\s+(?:tax|income))"
+    r"|omit(?:ted|ting|s)?\s+(?:its\s+)?(?:the\s+)?(?:\w+\s+){0,2}(?:preferred\s+)?dividend"
+    r"|defer(?:red|ring|s)?\s+(?:its\s+)?(?:the\s+)?(?:\w+\s+){0,2}(?:preferred\s+)?dividend(?!\s+(?:tax|income\s+tax))"
+    r"|will\s+not\s+(?:declare(?:\s+or\s+pay)?|pay)\s+(?:a\s+)?(?:preferred\s+)?dividend"
     r"|no\s+(?:preferred\s+)?dividend\s+(?:will\s+be\s+)?(?:declared|paid)"
-    r"|preferred.*dividend.*(?:suspend|omit|defer)"
-    r"|dividend.*(?:suspend|omit|defer).*preferred"
+    r"|preferred\s+(?:\w+\s+){0,10}dividend\s+(?:\w+\s+){0,5}(?:suspend|omit)(?!\s+(?:tax|deferred\s+tax))"
+    r"|preferred\s+(?:\w+\s+){0,10}dividend\s+(?:\w+\s+){0,5}defer(?!red\s+(?:tax|income))"
+    r"|dividend\s+(?:\w+\s+){0,5}(?:suspend|omit)\s+(?:\w+\s+){0,5}preferred"
     r"|previously\s+declared.*dividend.*suspended",
     re.IGNORECASE,
 )
@@ -434,8 +441,36 @@ async def _fetch_filing_text(url: str) -> str:
     text = re.sub(r"&#\d+;", " ", text)
     text = re.sub(r"&[a-z]{2,6};", " ", text)
     text = re.sub(r"\s+", " ", text).strip()
-    # Return first 10000 chars of cleaned text — enough for 8-K event body text
-    # even after stripping the ~3KB inline XBRL preamble present in post-2020 filings
+
+    # --- XBRL preamble removal ---
+    # Inline XBRL filings (post-2020) have 3-15KB of taxonomy/namespace metadata
+    # before the human-readable text.  The metadata contains concatenated taxonomy
+    # identifiers like "PreferredStockDividendsDeferredTaxAsset" which can false-match
+    # dividend/suspension regexes.  Skip everything before the first occurrence of a
+    # standard SEC form header phrase to drop all XBRL preamble.
+    _HUMAN_TEXT_ANCHORS = [
+        "UNITED STATES",
+        "CURRENT REPORT",
+        "FORM 8-K",
+        "FORM 6-K",
+        "FORM 10-K",
+        "FORM 10-Q",
+        "SECURITIES AND EXCHANGE COMMISSION",
+        "PRESS RELEASE",
+        "Item 1.",  # fallback for filings without a formal header
+    ]
+    anchor_pos = len(text)
+    for anchor in _HUMAN_TEXT_ANCHORS:
+        pos = text.find(anchor)
+        if pos != -1 and pos < anchor_pos:
+            anchor_pos = pos
+    if anchor_pos < len(text) - 200:
+        text = text[anchor_pos:]
+
+    # Strip residual XBRL namespace prefixes that survive tag stripping
+    # (e.g., "us-gaap:", "mstr:", "dei:" left as orphaned text tokens)
+    text = re.sub(r"\b[a-z]{2,10}:[A-Z][A-Za-z]+\b", " ", text)
+
     return text[:10000]
 
 
@@ -564,6 +599,49 @@ def _provider() -> str:
     return settings.llm_provider.lower()
 
 
+async def _llm_confirm_high_impact(
+    *,
+    symbol: str,
+    company: str,
+    form_type: str,
+    filing_date: str,
+    filing_content: str,
+    proposed_category: str,
+    proposed_level: str,
+    proposed_reason: str,
+    market_context: str | None,
+) -> tuple[str, str, str, bool]:
+    """
+    Run an LLM confirmation call for a high-impact content_rule match.
+
+    Returns (level, category, reason, llm_used).  If the LLM disagrees with the
+    proposed classification, the LLM result is returned instead.  On any LLM error
+    the rule result is returned as-is (conservative fallback — we never silently
+    downgrade a valid detection, we only upgrade a likely false positive).
+    """
+    try:
+        llm = await classify_sec_filing(
+            company=company,
+            form_type=form_type,
+            filing_date=filing_date,
+            description=f"Proposed classification: {proposed_category} ({proposed_level}). Confirm or correct.",
+            filing_content=filing_content,
+            market_context=market_context,
+            hint_category=proposed_category,
+        )
+        if llm.impact_category != proposed_category and llm.impact_level != proposed_level:
+            logger.info(
+                "_llm_confirm: %s rule=%s/%s LLM disagrees => %s/%s",
+                symbol, proposed_level, proposed_category, llm.impact_level, llm.impact_category,
+            )
+            return llm.impact_level, llm.impact_category, llm.reason or proposed_reason, True
+        # LLM confirms — use LLM's enriched summary but keep rule category/level
+        return proposed_level, proposed_category, llm.reason or proposed_reason, True
+    except Exception as exc:
+        logger.warning("_llm_confirm: LLM confirmation failed for %s, keeping rule result: %s", symbol, exc)
+        return proposed_level, proposed_category, proposed_reason, False
+
+
 # ---------------------------------------------------------------------------
 # Public API
 # ---------------------------------------------------------------------------
@@ -679,17 +757,49 @@ async def classify_filing(
                             "classify_filing: %s 8-K item rule=%s/%s escalated to %s/%s via content_rule",
                             symbol, level, category, e_level, e_category,
                         )
+                        # LLM confirmation for high-impact content escalations to prevent false positives
+                        llm_confirmed = False
+                        llm_result = None
+                        if e_level == "high" and use_llm:
+                            e_level, e_category, e_reason, llm_confirmed = await _llm_confirm_high_impact(
+                                symbol=symbol,
+                                company=company,
+                                form_type=f"8-K {', '.join('Item ' + i for i in items)}",
+                                filing_date=filing_date,
+                                filing_content=content_text_escalation,
+                                proposed_category=e_category,
+                                proposed_level=e_level,
+                                proposed_reason=e_reason,
+                                market_context=market_context,
+                            )
+                            if llm_confirmed:
+                                try:
+                                    llm_result = await classify_sec_filing(
+                                        company=company,
+                                        form_type=f"8-K {', '.join('Item ' + i for i in items)}",
+                                        filing_date=filing_date,
+                                        description=e_reason,
+                                        filing_content=content_text_escalation,
+                                        market_context=market_context,
+                                    )
+                                except Exception:
+                                    llm_result = None
                         return SecFilingClassificationResult(
                             impact_level=e_level,
                             impact_category=e_category,
                             impact_reason=e_reason,
-                            classified_by="8k_rule+content_escalation",
-                            affected_tickers=[],
-                            expected_price_move="-5-15%",
+                            classified_by=f"8k_rule+content_escalation+llm_{_provider()}" if llm_confirmed else "8k_rule+content_escalation",
+                            affected_tickers=llm_result.affected_tickers if llm_result else [],
+                            expected_price_move=llm_result.expected_price_move if llm_result else "-5-15%",
                             matched_8k_items=items,
                             keyword_score=0,
                             matched_categories=[],
-                            llm_used=False,
+                            llm_used=llm_confirmed,
+                            filing_content=content_text_escalation if e_level in ("high", "medium") else "",
+                            ai_summary=llm_result.ai_summary if llm_result else "",
+                            trader_action=llm_result.trader_action if llm_result else "",
+                            common_price_impact=llm_result.common_price_impact if llm_result else "",
+                            preferred_price_impact=llm_result.preferred_price_impact if llm_result else "",
                         )
 
             if use_llm and any(i in _LLM_CANDIDATE_ITEMS for i in items):
@@ -750,17 +860,49 @@ async def classify_filing(
                     "classify_filing: %s 8-K Item 8.01 -> %s/%s via event_rule",
                     symbol, level, category,
                 )
+                # LLM confirmation for high-impact rule matches to eliminate false positives
+                llm_confirmed = False
+                llm_result = None
+                if level == "high" and use_llm:
+                    level, category, reason, llm_confirmed = await _llm_confirm_high_impact(
+                        symbol=symbol,
+                        company=company,
+                        form_type=form_type,
+                        filing_date=filing_date,
+                        filing_content=scan_text,
+                        proposed_category=category,
+                        proposed_level=level,
+                        proposed_reason=reason,
+                        market_context=market_context,
+                    )
+                    if llm_confirmed:
+                        try:
+                            llm_result = await classify_sec_filing(
+                                company=company,
+                                form_type=form_type,
+                                filing_date=filing_date,
+                                description=reason,
+                                filing_content=scan_text,
+                                market_context=market_context,
+                            )
+                        except Exception:
+                            llm_result = None
                 return SecFilingClassificationResult(
                     impact_level=level,
                     impact_category=category,
                     impact_reason=reason,
-                    classified_by="content_rule",
-                    affected_tickers=[],
-                    expected_price_move="-5-15%" if level == "high" else "unknown",
+                    classified_by=f"content_rule+llm_{_provider()}" if llm_confirmed else "content_rule",
+                    affected_tickers=llm_result.affected_tickers if llm_result else [],
+                    expected_price_move=llm_result.expected_price_move if llm_result else ("-5-15%" if level == "high" else "unknown"),
                     matched_8k_items=items,
                     keyword_score=kw["keyword_score"],
                     matched_categories=kw["matched_categories"],
-                    llm_used=False,
+                    llm_used=llm_confirmed,
+                    filing_content=scan_text if level in ("high", "medium") else "",
+                    ai_summary=llm_result.ai_summary if llm_result else "",
+                    trader_action=llm_result.trader_action if llm_result else "",
+                    common_price_impact=llm_result.common_price_impact if llm_result else "",
+                    preferred_price_impact=llm_result.preferred_price_impact if llm_result else "",
                 )
 
         # Step 2: try to extract item numbers from fetched content
@@ -968,17 +1110,49 @@ async def classify_filing(
             event_rule = _classify_event_from_content(content_text)
             if event_rule:
                 level, category, reason = event_rule
+                # LLM confirmation for high-impact 6-K/20-F content matches
+                llm_confirmed = False
+                llm_result = None
+                if level == "high" and use_llm:
+                    level, category, reason, llm_confirmed = await _llm_confirm_high_impact(
+                        symbol=symbol,
+                        company=company,
+                        form_type=form_type,
+                        filing_date=filing_date,
+                        filing_content=content_text,
+                        proposed_category=category,
+                        proposed_level=level,
+                        proposed_reason=reason,
+                        market_context=market_context,
+                    )
+                    if llm_confirmed:
+                        try:
+                            llm_result = await classify_sec_filing(
+                                company=company,
+                                form_type=form_type,
+                                filing_date=filing_date,
+                                description=reason,
+                                filing_content=content_text,
+                                market_context=market_context,
+                            )
+                        except Exception:
+                            llm_result = None
                 return SecFilingClassificationResult(
                     impact_level=level,
                     impact_category=category,
                     impact_reason=reason,
-                    classified_by="content_rule",
-                    affected_tickers=[],
-                    expected_price_move="-5-15%" if level == "high" else "unknown",
+                    classified_by=f"content_rule+llm_{_provider()}" if llm_confirmed else "content_rule",
+                    affected_tickers=llm_result.affected_tickers if llm_result else [],
+                    expected_price_move=llm_result.expected_price_move if llm_result else ("-5-15%" if level == "high" else "unknown"),
                     matched_8k_items=[],
                     keyword_score=0,
                     matched_categories=[],
-                    llm_used=False,
+                    llm_used=llm_confirmed,
+                    filing_content=content_text if level in ("high", "medium") else "",
+                    ai_summary=llm_result.ai_summary if llm_result else "",
+                    trader_action=llm_result.trader_action if llm_result else "",
+                    common_price_impact=llm_result.common_price_impact if llm_result else "",
+                    preferred_price_impact=llm_result.preferred_price_impact if llm_result else "",
                 )
         # No event found in 6-K — low by default
         return SecFilingClassificationResult(

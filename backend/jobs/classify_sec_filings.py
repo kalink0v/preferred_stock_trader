@@ -26,6 +26,7 @@ from database import job_session_maker
 from jobs.fmp_parent_symbols import load_fmp_query_symbols
 from models.sec_filing_classification import SecFilingClassification
 from services.fmp_service import FMPService, FMPServiceError
+from services.llm_classifier import LLMTransientError, classify_sec_filing
 from services.sec_filing_classifier import classify_filing
 from services.security_market_context import get_market_context_for_single_symbol
 
@@ -238,6 +239,46 @@ async def classify_recent_sec_filings(
                 use_llm=use_llm,
                 market_context=mkt_ctx,
             )
+
+            # 2C/2D: For high/medium filings that lack an AI summary (rule-only classifications),
+            # trigger a targeted LLM call to generate category-specific trader summaries.
+            # This ensures every actionable filing has rich AI analysis, not just generic rule reasons.
+            if (
+                use_llm
+                and cls.impact_level in ("high", "medium")
+                and not cls.ai_summary
+                and cls.filing_content
+            ):
+                try:
+                    summary_llm = await classify_sec_filing(
+                        company=company,
+                        form_type=actual_form,
+                        filing_date=filing_date_str,
+                        description=cls.impact_reason or "",
+                        filing_content=cls.filing_content,
+                        market_context=mkt_ctx,
+                        hint_category=cls.impact_category,
+                    )
+                    if summary_llm.ai_summary:
+                        # Merge summary fields; keep rule-based impact level/category intact
+                        from dataclasses import replace as _dc_replace
+                        cls = _dc_replace(
+                            cls,
+                            ai_summary=summary_llm.ai_summary,
+                            trader_action=summary_llm.trader_action or cls.trader_action,
+                            common_price_impact=summary_llm.common_price_impact or cls.common_price_impact,
+                            preferred_price_impact=summary_llm.preferred_price_impact or cls.preferred_price_impact,
+                            expected_price_move=summary_llm.expected_price_move if summary_llm.expected_price_move != "unknown" else cls.expected_price_move,
+                            classified_by=f"{cls.classified_by}+summary_llm",
+                            llm_used=True,
+                        )
+                        logger.debug(
+                            "classify_sec_filings: %s generated post-rule AI summary for %s/%s",
+                            sym, cls.impact_level, cls.impact_category,
+                        )
+                    await asyncio.sleep(inter_call_delay)
+                except LLMTransientError as exc:
+                    logger.warning("classify_sec_filings: post-rule summary LLM failed for %s: %s", sym, exc)
 
             # Populate filing_content_cache only for high/medium results
             content_to_cache = cls.filing_content if cls.impact_level in ("high", "medium") else None

@@ -1,6 +1,6 @@
 # Data Dictionary
 
-> Last updated: April 2026 (admin backfill `enrich_summaries` may append `+enriched` to `news_articles.classified_by` when AI fields are backfilled; etf_holdings: 5 scrapers-only — PFF, PGX, FPE, PGF, VRP; **enhanced LLM summaries**: `ai_summary`, `trader_action`, price-impact fields, `article_content` / `filing_content_cache`)
+> Last updated: April 2026 (`sec_filing_classifications.classified_by` may include composite values such as `content_rule+llm_groq`, `8k_rule+content_escalation+llm_groq`, or `…+summary_llm` after post-rule summary backfill; `news_articles.classified_by` may end with `+enriched` after admin **Enrich News Summaries**. etf_holdings: 5 scrapers-only — PFF, PGX, FPE, PGF, VRP. **Enhanced LLM summaries**: `ai_summary`, `trader_action`, price-impact fields, `article_content` / `filing_content_cache`; public APIs expose `GET /api/sec-filings/{id}.filing_excerpt` and `GET /api/news/{id}.classified_by`.)
 
 All PostgreSQL 16 database models defined in `backend/models/`. Each table is documented with column name, SQL type, nullability, default value, constraints, and description.
 
@@ -468,8 +468,8 @@ Classified SEC filings. One row per filing, keyed by `filing_url`.
 | keyword_score | Integer | yes | `0` | | Pre-filter keyword match score |
 | matched_categories | ARRAY(String) | yes | | | Keyword categories matched |
 | classified_at | DateTime(tz) | no | `now()` | INDEX | Classification timestamp |
-| classified_by | String(50) | yes | | | e.g. `8k_rule`, `llm_groq`, `rule` |
-| filing_content_cache | Text | yes | | | Cleaned text extracted from first 50KB of filing (populated for high/medium) |
+| classified_by | String(50) | yes | | | e.g. `8k_rule`, `content_rule`, `content_rule+llm_groq`, `…+summary_llm` — rule path plus optional LLM confirmation or post-rule summary suffix |
+| filing_content_cache | Text | yes | | | Cleaned text extracted from first 50KB of filing after XBRL stripping (populated for high/medium); API returns first 2k chars as `filing_excerpt` on detail |
 | ai_summary | Text | yes | | | Enriched 2–3 sentence trader-specific action summary from LLM |
 | trader_action | String(10) | yes | | | LLM-recommended trader signal: `sell`, `hold`, `watch`, or `buy` |
 | common_price_impact | Text | yes | | | LLM one-liner on common stock price effect |

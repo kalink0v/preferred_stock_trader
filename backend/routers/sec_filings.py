@@ -48,6 +48,7 @@ class SecFilingDetailResponse(BaseModel):
     trader_action: str | None
     common_price_impact: str | None
     preferred_price_impact: str | None
+    filing_excerpt: str | None
     related_securities: list[SecFilingRelatedSecurity]
 
 
@@ -202,6 +203,11 @@ async def get_sec_filing(
                     )
                 )
 
+    # Truncate filing excerpt to 2000 chars for the API response — enough context
+    # for users to verify the AI analysis without returning the full cached text.
+    excerpt = (filing.filing_content_cache or "").strip()
+    excerpt = excerpt[:2000] if excerpt else None
+
     return SecFilingDetailResponse(
         id=filing.id,
         filing_url=filing.filing_url,
@@ -219,5 +225,6 @@ async def get_sec_filing(
         trader_action=filing.trader_action,
         common_price_impact=filing.common_price_impact,
         preferred_price_impact=filing.preferred_price_impact,
+        filing_excerpt=excerpt or None,
         related_securities=related,
     )
