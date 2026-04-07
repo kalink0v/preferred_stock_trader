@@ -102,7 +102,7 @@ function SecFilingsPageContent() {
     <PageShell variant="detail">
       <PageHeader
         title="SEC Filings"
-        subtitle="Search recent issuer filings and open the full document on the SEC website."
+        subtitle="Browse classified filings and issuer search results; open the AI analysis page first, then the SEC document if needed."
         actions={<ProfileNotificationSettingsLink />}
       />
 

@@ -31,6 +31,7 @@ def _create_app() -> FastAPI:
 
 def test_impact_feed_returns_db_backed_filings(monkeypatch: pytest.MonkeyPatch) -> None:
     filing = SecFilingClassification(
+        id=42,
         symbol="ABR",
         filing_url="https://www.sec.gov/Archives/test.htm",
         form_type="8-K",
@@ -63,6 +64,7 @@ def test_impact_feed_returns_db_backed_filings(monkeypatch: pytest.MonkeyPatch) 
         "offset": 5,
         "filings": [
             {
+                "classification_id": 42,
                 "symbol": "ABR",
                 "company_name": "Arbor Realty Trust",
                 "filing_type": "8-K",
@@ -85,6 +87,7 @@ def test_impact_feed_returns_db_backed_filings(monkeypatch: pytest.MonkeyPatch) 
 
 def test_impact_feed_title_falls_back_to_form_type(monkeypatch: pytest.MonkeyPatch) -> None:
     filing = SecFilingClassification(
+        id=7,
         symbol="XYZ",
         filing_url="https://www.sec.gov/Archives/xyz.htm",
         form_type="10-Q",
@@ -108,5 +111,6 @@ def test_impact_feed_title_falls_back_to_form_type(monkeypatch: pytest.MonkeyPat
 
     assert response.status_code == 200
     payload = response.json()
+    assert payload["filings"][0]["classification_id"] == 7
     assert payload["filings"][0]["title"] == "10-Q"
     assert payload["filings"][0]["impact"] == "medium"

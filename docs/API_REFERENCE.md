@@ -508,6 +508,8 @@ Router prefixes: `/api/edgar`, `/api/sec-filings` | Tags: `edgar`, `sec-filings`
 
 Each filing object from **GET /api/edgar/filings** includes `classification_id` (integer or null): the `sec_filing_classifications.id` when a classification row exists. The frontend uses this to link to `/sec/{id}`; when null, clients fall back to `edgar_url` (external SEC).
 
+Each filing object from **GET /api/sec-filings/impact-feed** includes `classification_id` (integer, always set): it is the same primary key as `sec_filing_classifications.id` for that row. Clients should link to `/sec/{classification_id}` for the in-app AI summary page; `edgar_url` remains available for a secondary “view on SEC” action.
+
 ### Parameters
 
 | Param | Type | Default | Description |
@@ -525,6 +527,7 @@ Each filing object from **GET /api/edgar/filings** includes `classification_id` 
 | `offset` | query int | `0` | Number of filings to skip for pagination |
 
 Returns `{ total, limit, offset, filings }` where each filing includes:
+- `classification_id` (integer; `sec_filing_classifications.id`)
 - `symbol`
 - `company_name`
 - `filing_type`

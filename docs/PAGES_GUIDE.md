@@ -98,7 +98,7 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 **Home SEC Filings panel (Pro):**
 - Reuses the same `GET /api/sec-filings/impact-feed` source as the `/sec-filings` page.
 - Shows only medium/high impact filings in a compact list suitable for dashboard scanning.
-- Includes date, ticker, filing type, headline/summary, impact badge, and links to both the full SEC Filings page and the SEC document.
+- Includes date, ticker, filing type, headline/summary, impact badge, a primary link to `/sec/{classification_id}` (AI analysis), ticker link to issuer-scoped SEC Filings search, and the original SEC document only as a fallback when no `classification_id` is available.
 
 ---
 
@@ -386,7 +386,7 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 |---|---|
 | **File** | `frontend/src/app/sec-filings/page.tsx` |
 | **Tier** | Pro (middleware auth + PaywallOverlay) |
-| **Purpose** | Two-part SEC filings page: (1) a global "Latest High & Medium Impact Filings" feed showing the newest classified medium/high impact filings across all issuers from the DB, and (2) the existing issuer-specific search section for recent filings by ticker and form type. Both sections show impact classification metadata, affected tickers, and links — in-app to `/sec/{classification_id}` when the API provides `classification_id` (issuer search via `GET /api/edgar/filings`), otherwise external EDGAR URLs. |
+| **Purpose** | Two-part SEC filings page: (1) a global "Latest High & Medium Impact Filings" feed showing the newest classified medium/high impact filings across all issuers from the DB, and (2) the existing issuer-specific search section for recent filings by ticker and form type. Both sections show impact classification metadata, affected tickers, and links — in-app to `/sec/{classification_id}` when `classification_id` is present (`GET /api/sec-filings/impact-feed` always includes it; `GET /api/edgar/filings` includes it when a DB classification matches the filing URL). Otherwise the UI falls back to an external EDGAR URL. |
 
 The header includes a link to **Profile → Notifications** (`/profile?tab=notifications`) for email alert settings.
 

@@ -52,6 +52,9 @@ class SecFilingDetailResponse(BaseModel):
 
 
 class ImpactFeedItemResponse(BaseModel):
+    """Each item is a row in sec_filing_classifications; classification_id is always set."""
+
+    classification_id: int
     symbol: str
     company_name: str | None
     filing_type: str | None
@@ -90,6 +93,7 @@ def _to_response_item(record: ImpactFeedRecord) -> ImpactFeedItemResponse:
     filing = record.filing
     impact = filing.impact_level or "medium"
     return ImpactFeedItemResponse(
+        classification_id=filing.id,
         symbol=filing.symbol,
         company_name=record.company_name,
         filing_type=filing.form_type,
