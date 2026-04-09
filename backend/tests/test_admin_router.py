@@ -21,10 +21,10 @@ from routers.admin import (
 )
 
 
-def test_normalize_security_fields_trims_and_upcases_identifiers():
+def test_normalize_security_fields_trims_symbol_and_upcases_other_identifiers():
     payload = _normalize_security_fields(
         {
-            "symbol": " abrpd ",
+            "symbol": " NEEpV ",
             "company_name": " Arbor Realty Trust ",
             "common_stock_symbol": " abr ",
             "cusip": " 038923108 ",
@@ -32,7 +32,7 @@ def test_normalize_security_fields_trims_and_upcases_identifiers():
         }
     )
 
-    assert payload["symbol"] == "ABRPD"
+    assert payload["symbol"] == "NEEpV"
     assert payload["company_name"] == "Arbor Realty Trust"
     assert payload["common_stock_symbol"] == "ABR"
     assert payload["cusip"] == "038923108"

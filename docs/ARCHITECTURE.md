@@ -1,6 +1,6 @@
 # Architecture
 
-> Last updated: April 2026 (**AI classification pipeline:** `sec_filing_classifier` strips XBRL boilerplate before content rules; high-impact regex hits are LLM-confirmed; `llm_classifier` enforces canonical `impact_category` sets for SEC and news, optional category-specific summary prompts (`hint_category`), and up to 4k chars of content in prompts; `classify_sec_filings` job backfills `ai_summary` for high/medium rule-only rows via a second LLM pass. ETF holdings: 5 scrapers-only PFF PGX FPE PGF VRP. Auth: single-flight refresh via NextAuth JWT callback, SessionProvider `refetchInterval`. **Enhanced LLM summaries:** `article_fetcher` + `security_market_context`, `ai_summary` / trader-action / price-impact fields on news and SEC tables, alert email templates. Public detail pages: `filing_excerpt`, article content section, classification method badges.)
+> Last updated: April 2026 (**AI classification pipeline:** `sec_filing_classifier` strips XBRL boilerplate before content rules; high-impact regex hits are LLM-confirmed; `llm_classifier` enforces canonical `impact_category` sets for SEC and news, optional category-specific summary prompts (`hint_category`), and up to 4k chars of content in prompts; `classify_sec_filings` job backfills `ai_summary` for high/medium rule-only rows via a second LLM pass. ETF holdings: 5 scrapers-only PFF PGX FPE PGF VRP. Auth: single-flight refresh via NextAuth JWT callback, SessionProvider `refetchInterval`. **Enhanced LLM summaries:** `article_fetcher` + `security_market_context`, `ai_summary` / trader-action / price-impact fields on news and SEC tables, alert email templates. Public detail pages: `filing_excerpt`, article content section, classification method badges. **Admin securities:** rename ticker via `PUT /api/admin/securities/{symbol}` with mixed-case preserved; `DELETE /api/admin/securities/{symbol}`; duplicate ticker **409**.)
 
 Preferred Stock Trader is a full-stack web application for screening, analyzing, and tracking preferred stocks and baby bonds. This document describes how the system is built and how the pieces fit together.
 
@@ -42,7 +42,7 @@ graph TB
     end
 
     subgraph "Backend (FastAPI)"
-        API[FastAPI Routers<br/>15 modules, 103 router endpoints]
+        API[FastAPI Routers<br/>16 modules — see API_REFERENCE.md]
         Auth[JWT Verification<br/>+ Tier Gating]
         Scheduler[APScheduler<br/>up to ~15 cron jobs]
         Services[23 Service Modules]
@@ -531,7 +531,7 @@ TLS bootstrap uses a two-phase approach: `nginx_bootstrap` (HTTP-only profile) s
 
 ## API Organization
 
-The backend exposes router endpoints across **16** routers, all under the `/api` prefix (see `docs/API_REFERENCE.md` for the exact count and paths):
+The backend exposes router endpoints across **16** routers, all under the `/api` prefix (see `docs/API_REFERENCE.md` for the exact count and paths; current total **119** including utility routes):
 
 | Router | Endpoints | Auth | Tier | Purpose |
 |--------|-----------|------|------|---------|
@@ -550,6 +550,6 @@ The backend exposes router endpoints across **16** routers, all under the `/api`
 | `maps` | 1 | None | -- | Treemap visualization data |
 | `groups` | 1 | None | -- | Security grouping data |
 | `price_alerts` | 4 | Auth | Pro | Price alert CRUD |
-| `admin` | 48 | Admin | -- | Full admin CRUD, job control, overrides |
+| `admin` | 49 | Admin | -- | Full admin CRUD (incl. security rename/delete), job control, overrides |
 
 Plus 3 utility endpoints on the app root: `/health`, `/api/test`, `/api/db-check`. The authoritative per-route list is `docs/API_REFERENCE.md`.

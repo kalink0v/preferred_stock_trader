@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: April 2026 (**SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content`; admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; admin 48 routes; total **118** API routes: 115 router + 3 utility; dashboard router has 11 routes)
+> Last updated: April 2026 (**SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content`; admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; **admin securities:** `PUT /api/admin/securities/{symbol}` supports ticker rename (mixed-case preserved), duplicate symbol **409**; `DELETE /api/admin/securities/{symbol}` removes a security (child rows cascade); admin **49** routes; total **119** API routes: 116 router + 3 utility; dashboard router has 11 routes)
 
 All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
 
@@ -30,10 +30,10 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 12. [Yield Calculator (1 endpoint)](#yield-calculator)
 13. [Maps (1 endpoint)](#maps)
 14. [Groups (1 endpoint)](#groups)
-15. [Admin (48 endpoints)](#admin)
+15. [Admin (49 endpoints)](#admin)
 16. [Utility (3 endpoints)](#utility)
 
-**Total: 118 endpoints** (115 router + 3 utility)
+**Total: 119 endpoints** (116 router + 3 utility)
 
 ---
 
@@ -626,14 +626,15 @@ Router prefix: `/api/admin` | Tag: `admin` | File: `backend/routers/admin.py`
 
 All endpoints require admin role. Organized by functional area.
 
-### Securities Management (4 endpoints)
+### Securities Management (5 endpoints)
 
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/admin/securities/search` | Search securities (admin view). `q`, `limit` params. |
 | GET | `/api/admin/securities/{symbol}` | Get full security detail (admin view). |
-| PUT | `/api/admin/securities/{symbol}` | Update security fields. |
+| PUT | `/api/admin/securities/{symbol}` | Update security fields. Optional **symbol** renames the ticker; **mixed-case is preserved** (e.g. NEEpV). Duplicate symbol (case-insensitive) returns **409** with JSON detail: Symbol 'TICKER' is already in use. |
 | POST | `/api/admin/securities` | Create a new security. |
+| DELETE | `/api/admin/securities/{symbol}` | **204** — delete the security row. Related rows (prices, dividends, holdings, classifications, etc.) cascade via foreign keys. |
 
 ### Credit Ratings (2 endpoints)
 
@@ -780,6 +781,7 @@ All endpoints return standard JSON error responses:
 | 401 | Authentication required or invalid/expired **access** token | `{ "detail": "Authentication required." }` or `{ "detail": "Invalid or expired token." }` |
 | 403 | Insufficient subscription tier | `{ "detail": "Subscription required" }` |
 | 404 | Resource not found | `{ "detail": "..." }` |
+| 409 | Conflict (e.g. duplicate symbol on admin security rename/create, or job already running) | `{ "detail": "..." }` — e.g. `Symbol 'TICKER' is already in use.` |
 | 422 | Request validation error | `{ "detail": "Validation error.", "errors": [...] }` |
 | 429 | Rate limit exceeded | `{ "detail": "Rate limit exceeded" }` |
 | 500 | Internal server error | `{ "detail": "Internal server error." }` |

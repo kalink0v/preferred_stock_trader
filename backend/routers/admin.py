@@ -16,7 +16,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import and_, delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import get_current_user
@@ -159,6 +159,7 @@ class AdminSecurityResponse(BaseModel):
 
 
 class SecurityUpdateRequest(BaseModel):
+    symbol: str | None = Field(default=None, min_length=1, max_length=20)
     company_name: str | None = Field(default=None, max_length=255)
     common_stock_symbol: str | None = Field(default=None, max_length=20)
     cusip: str | None = Field(default=None, max_length=9)
@@ -258,7 +259,7 @@ def _trim_string(value: str | None) -> str | None:
 def _normalize_security_fields(data: dict[str, Any]) -> dict[str, Any]:
     normalized = dict(data)
     if "symbol" in normalized and normalized["symbol"] is not None:
-        normalized["symbol"] = normalized["symbol"].strip().upper()
+        normalized["symbol"] = normalized["symbol"].strip()
     if "company_name" in normalized and normalized["company_name"] is not None:
         normalized["company_name"] = normalized["company_name"].strip()
     if "common_stock_symbol" in normalized and normalized["common_stock_symbol"] is not None:
@@ -389,9 +390,21 @@ async def update_security(
 ) -> AdminSecurityResponse:
     security = await _get_security_by_symbol(db, symbol)
     updates = _normalize_security_fields(body.model_dump(exclude_unset=True))
+    if updates.get("symbol") is None:
+        updates.pop("symbol", None)
 
     if not updates:
         raise HTTPException(status_code=400, detail="No fields provided for update.")
+
+    if "symbol" in updates and updates["symbol"].upper() != security.symbol.upper():
+        exists = await db.execute(
+            select(Security.id).where(func.lower(Security.symbol) == updates["symbol"].lower())
+        )
+        if exists.scalar_one_or_none() is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Symbol '{updates['symbol']}' is already in use.",
+            )
 
     for field_name, field_value in updates.items():
         setattr(security, field_name, field_value)
@@ -424,6 +437,16 @@ async def create_security(
     db.add(security)
     await db.flush()
     return _build_admin_security_response(security, None)
+
+
+@router.delete("/securities/{symbol}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_security(
+    symbol: str,
+    db: AsyncSession = Depends(get_db),
+    _: None = Depends(require_admin),
+) -> None:
+    security = await _get_security_by_symbol(db, symbol)
+    await db.execute(delete(Security).where(Security.id == security.id))
 
 
 @router.put("/credit-ratings/{symbol}", response_model=AdminSecurityResponse)

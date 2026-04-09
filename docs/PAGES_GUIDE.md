@@ -1,6 +1,6 @@
 ﻿# Pages Guide
 
-> Last updated: April 2026 (**SEC/news detail UX:** `/news/[id]` shows collapsible **Press Release Content** when `article_content` is present and a **classification method** badge (AI vs rule-based) from `classified_by`; `/sec/[id]` shows collapsible **Filing Excerpt** from `filing_excerpt` and the same classification badge. **Routing:** classified news → `/news/[id]` when `impact_level` is set; SEC rows → `/sec/[id]` when `classification_id` is returned; chart-marker popovers → internal detail pages; **admin:** Enrich News/SEC Summary backfill. Also: ETF Flows widget; ETF Holdings search/tabs/chart/digest/changelog; idle session refresh; public `/maps`, `/groups`, `/screener`, `/security`; press-release-only LLM for news — SeekingAlpha/analysis lack `ai_summary`.)
+> Last updated: April 2026 (**SEC/news detail UX:** `/news/[id]` shows collapsible **Press Release Content** when `article_content` is present and a **classification method** badge (AI vs rule-based) from `classified_by`; `/sec/[id]` shows collapsible **Filing Excerpt** from `filing_excerpt` and the same classification badge. **Routing:** classified news → `/news/[id]` when `impact_level` is set; SEC rows → `/sec/[id]` when `classification_id` is returned; chart-marker popovers → internal detail pages; **admin:** Enrich News/SEC Summary backfill; **Securities tab:** ticker rename (mixed-case), delete, API error details. Also: ETF Flows widget; ETF Holdings search/tabs/chart/digest/changelog; idle session refresh; public `/maps`, `/groups`, `/screener`, `/security`; press-release-only LLM for news — SeekingAlpha/analysis lack `ai_summary`.)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -521,7 +521,9 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 
 **Key components:** `RequireAdmin`, `AdminTabBar`, `Card`, `Table`, `Button`, `Input`, `Select`, `Textarea`, `Badge`, `SectionHeading`
 
-**Backend endpoints:** Extensive use of `/api/admin/*` — see [API Reference](API_REFERENCE.md#admin) for the current list (48 admin endpoints).
+**Backend endpoints:** Extensive use of `/api/admin/*` — see [API Reference](API_REFERENCE.md#admin) for the current list (49 admin endpoints).
+
+**Securities tab (order on page):** **Create Security** (new row) → **Load Security** (search/load active symbol; load input uppercases for quick entry) → **Security Field Corrections** (includes **Symbol (Ticker)** for rename; **mixed-case preserved**, e.g. `NEEpV`, so downstream price/chart providers match the stored ticker) → **Data Quality Dashboard**. **Danger zone** under Load Security: **Delete Security** (confirmation, then `DELETE /api/admin/securities/{symbol}`; cascades). Save errors surface the API `detail` text when present (e.g. duplicate symbol rename → `Symbol 'TICKER' is already in use.`).
 
 ---
 

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import RequireAdmin from "@/components/RequireAdmin";
-import { apiGet, apiPost, apiPostForm, apiPut, buildAuthHeaders } from "@/lib/apiClient";
+import { apiDelete, apiGet, apiPost, apiPostForm, apiPut, buildAuthHeaders } from "@/lib/apiClient";
 import AdminTabBar, { type AdminTab } from "./components/AdminTabBar";
 import {
   PageShell,
@@ -258,6 +258,7 @@ type SecuritySearchResult = {
 };
 
 type SecurityForm = {
+  symbol: string;
   company_name: string;
   common_stock_symbol: string;
   cusip: string;
@@ -295,9 +296,7 @@ type RatingsForm = {
   fitch_date: string;
 };
 
-type NewSecurityForm = SecurityForm & {
-  symbol: string;
-};
+type NewSecurityForm = SecurityForm;
 
 type DataQualityBucket = {
   count: number;
@@ -323,6 +322,7 @@ type DataQualityResponse = {
 };
 
 const EMPTY_SECURITY_FORM: SecurityForm = {
+  symbol: "",
   company_name: "",
   common_stock_symbol: "",
   cusip: "",
@@ -361,7 +361,6 @@ const EMPTY_RATINGS_FORM: RatingsForm = {
 };
 
 const EMPTY_NEW_SECURITY_FORM: NewSecurityForm = {
-  symbol: "",
   ...EMPTY_SECURITY_FORM,
 };
 
@@ -395,7 +394,19 @@ const numberOrNull = (value: string): number | null => {
   return Number.isFinite(parsed) ? parsed : null;
 };
 
+const getErrorMessage = (err: unknown, fallback: string): string => {
+  if (err instanceof Error) {
+    const withRaw = err as Error & { rawDetail?: unknown };
+    if (typeof withRaw.rawDetail === "string" && withRaw.rawDetail.trim()) {
+      return withRaw.rawDetail;
+    }
+    return err.message;
+  }
+  return fallback;
+};
+
 const buildSecurityPayload = (form: SecurityForm) => ({
+  symbol: stringOrNull(form.symbol),
   company_name: stringOrNull(form.company_name),
   common_stock_symbol: stringOrNull(form.common_stock_symbol),
   cusip: stringOrNull(form.cusip),
@@ -453,6 +464,7 @@ export default function AdminPage() {
   const [createSecurityLoading, setCreateSecurityLoading] = useState(false);
   const [createSecurityError, setCreateSecurityError] = useState<string | null>(null);
   const [createSecuritySuccess, setCreateSecuritySuccess] = useState<string | null>(null);
+  const [deleteSecurityLoading, setDeleteSecurityLoading] = useState(false);
 
   // ETF Holdings section
   const [etfStatus, setEtfStatus] = useState<EtfHoldingsStatusResponse | null>(null);
@@ -742,7 +754,9 @@ export default function AdminPage() {
 
   const applyResponseToForms = (data: AdminSecurityResponse) => {
     setActiveSymbol(data.symbol);
+    setSymbolInput(data.symbol);
     setSecurityForm({
+      symbol: data.symbol ?? "",
       company_name: data.company_name ?? "",
       common_stock_symbol: data.common_stock_symbol ?? "",
       cusip: data.cusip ?? "",
@@ -1594,10 +1608,7 @@ export default function AdminPage() {
     setCreateSecurityError(null);
     setCreateSecuritySuccess(null);
     try {
-      const payload = {
-        symbol: newSecurityForm.symbol.trim().toUpperCase(),
-        ...buildSecurityPayload(newSecurityForm),
-      };
+      const payload = buildSecurityPayload(newSecurityForm);
       const created = await apiPost<AdminSecurityResponse, typeof payload>(
         "/api/admin/securities",
         payload,
@@ -1626,6 +1637,11 @@ export default function AdminPage() {
       return;
     }
 
+    if (!securityForm.symbol.trim()) {
+      setError("Symbol cannot be empty.");
+      return;
+    }
+
     setLoading(true);
     setError(null);
     setSuccess(null);
@@ -1640,9 +1656,48 @@ export default function AdminPage() {
       setSuccess(`Updated security fields for ${updated.symbol}.`);
       await loadDataQuality();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save security fields.");
+      setError(getErrorMessage(err, "Failed to save security fields."));
     } finally {
       setLoading(false);
+    }
+  };
+
+  const deleteSecurity = async () => {
+    if (!activeSymbol) {
+      setError("Load a symbol first.");
+      return;
+    }
+    if (!authHeaders) {
+      setError("Your admin session is not ready.");
+      return;
+    }
+    const sym = activeSymbol;
+    if (
+      !window.confirm(
+        `Permanently delete ${sym} and ALL related data? This cannot be undone.`,
+      )
+    ) {
+      return;
+    }
+
+    setDeleteSecurityLoading(true);
+    setError(null);
+    setSuccess(null);
+    try {
+      await apiDelete(`/api/admin/securities/${encodeURIComponent(sym)}`, {
+        headers: authHeaders,
+      });
+      setActiveSymbol(null);
+      setSymbolInput("");
+      setSearchResults([]);
+      setSecurityForm(EMPTY_SECURITY_FORM);
+      setRatingsForm(EMPTY_RATINGS_FORM);
+      setSuccess(`Deleted security ${sym}.`);
+      await loadDataQuality();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to delete security.");
+    } finally {
+      setDeleteSecurityLoading(false);
     }
   };
 
@@ -1979,7 +2034,7 @@ export default function AdminPage() {
               type="text"
               value={newSecurityForm.symbol}
               onChange={(e) =>
-                setNewSecurityForm((prev) => ({ ...prev, symbol: e.target.value.toUpperCase() }))
+                setNewSecurityForm((prev) => ({ ...prev, symbol: e.target.value }))
               }
               className="w-full rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
               placeholder="ABRPD"
@@ -2103,10 +2158,120 @@ export default function AdminPage() {
             <span className="text-sm text-slate-300">Active: {activeSymbol}</span>
           ) : null}
         </div>
+        {activeSymbol ? (
+          <div className="mt-4 rounded border border-red-900/60 bg-slate-900/40 p-4">
+            <p className="mb-2 text-sm font-medium text-red-300">Danger zone</p>
+            <p className="mb-3 text-xs text-slate-400">
+              Permanently remove this security and all related prices, dividends, holdings, and
+              classifications (cascade).
+            </p>
+            <button
+              type="button"
+              onClick={() => void deleteSecurity()}
+              disabled={!canUseAdminApi || deleteSecurityLoading}
+              className="rounded bg-red-800 px-4 py-2 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-60"
+            >
+              {deleteSecurityLoading ? "Deleting…" : "Delete Security"}
+            </button>
+          </div>
+        ) : null}
       </Card>
 
       {error ? <p className="text-sm text-red-400">{error}</p> : null}
       {success ? <p className="text-sm text-green-400">{success}</p> : null}
+
+      <Card className={`p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-lg font-semibold text-slate-100">Security Field Corrections</h2>
+          <button
+            type="button"
+            onClick={saveSecurityFields}
+            disabled={!activeSymbol || loading}
+            className="rounded bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-60"
+          >
+            Save Security Fields
+          </button>
+        </div>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+          {(
+            [
+              ["symbol", "Symbol (Ticker)"],
+              ["company_name", "Company Name"],
+              ["common_stock_symbol", "Common Stock Symbol"],
+              ["cusip", "CUSIP"],
+              ["sector", "Sector"],
+              ["sic_classification", "SIC Classification"],
+              ["gics_industry", "GICS Industry"],
+              ["security_type", "Security Type"],
+              ["rate_type", "Rate Type"],
+              ["fi_type", "FI Type"],
+              ["exchange", "Exchange"],
+              ["par", "Par"],
+              ["coupon", "Coupon"],
+              ["annual_amount", "Annual Amount"],
+              ["frequency", "Frequency"],
+              ["distribution_dates", "Distribution Dates"],
+              ["call_date", "Call Date (YYYY-MM-DD)"],
+              ["maturity_date", "Maturity Date (YYYY-MM-DD)"],
+              ["issue_size", "Issue Size"],
+              ["market_cap", "Market Cap"],
+              ["seniority", "Seniority"],
+            ] as Array<[keyof SecurityForm, string]>
+          ).map(([key, label]) => (
+            <label key={key}>
+              <span className="mb-1 block text-sm text-slate-300">{label}</span>
+              <input
+                type="text"
+                value={String(securityForm[key])}
+                onChange={(e) =>
+                  setSecurityForm((prev) => ({
+                    ...prev,
+                    [key]: e.target.value,
+                  }))
+                }
+                className="w-full rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
+                disabled={!activeSymbol}
+              />
+            </label>
+          ))}
+          <label className="flex items-center gap-2 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={securityForm.is_cumulative}
+              onChange={(e) =>
+                setSecurityForm((prev) => ({ ...prev, is_cumulative: e.target.checked }))
+              }
+              disabled={!activeSymbol}
+            />
+            Is Cumulative
+          </label>
+          <label className="flex items-center gap-2 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={securityForm.is_suspended}
+              onChange={(e) =>
+                setSecurityForm((prev) => ({ ...prev, is_suspended: e.target.checked }))
+              }
+              disabled={!activeSymbol}
+            />
+            Is Suspended
+          </label>
+          <label className="flex items-center gap-2 text-sm text-slate-200">
+            <input
+              type="checkbox"
+              checked={securityForm.is_tax_deductible}
+              onChange={(e) =>
+                setSecurityForm((prev) => ({
+                  ...prev,
+                  is_tax_deductible: e.target.checked,
+                }))
+              }
+              disabled={!activeSymbol}
+            />
+            Is Tax Deductible
+          </label>
+        </div>
+      </Card>
 
       <Card className={`p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -2194,95 +2359,6 @@ export default function AdminPage() {
         ) : (
           <p className="text-sm text-slate-500">Checking admin access…</p>
         )}
-      </Card>
-
-      <Card className={`p-4 ${activeTab === "securities" ? "" : "hidden"}`}>
-        <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-slate-100">Security Field Corrections</h2>
-          <button
-            type="button"
-            onClick={saveSecurityFields}
-            disabled={!activeSymbol || loading}
-            className="rounded bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-600 disabled:opacity-60"
-          >
-            Save Security Fields
-          </button>
-        </div>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-          {(
-            [
-              ["company_name", "Company Name"],
-              ["common_stock_symbol", "Common Stock Symbol"],
-              ["cusip", "CUSIP"],
-              ["sector", "Sector"],
-              ["sic_classification", "SIC Classification"],
-              ["gics_industry", "GICS Industry"],
-              ["security_type", "Security Type"],
-              ["rate_type", "Rate Type"],
-              ["fi_type", "FI Type"],
-              ["exchange", "Exchange"],
-              ["par", "Par"],
-              ["coupon", "Coupon"],
-              ["annual_amount", "Annual Amount"],
-              ["frequency", "Frequency"],
-              ["distribution_dates", "Distribution Dates"],
-              ["call_date", "Call Date (YYYY-MM-DD)"],
-              ["maturity_date", "Maturity Date (YYYY-MM-DD)"],
-              ["issue_size", "Issue Size"],
-              ["market_cap", "Market Cap"],
-              ["seniority", "Seniority"],
-            ] as Array<[keyof SecurityForm, string]>
-          ).map(([key, label]) => (
-            <label key={key}>
-              <span className="mb-1 block text-sm text-slate-300">{label}</span>
-              <input
-                type="text"
-                value={String(securityForm[key])}
-                onChange={(e) =>
-                  setSecurityForm((prev) => ({ ...prev, [key]: e.target.value }))
-                }
-                className="w-full rounded border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-slate-100"
-                disabled={!activeSymbol}
-              />
-            </label>
-          ))}
-          <label className="flex items-center gap-2 text-sm text-slate-200">
-            <input
-              type="checkbox"
-              checked={securityForm.is_cumulative}
-              onChange={(e) =>
-                setSecurityForm((prev) => ({ ...prev, is_cumulative: e.target.checked }))
-              }
-              disabled={!activeSymbol}
-            />
-            Is Cumulative
-          </label>
-          <label className="flex items-center gap-2 text-sm text-slate-200">
-            <input
-              type="checkbox"
-              checked={securityForm.is_suspended}
-              onChange={(e) =>
-                setSecurityForm((prev) => ({ ...prev, is_suspended: e.target.checked }))
-              }
-              disabled={!activeSymbol}
-            />
-            Is Suspended
-          </label>
-          <label className="flex items-center gap-2 text-sm text-slate-200">
-            <input
-              type="checkbox"
-              checked={securityForm.is_tax_deductible}
-              onChange={(e) =>
-                setSecurityForm((prev) => ({
-                  ...prev,
-                  is_tax_deductible: e.target.checked,
-                }))
-              }
-              disabled={!activeSymbol}
-            />
-            Is Tax Deductible
-          </label>
-        </div>
       </Card>
 
       {/* ── ETF Holdings ──────────────────────────────────────────────────── */}

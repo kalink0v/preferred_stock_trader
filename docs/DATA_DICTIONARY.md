@@ -1,6 +1,6 @@
 # Data Dictionary
 
-> Last updated: April 2026 (`sec_filing_classifications.classified_by` may include composite values such as `content_rule+llm_groq`, `8k_rule+content_escalation+llm_groq`, or `…+summary_llm` after post-rule summary backfill; `news_articles.classified_by` may end with `+enriched` after admin **Enrich News Summaries**. etf_holdings: 5 scrapers-only — PFF, PGX, FPE, PGF, VRP. **Enhanced LLM summaries**: `ai_summary`, `trader_action`, price-impact fields, `article_content` / `filing_content_cache`; public APIs expose `GET /api/sec-filings/{id}.filing_excerpt` and `GET /api/news/{id}.classified_by`.)
+> Last updated: April 2026 (`sec_filing_classifications.classified_by` may include composite values such as `content_rule+llm_groq`, `8k_rule+content_escalation+llm_groq`, or `…+summary_llm` after post-rule summary backfill; `news_articles.classified_by` may end with `+enriched` after admin **Enrich News Summaries**. etf_holdings: 5 scrapers-only — PFF, PGX, FPE, PGF, VRP. **Enhanced LLM summaries**: `ai_summary`, `trader_action`, price-impact fields, `article_content` / `filing_content_cache`; public APIs expose `GET /api/sec-filings/{id}.filing_excerpt` and `GET /api/news/{id}.classified_by`. **`securities.symbol`:** stores the canonical UI/API ticker **with original casing** (uniqueness is case-insensitive); admins may rename via `PUT /api/admin/securities/{symbol}` or remove a row via `DELETE /api/admin/securities/{symbol}`.)
 
 All PostgreSQL 16 database models defined in `backend/models/`. Each table is documented with column name, SQL type, nullability, default value, constraints, and description.
 
@@ -103,7 +103,7 @@ Preferred stocks and baby bonds. Central entity referenced by most other tables.
 | Column | Type | Null | Default | Constraints | Description |
 |--------|------|------|---------|-------------|-------------|
 | id | Integer | no | auto | PK | |
-| symbol | String(20) | no | | UNIQUE, INDEX | Trading ticker (e.g. `PFF-A`) |
+| symbol | String(20) | no | | UNIQUE, INDEX | Trading ticker as stored for the app (e.g. `PFF-A`, `NEEpV`). **Casing matters** for external quote/chart providers; admin rename/create enforces **case-insensitive** uniqueness in application logic. |
 | company_name | Text | no | | | Issuer name |
 | cik | String(20) | yes | | | SEC Central Index Key |
 | common_stock_symbol | String(10) | yes | | | Parent common stock ticker. When **NULL** (preferred-only issuer in our DB), background jobs and FMP use the preferred `symbol` for news and SEC filing lookups; see `backend/jobs/fmp_parent_symbols.py`. |
