@@ -13,6 +13,7 @@ const FREE_FEATURES = [
   "Preferred stock screener (first 50 securities)",
   "Security & Stock detail pages",
   "Groups & Maps views",
+  "Calendars: dividends, earnings, and economic events",
 ];
 
 type ProFeature = { text: string; isNew?: boolean };
@@ -25,7 +26,6 @@ const PRO_FEATURES: ProFeature[] = [
   { text: "Real-time email alerts for market-moving news", isNew: true },
   { text: "SEC filing email alerts with AI impact classification", isNew: true },
   { text: "Custom price threshold email alerts", isNew: true },
-  { text: "Dividend calendar" },
   { text: "ETF holdings lookup" },
   { text: "Portfolio tracker & Watchlist" },
   { text: "Yield calculator" },

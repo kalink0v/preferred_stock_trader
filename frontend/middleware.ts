@@ -6,7 +6,6 @@ const AUTH_REQUIRED_PATHS = [
   "/stock",
   "/news",
   "/sec-filings",
-  "/calendar",
   "/etf-holdings",
   "/portfolio",
   "/watchlist",

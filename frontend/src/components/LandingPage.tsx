@@ -89,9 +89,8 @@ function FeaturesGrid() {
       icon: "📅",
       title: "Calendars",
       description:
-        "Dividend ex-dates, earnings reports for parent companies, and economic events (FOMC, CPI, jobs). Portfolio yield tracking with P&L and XIRR on your positions.",
+        "Dividend ex-dates, earnings reports for parent companies, and macro economic events (FOMC, CPI, jobs).",
       href: "/calendar",
-      isPro: true,
     },
     {
       icon: "🔔",

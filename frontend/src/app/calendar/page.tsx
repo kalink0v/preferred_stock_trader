@@ -20,8 +20,6 @@ import {
   formatEconomicValue,
   isPrimaryEconomicCountry,
 } from "@/lib/economicCalendar";
-import { useSubscription } from "@/hooks/useSubscription";
-import PaywallOverlay from "@/components/PaywallOverlay";
 
 const TABS = [
   { id: "dividends" as const, label: "Dividend Calendar" },
@@ -769,7 +767,6 @@ function CalendarGrid({
 // ---------------------------------------------------------------------------
 
 export default function CalendarPage() {
-  const { isPro } = useSubscription();
   const [activeTab, setActiveTab] = useState<"dividends" | "earnings" | "economic">("dividends");
 
   const today = useMemo(() => {
@@ -844,14 +841,6 @@ export default function CalendarPage() {
     if (!economicData?.events) return 0;
     return Object.values(economicData.events).reduce((sum, items) => sum + items.length, 0);
   }, [economicData]);
-
-  if (!isPro) {
-    return (
-      <PageShell variant="detail">
-        <PaywallOverlay reason="free-tier" featureName="Calendars" />
-      </PageShell>
-    );
-  }
 
   return (
     <PageShell variant="detail">

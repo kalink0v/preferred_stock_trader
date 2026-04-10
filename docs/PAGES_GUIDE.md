@@ -1,6 +1,6 @@
 ﻿# Pages Guide
 
-> Last updated: April 2026 (**SEC filings page:** `/sec-filings` global impact feed auto-refetches every **2 minutes** via `useSecImpactFeed` (`refetchInterval: 120_000`) while the tab is open (backend `GET /api/sec-filings/impact-feed` remains `Cache-Control: max-age=60`). **Admin:** **Sync CIK Mappings** card + **`POST /api/admin/sync-cik-mappings`**; SEC Filing Classify card documents FMP catch-up vs EDGAR RSS primary path; job log filters include `edgar_rss_poll` / `sync_cik_mappings`. **SEC/news detail UX:** `/news/[id]` shows collapsible **Press Release Content** when `article_content` is present and a **classification method** badge (AI vs rule-based) from `classified_by`; `/sec/[id]` shows collapsible **Filing Excerpt** from `filing_excerpt` and the same classification badge. **Routing:** classified news → `/news/[id]` when `impact_level` is set; SEC rows → `/sec/[id]` when `classification_id` is returned; chart-marker popovers → internal detail pages; **admin:** Enrich News/SEC Summary backfill; **Securities tab:** ticker rename (mixed-case), delete, API error details. Also: ETF Flows widget; ETF Holdings search/tabs/chart/digest/changelog; idle session refresh; public `/maps`, `/groups`, `/screener`, `/security`; press-release-only LLM for news — SeekingAlpha/analysis lack `ai_summary`.)
+> Last updated: April 2026 (**Calendars:** `/calendar` is **public** — no middleware login redirect and no `PaywallOverlay`; dividend/earnings/economic tabs use unauthenticated `GET /api/calendar/*`. **SEC filings page:** `/sec-filings` global impact feed auto-refetches every **2 minutes** via `useSecImpactFeed` (`refetchInterval: 120_000`) while the tab is open (backend `GET /api/sec-filings/impact-feed` remains `Cache-Control: max-age=60`). **Admin:** **Sync CIK Mappings** card + **`POST /api/admin/sync-cik-mappings`**; SEC Filing Classify card documents FMP catch-up vs EDGAR RSS primary path; job log filters include `edgar_rss_poll` / `sync_cik_mappings`. **SEC/news detail UX:** `/news/[id]` shows collapsible **Press Release Content** when `article_content` is present and a **classification method** badge (AI vs rule-based) from `classified_by`; `/sec/[id]` shows collapsible **Filing Excerpt** from `filing_excerpt` and the same classification badge. **Routing:** classified news → `/news/[id]` when `impact_level` is set; SEC rows → `/sec/[id]` when `classification_id` is returned; chart-marker popovers → internal detail pages; **admin:** Enrich News/SEC Summary backfill; **Securities tab:** ticker rename (mixed-case), delete, API error details. Also: ETF Flows widget; ETF Holdings search/tabs/chart/digest/changelog; idle session refresh; public `/maps`, `/groups`, `/screener`, `/security`; press-release-only LLM for news — SeekingAlpha/analysis lack `ai_summary`.)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -40,7 +40,7 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 | `/news/[id]` | -- | -- | **Public** | Single article detail page (SSR, `generateMetadata`); shows only classified articles |
 | `/sec-filings` | Yes | PaywallOverlay | Pro | Full page paywall |
 | `/sec/[id]` | -- | -- | **Public** | Single SEC filing detail page (SSR, `generateMetadata`) |
-| `/calendar` | Yes | PaywallOverlay | Pro | Full page paywall (Calendars) |
+| `/calendar` | -- | -- | **Public** | -- |
 | `/etf-holdings` | Yes | RequireAuth + PaywallOverlay | Pro | Full page paywall |
 | `/portfolio` | Yes | RequireAuth + PaywallOverlay | Pro | Full page paywall |
 | `/yield-calculator` | Yes | RequireAuth + PaywallOverlay | Pro | Full page paywall |
@@ -407,10 +407,10 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 | | |
 |---|---|
 | **File** | `frontend/src/app/calendar/page.tsx` |
-| **Tier** | Pro (middleware auth + PaywallOverlay) |
+| **Tier** | **Public** (no middleware auth; no subscription gate on this page) |
 | **Purpose** | Three-tab calendar page: (1) Dividend Calendar — monthly view of ex-dividend dates with month navigation; (2) Earnings Calendar — earnings report dates for parent companies of preferred issuers; (3) Economic Calendar — monthly macro economic events from FMP rendered in the same expandable calendar-grid pattern, with US events prioritized within each day. |
 
-**Key components:** `PaywallOverlay`, `Card`, `Badge`, `Table`, `Button`
+**Key components:** `Card`, `Badge`, `Table`, `Button`
 
 **Tab structure:**
 - **Dividend Calendar** — 5-column weekday grid, accordion per date with symbol, amount, CY, pay date, frequency
@@ -421,6 +421,8 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 - `GET /api/calendar/dividends?year=...&month=...`
 - `GET /api/calendar/earnings/month?year=...&month=...`
 - `GET /api/calendar/economic?year=...&month=...`
+
+**Note:** Earnings rows link to `/stock/{symbol}`, which remains **middleware auth**–required; unauthenticated users are redirected to `/login` when following those links. Dividend rows link to `/security/{symbol}` (public).
 
 ---
 
