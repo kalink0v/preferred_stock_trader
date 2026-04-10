@@ -23,6 +23,7 @@ from models.price_history import PriceHistory
 from models.rate_reset_schedule import RateResetSchedule
 from models.saved_screener import SavedScreener
 from models.security import Security
+from models.sorter_result import SorterResult
 from models.user import User
 
 __all__ = [
@@ -50,5 +51,6 @@ __all__ = [
     "PriceAlert",
     "SecFilingClassification",
     "SavedScreener",
+    "SorterResult",
     "PriceHistory",
 ]

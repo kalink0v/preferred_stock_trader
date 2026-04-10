@@ -56,6 +56,7 @@ export const NAV_CONFIG: NavItem[] = [
   { href: "/etf-holdings", label: "ETF Holdings", requiredTier: "pro" },
   { href: "/news", label: "News", requiredTier: "pro" },
   { href: "/sec-filings", label: "SEC Filings", requiredTier: "pro" },
+  { href: "/stocksorters", label: "Stocksorters", requiredTier: "pro" },
   { href: "/calendar", label: "Calendars" },
   {
     href: "/portfolio",

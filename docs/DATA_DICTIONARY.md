@@ -1,6 +1,6 @@
 # Data Dictionary
 
-> Last updated: April 2026 (**`securities.cik`:** populated from SEC [`company_tickers.json`](https://www.sec.gov/files/company_tickers.json) via `sync_cik_mappings` job / `POST /api/admin/sync-cik-mappings`, matching `common_stock_symbol` to SEC tickers; required for **`poll_edgar_rss`** to filter EDGAR Atom filings by issuer. `sec_filing_classifications.classified_by` may include composite values such as `content_rule+llm_groq`, `8k_rule+content_escalation+llm_groq`, or `…+summary_llm` after post-rule summary backfill; `news_articles.classified_by` may end with `+enriched` after admin **Enrich News Summaries**. etf_holdings: 5 scrapers-only — PFF, PGX, FPE, PGF, VRP. **Enhanced LLM summaries**: `ai_summary`, `trader_action`, price-impact fields, `article_content` / `filing_content_cache`; public APIs expose `GET /api/sec-filings/{id}.filing_excerpt` and `GET /api/news/{id}.classified_by`. **`securities.symbol`:** stores the canonical UI/API ticker **with original casing** (uniqueness is case-insensitive); admins may rename via `PUT /api/admin/securities/{symbol}` or remove a row via `DELETE /api/admin/securities/{symbol}`.)
+> Last updated: April 2026 (**`securities.cik`:** populated from SEC [`company_tickers.json`](https://www.sec.gov/files/company_tickers.json) via `sync_cik_mappings` job / `POST /api/admin/sync-cik-mappings`, matching `common_stock_symbol` to SEC tickers; required for **`poll_edgar_rss`** to filter EDGAR Atom filings by issuer. **`sorter_results`:** Stocksorter output — one logical active match per (`security_id`, `sorter_id`) with history kept via `is_active`; Phase 1 job writes **`new_ipo`** from `securities.ipo_date` (30-day window). `sec_filing_classifications.classified_by` may include composite values such as `content_rule+llm_groq`, `8k_rule+content_escalation+llm_groq`, or `…+summary_llm` after post-rule summary backfill; `news_articles.classified_by` may end with `+enriched` after admin **Enrich News Summaries**. etf_holdings: 5 scrapers-only — PFF, PGX, FPE, PGF, VRP. **Enhanced LLM summaries**: `ai_summary`, `trader_action`, price-impact fields, `article_content` / `filing_content_cache`; public APIs expose `GET /api/sec-filings/{id}.filing_excerpt` and `GET /api/news/{id}.classified_by`. **`securities.symbol`:** stores the canonical UI/API ticker **with original casing** (uniqueness is case-insensitive); admins may rename via `PUT /api/admin/securities/{symbol}` or remove a row via `DELETE /api/admin/securities/{symbol}`.)
 
 All PostgreSQL 16 database models defined in `backend/models/`. Each table is documented with column name, SQL type, nullability, default value, constraints, and description.
 
@@ -35,6 +35,7 @@ All PostgreSQL 16 database models defined in `backend/models/`. Each table is do
 19. [job_logs](#job_logs) -- Scheduler job execution log
 20. [saved_screeners](#saved_screeners) -- User-saved screener configurations
 21. [scheduler_overrides](#scheduler_overrides) -- Admin job schedule overrides
+22. [sorter_results](#sorter_results) -- Stocksorter classifications (active + history)
 
 ---
 
@@ -53,6 +54,7 @@ securities ────┬── prices (1:1)                       │
                ├── floating_rate_params (1:1)
                ├── rate_reset_schedule
                ├── etf_holdings
+               ├── sorter_results
                └── comments
 
 benchmark_rates          (standalone)
@@ -551,3 +553,23 @@ Admin-driven scheduler overrides. Persisted so custom cron schedules and pause s
 | updated_at | DateTime(tz) | no | `now()` | | Last override change |
 
 **Note:** This table uses `job_id` as a natural primary key (not auto-increment integer).
+
+---
+
+## sorter_results
+
+Stocksorter engine output: which securities currently match each registered sorter, plus historical rows when a match is superseded. **`security_id`** references `securities.id` in application logic (no ORM relationship). Upserts **deactivate** prior active rows for the same (`security_id`, `sorter_id`) before inserting a new active row.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| security_id | Integer | no | | INDEX | FK target: `securities.id` |
+| sorter_id | String(50) | no | | INDEX | e.g. `new_ipo` |
+| sorter_family | String(50) | no | | INDEX | `lifecycle`, `behavioral`, `event_driven`, `relative_value`, `preferred_specific` |
+| confidence | String(10) | no | `medium` | INDEX | `high`, `medium`, `low` |
+| metadata_json | JSONB | yes | | | Sorter-specific fields (e.g. IPO table: `days_since_ipo`, `par`, `coupon`, `seniority`, `frequency`) |
+| detected_at | DateTime(tz) | no | `now()` | INDEX | When this row was computed |
+| expires_at | DateTime(tz) | yes | | INDEX | Optional stale time; API excludes expired actives |
+| is_active | Boolean | no | `true` | INDEX | `false` = superseded history |
+
+**Indexes:** See model `__table_args__` in `backend/models/sorter_result.py` — includes composite indexes for family/active/confidence and query patterns used by `GET /api/stocksorters`.

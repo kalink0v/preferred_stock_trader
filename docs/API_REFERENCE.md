@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: April 2026 (**SEC latency / EDGAR RSS:** `POST /api/admin/sync-cik-mappings` backfills `securities.cik` from SEC `company_tickers.json` for EDGAR RSS filtering; scheduled jobs `poll_edgar_rss_2min` + `sync_cik_mappings_daily` log as `edgar_rss_poll` / `sync_cik_mappings`. **SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content`; admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; **admin securities:** `PUT /api/admin/securities/{symbol}` supports ticker rename (mixed-case preserved), duplicate symbol **409**; `DELETE /api/admin/securities/{symbol}` removes a security (child rows cascade); admin **50** routes; total **120** API routes: 117 router + 3 utility; dashboard router has 11 routes)
+> Last updated: April 2026 (**SEC latency / EDGAR RSS:** `POST /api/admin/sync-cik-mappings` backfills `securities.cik` from SEC `company_tickers.json` for EDGAR RSS filtering; scheduled jobs `poll_edgar_rss_2min` + `sync_cik_mappings_daily` log as `edgar_rss_poll` / `sync_cik_mappings`. **Stocksorters (Pro):** `GET /api/stocksorters`, `/families`, `/summary`, `/symbol/{symbol}` — persisted `sorter_results`, Phase 1 **`new_ipo`** only live; job `run_stocksorters_daily` Mon–Fri 8:15 AM ET. **SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content`; admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; **admin securities:** `PUT /api/admin/securities/{symbol}` supports ticker rename (mixed-case preserved), duplicate symbol **409**; `DELETE /api/admin/securities/{symbol}` removes a security (child rows cascade); admin **50** routes; total **124** API routes: 121 router + 3 utility; dashboard router has 11 routes)
 
 All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
 
@@ -27,13 +27,14 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 9. [Price Alerts (4 endpoints)](#price-alerts)
 10. [News (4 endpoints)](#news)
 11. [EDGAR / SEC Filings (3 endpoints)](#edgar)
-12. [Yield Calculator (1 endpoint)](#yield-calculator)
-13. [Maps (1 endpoint)](#maps)
-14. [Groups (1 endpoint)](#groups)
-15. [Admin (50 endpoints)](#admin)
-16. [Utility (3 endpoints)](#utility)
+12. [Stocksorters (4 endpoints)](#stocksorters)
+13. [Yield Calculator (1 endpoint)](#yield-calculator)
+14. [Maps (1 endpoint)](#maps)
+15. [Groups (1 endpoint)](#groups)
+16. [Admin (50 endpoints)](#admin)
+17. [Utility (3 endpoints)](#utility)
 
-**Total: 120 endpoints** (117 router + 3 utility)
+**Total: 124 endpoints** (121 router + 3 utility)
 
 ---
 
@@ -551,6 +552,38 @@ Returns `{ total, limit, offset, filings }` where each filing includes:
 The impact feed is served entirely from the `sec_filing_classifications` table and does not trigger any external SEC/FMP fetch.
 
 **Caching / UX:** Responses include `Cache-Control: max-age=60, stale-while-revalidate=30`. The Pro **SEC Filings** page (`/sec-filings`) also **refetches this endpoint every 120 seconds** client-side via `useSecImpactFeed` so new classifications appear shortly after the EDGAR RSS poller writes rows.
+
+---
+
+## Stocksorters
+
+Router prefix: `/api/stocksorters` | Tag: `stocksorters` | File: `backend/routers/stocksorters.py`
+
+All endpoints require **Pro** tier (`require_tier("pro")`). Data is read from the `sorter_results` table (active rows: `is_active = true`). **Phase 1** (current): only the **`new_ipo`** sorter is evaluated by the scheduled job — active securities whose **`ipo_date`** is within the last **30** calendar days. Additional sorter IDs appear in **`GET /api/stocksorters/families`** as catalog metadata for future phases.
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/stocksorters` | Pro | Paginated list of active sorter matches with optional filters. |
+| GET | `/api/stocksorters/families` | Pro | Static catalog of sorter families and sorter definitions (labels, descriptions). |
+| GET | `/api/stocksorters/summary` | Pro | Dashboard-style aggregates: match counts and sample symbols per `sorter_id` (non-expired active rows only). |
+| GET | `/api/stocksorters/symbol/{symbol}` | Pro | All active matches for one security; **404** if symbol not in `securities`. |
+
+### Parameters
+
+**GET /api/stocksorters**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `family` | query string | -- | Exact `sorter_family` (e.g. `lifecycle`, `behavioral`) |
+| `sorter_id` | query string | -- | Exact sorter id (e.g. `new_ipo`) |
+| `symbol` | query string | -- | Security ticker (case-insensitive) |
+| `confidence` | query string | -- | `high`, `medium`, or `low` |
+| `limit` | query int | `50` | 1--200 |
+| `offset` | query int | `0` | Pagination offset |
+
+**List response** shape: `{ total, limit, offset, results }` where each result includes `id`, `security_id`, `symbol`, `company_name`, `sorter_id`, `sorter_family`, `sorter_label`, `confidence`, `metadata` (JSON from `metadata_json`), `detected_at`, `expires_at`.
+
+**Caching:** List, summary, and symbol responses include `Cache-Control: max-age=60, stale-while-revalidate=30`.
 
 ---
 

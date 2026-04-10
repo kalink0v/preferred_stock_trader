@@ -1,6 +1,6 @@
 # Architecture
 
-> Last updated: April 2026 (**SEC filing latency:** EDGAR Atom **`poll_edgar_rss`** (every 2 min weekdays) is the primary classifier path for new 8-K / 424B5 / 6-K filings; **`sync_cik_mappings`** fills `securities.cik` from SEC `company_tickers.json`. FMP-based **`classify_sec_filings`** remains a 30 min catch-up. News fetch + LLM classify run every **2 min** (staggered). **`classify_sec_filings`** uses semaphore LLM concurrency (3). **AI classification pipeline:** `sec_filing_classifier` strips XBRL boilerplate before content rules; high-impact regex hits are LLM-confirmed; `llm_classifier` enforces canonical `impact_category` sets for SEC and news, optional category-specific summary prompts (`hint_category`), and up to 4k chars of content in prompts; post-rule summary LLM for high/medium rule-only rows. ETF holdings: 5 scrapers-only PFF PGX FPE PGF VRP. Auth: single-flight refresh via NextAuth JWT callback, SessionProvider `refetchInterval`. **Enhanced LLM summaries:** `article_fetcher` + `security_market_context`, `ai_summary` / trader-action / price-impact fields on news and SEC tables, alert email templates. Public detail pages: `filing_excerpt`, article content section, classification method badges. **Admin:** `POST /api/admin/sync-cik-mappings`; securities rename via `PUT /api/admin/securities/{symbol}` with mixed-case preserved; `DELETE /api/admin/securities/{symbol}`; duplicate ticker **409**.)
+> Last updated: April 2026 (**SEC filing latency:** EDGAR Atom **`poll_edgar_rss`** (every 2 min weekdays) is the primary classifier path for new 8-K / 424B5 / 6-K filings; **`sync_cik_mappings`** fills `securities.cik` from SEC `company_tickers.json`. FMP-based **`classify_sec_filings`** remains a 30 min catch-up. News fetch + LLM classify run every **2 min** (staggered). **`classify_sec_filings`** uses semaphore LLM concurrency (3). **AI classification pipeline:** `sec_filing_classifier` strips XBRL boilerplate before content rules; high-impact regex hits are LLM-confirmed; `llm_classifier` enforces canonical `impact_category` sets for SEC and news, optional category-specific summary prompts (`hint_category`), and up to 4k chars of content in prompts; post-rule summary LLM for high/medium rule-only rows. ETF holdings: 5 scrapers-only PFF PGX FPE PGF VRP. **Stocksorters (Pro):** `sorter_results` table + registry-driven `sorter_engine`; Phase 1 runs **`new_ipo`** (30-day `ipo_date` window, active securities only) via **`run_stocksorters_daily`** Mon–Fri **8:15 AM** ET after QOL IPO scrape; API `GET /api/stocksorters*`. Frontend `/stocksorters`: `RequireAuth` + Pro `PaywallOverlay`. Auth: single-flight refresh via NextAuth JWT callback, SessionProvider `refetchInterval`. **Enhanced LLM summaries:** `article_fetcher` + `security_market_context`, `ai_summary` / trader-action / price-impact fields on news and SEC tables, alert email templates. Public detail pages: `filing_excerpt`, article content section, classification method badges. **Admin:** `POST /api/admin/sync-cik-mappings`; securities rename via `PUT /api/admin/securities/{symbol}` with mixed-case preserved; `DELETE /api/admin/securities/{symbol}`; duplicate ticker **409**.)
 
 Preferred Stock Trader is a full-stack web application for screening, analyzing, and tracking preferred stocks and baby bonds. This document describes how the system is built and how the pieces fit together.
 
@@ -42,14 +42,14 @@ graph TB
     end
 
     subgraph "Backend (FastAPI)"
-        API[FastAPI Routers<br/>16 modules — see API_REFERENCE.md]
+        API[FastAPI Routers<br/>17 modules — see API_REFERENCE.md]
         Auth[JWT Verification<br/>+ Tier Gating]
-        Scheduler[APScheduler<br/>~18 cron jobs]
-        Services[23 Service Modules]
+        Scheduler[APScheduler<br/>~19 cron jobs]
+        Services[25+ Service Modules]
     end
 
     subgraph "Data Stores"
-        PG[(PostgreSQL 16<br/>23+ tables)]
+        PG[(PostgreSQL 16<br/>24+ tables)]
         Redis[(Redis 7<br/>API cache)]
     end
 
@@ -104,7 +104,7 @@ graph TB
 │   ├── requirements.prod.txt       # Pip-compile lockfile
 │   ├── Dockerfile                  # Production container
 │   │
-│   ├── models/                     # SQLAlchemy ORM models (23+ tables)
+│   ├── models/                     # SQLAlchemy ORM models (24+ tables)
 │   │   ├── user.py                 # User, subscription fields, Stripe IDs
 │   │   ├── security.py             # Security (preferred stock / baby bond)
 │   │   ├── price.py                # Live price snapshot
@@ -128,7 +128,8 @@ graph TB
 │   │   ├── price_alert.py          # User price threshold alerts
 │   │   ├── rate_reset_schedule.py  # Rate reset dates/spreads
 │   │   ├── saved_screener.py       # Persisted screener configs
-│   │   └── scheduler_override.py   # Admin job pause/cron overrides
+│   │   ├── scheduler_override.py   # Admin job pause/cron overrides
+│   │   └── sorter_result.py        # Stocksorter classifications (active + history)
 │   │
 │   ├── routers/                    # API route modules
 │   │   ├── dashboard.py            # 11 endpoints: charts, breadth, top movers, benchmarks, calendars, ETF flows summary
@@ -142,6 +143,7 @@ graph TB
 │   │   ├── news.py                 # 4 endpoints: list, chart-markers, market-moving, article detail (Pro/public mix)
 │   │   ├── edgar.py                # 1 endpoint: SEC filings search merged with DB (Pro)
 │   │   ├── sec_filings.py          # 2 endpoints: impact-feed (Pro), filing detail (public)
+│   │   ├── stocksorters.py        # 4 endpoints: list, families, summary, by symbol (Pro)
 │   │   ├── yield_calc.py           # 1 endpoint: yield calculator (Pro)
 │   │   ├── maps.py                 # 1 endpoint: treemap data (no auth)
 │   │   ├── groups.py               # 1 endpoint: grouping data (no auth)
@@ -172,7 +174,10 @@ graph TB
 │   │   ├── invesco_service.py      # Invesco ETF holdings (Playwright)
 │   │   ├── ishares_service.py      # iShares ETF holdings (httpx + Playwright fallback)
 │   │   ├── first_trust_service.py  # First Trust ETF holdings
-│   │   └── quantumonline_service.py# QuantumOnline IPO data
+│   │   ├── quantumonline_service.py# QuantumOnline IPO data
+│   │   ├── sorter_engine.py        # Stocksorter registry + run_all_sorters
+│   │   └── sorters/                # Per-family sorter implementations
+│   │       └── lifecycle.py        # Phase 1: new_ipo
 │   │
 │   ├── jobs/                       # Scheduled background tasks
 │   │   ├── scheduler.py            # APScheduler setup, job registration, overrides
@@ -191,6 +196,7 @@ graph TB
 │   │   ├── enrich_summaries.py     # Manual admin: backfill ai_summary on legacy high/medium rows
 │   │   ├── scout_news_publishers.py# Daily 9:00 AM ET
 │   │   ├── scrape_ipo_listings.py  # Daily 8:00 AM ET
+│   │   ├── run_stocksorters.py     # Daily 8:15 AM ET (Phase 1 lifecycle sorters)
 │   │   ├── send_alert_emails.py   # Every 5 min at :05 (news/SEC alerts; high/medium rows only, category match vs user prefs)
 │   │   ├── send_price_alerts.py   # Every 5 min at :02 (price alerts, market hours)
 │   │   ├── backfill_dividends.py   # On-demand backfill
@@ -237,6 +243,7 @@ graph TB
 │   │   │   ├── groups/page.tsx
 │   │   │   ├── news/page.tsx
 │   │   │   ├── sec-filings/page.tsx
+│   │   │   ├── stocksorters/page.tsx
 │   │   │   ├── calendar/page.tsx
 │   │   │   ├── etf-holdings/page.tsx
 │   │   │   ├── portfolio/page.tsx
@@ -536,7 +543,7 @@ TLS bootstrap uses a two-phase approach: `nginx_bootstrap` (HTTP-only profile) s
 
 ## API Organization
 
-The backend exposes router endpoints across **16** routers, all under the `/api` prefix (see `docs/API_REFERENCE.md` for the exact count and paths; current total **119** including utility routes):
+The backend exposes router endpoints across **17** routers, all under the `/api` prefix (see `docs/API_REFERENCE.md` for the exact count and paths; current total **124** including utility routes):
 
 | Router | Endpoints | Auth | Tier | Purpose |
 |--------|-----------|------|------|---------|
@@ -551,10 +558,11 @@ The backend exposes router endpoints across **16** routers, all under the `/api`
 | `news` | 4 | Mixed | Pro / public | News list, chart markers, market-moving, article detail |
 | `edgar` | 1 | Auth | Pro | SEC filing search (FMP + DB merge; `classification_id` on items) |
 | `sec-filings` | 2 | Mixed | Pro / public | Impact feed, filing detail |
+| `stocksorters` | 4 | Auth | Pro | Sorter results, catalog, summary, per-symbol |
 | `yield_calc` | 1 | Auth | Pro | Interactive yield calculator |
 | `maps` | 1 | None | -- | Treemap visualization data |
 | `groups` | 1 | None | -- | Security grouping data |
 | `price_alerts` | 4 | Auth | Pro | Price alert CRUD |
 | `admin` | 49 | Admin | -- | Full admin CRUD (incl. security rename/delete), job control, overrides |
 
-Plus 3 utility endpoints on the app root: `/health`, `/api/test`, `/api/db-check`. The authoritative per-route list is `docs/API_REFERENCE.md`.
+Plus 3 utility endpoints on the app root: `/health`, `/api/test`, `/api/db-check`. The authoritative per-route list is `docs/API_REFERENCE.md` (**124** total).

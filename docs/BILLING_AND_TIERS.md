@@ -1,6 +1,6 @@
 # Billing and Tiers
 
-> Last updated: April 2026 (**Calendars** `/calendar` is available to everyone, including unauthenticated visitors; calendar API routes remain no-auth. Billing: Stripe period-end handling, confirm-checkout JWT; cross-ref browser session refresh)
+> Last updated: April 2026 (**Calendars** `/calendar` is available to everyone, including unauthenticated visitors; calendar API routes remain no-auth. **Stocksorters** `/stocksorters` and **`GET /api/stocksorters*`** are Pro-only. Billing: Stripe period-end handling, confirm-checkout JWT; cross-ref browser session refresh)
 
 How the subscription system works, including the tier hierarchy, Stripe integration, access control, grace period logic, and session refresh pattern.
 
@@ -16,7 +16,7 @@ Unauthenticated  →  Free (default on registration)  →  Pro ($29.99/mo, 7-day
 |------|------|-------------|
 | **Unauthenticated** | -- | Not logged in. Can only see public pages (landing, login, register, pricing, privacy, terms, **Calendars** `/calendar`, and other routes documented as public in `PAGES_GUIDE.md`). |
 | **Free** | $0 | Register an account. Default tier for all new users. |
-| **Pro** | $29.99/mo | Subscribe via Stripe Checkout. First subscription includes a 7-day free trial. Pro features include: full screener, news/SEC filings with AI classification, real-time email alerts (news, SEC filings, price thresholds), portfolio tracker, watchlist, ETF holdings, and yield calculator. **Calendars** (dividend, earnings, economic) are available on the Free tier and to unauthenticated visitors. |
+| **Pro** | $29.99/mo | Subscribe via Stripe Checkout. First subscription includes a 7-day free trial. Pro features include: full screener, news/SEC filings with AI classification, **Stocksorters** (automated sorter signals / `sorter_results`), real-time email alerts (news, SEC filings, price thresholds), portfolio tracker, watchlist, ETF holdings, and yield calculator. **Calendars** (dividend, earnings, economic) are available on the Free tier and to unauthenticated visitors. |
 
 ---
 
@@ -38,6 +38,7 @@ Unauthenticated  →  Free (default on registration)  →  Pro ($29.99/mo, 7-day
 | Groups | -- | Yes | Yes | Yes |
 | News | -- | Paywall overlay | Full access | Full access |
 | SEC Filings | -- | Paywall overlay | Full access | Full access |
+| Stocksorters | -- | Paywall overlay | Full access | Full access |
 | Calendars | Yes | Yes | Yes | Yes |
 | ETF Holdings | -- | Paywall overlay | Full access | Full access |
 | Portfolio | -- | Paywall overlay | Full access | Full access |
@@ -60,6 +61,7 @@ Unauthenticated  →  Free (default on registration)  →  Pro ($29.99/mo, 7-day
 | Portfolios | -- | -- | Yes | Yes |
 | News | -- | -- | Yes | Yes |
 | EDGAR / SEC Filings | -- | -- | Yes | Yes |
+| Stocksorters (`/api/stocksorters*`) | -- | -- | Yes | Yes |
 | Yield Calculator | -- | -- | Yes | Yes |
 | Price Alerts (`/api/price-alerts`) | -- | -- | Yes | Yes |
 | Calculations (run) | -- | Yes | Yes | Yes |

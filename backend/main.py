@@ -39,6 +39,7 @@ from routers import (
     price_alerts,
     sec_filings,
     securities,
+    stocksorters,
     yield_calc,
 )
 from services.health import check_health
@@ -190,6 +191,7 @@ app.include_router(maps.router)
 app.include_router(groups.router)
 app.include_router(yield_calc.router)
 app.include_router(price_alerts.router)
+app.include_router(stocksorters.router)
 
 
 @app.get("/health")

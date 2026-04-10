@@ -10,6 +10,7 @@ const AUTH_REQUIRED_PATHS = [
   "/portfolio",
   "/watchlist",
   "/yield-calculator",
+  "/stocksorters",
 ];
 
 export async function middleware(request: NextRequest) {
@@ -63,5 +64,7 @@ export const config = {
     "/portfolio",
     "/watchlist",
     "/yield-calculator",
+    "/stocksorters",
+    "/stocksorters/:path*",
   ],
 };

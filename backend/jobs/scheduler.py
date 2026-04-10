@@ -21,6 +21,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from jobs.classify_news import classify_unprocessed_news
+from jobs.run_stocksorters import run_stocksorters
 from jobs.scrape_ipo_listings import scrape_ipo_listings
 from jobs.classify_sec_filings import classify_recent_sec_filings
 from jobs.poll_edgar_rss import poll_edgar_rss
@@ -63,6 +64,7 @@ _JOB_TIMEOUTS: dict[str, float] = {
     "send_alert_emails": 300.0,
     "send_price_alerts": 300.0,
     "pff_holdings_dedupe": 120.0,
+    "run_stocksorters": 120.0,
 }
 
 
@@ -894,6 +896,33 @@ async def run_scheduled_freshness_monitor() -> None:
     )
 
 
+async def run_scheduled_stocksorters() -> None:
+    """Daily lifecycle sorter run (Phase 1: new_ipo only, no FMP required)."""
+    t0 = _time.monotonic()
+    try:
+        result = await _with_timeout(run_stocksorters(), "run_stocksorters")
+    except asyncio.TimeoutError:
+        await job_log.record("run_stocksorters", "scheduled", "error", {}, error_message="Job timed out")
+        return
+    except Exception as exc:
+        await job_log.record("run_stocksorters", "scheduled", "error", {}, error_message=str(exc))
+        raise
+
+    duration_ms = int((_time.monotonic() - t0) * 1000)
+    await job_log.record(
+        "run_stocksorters",
+        "scheduled",
+        "error" if result.errors else "ok",
+        {
+            "total_matches": result.total_matches,
+            "match_counts": result.match_counts,
+            "errors": len(result.errors),
+        },
+        duration_ms=duration_ms,
+        error_message=result.errors[0] if result.errors else None,
+    )
+
+
 async def load_scheduler_overrides() -> None:
     """
     Read SchedulerOverride rows from DB and apply pause/resume + cron changes
@@ -984,6 +1013,18 @@ def start_scheduler() -> None:
             max_instances=1,
             misfire_grace_time=600,
         )
+
+    # Stocksorters (Phase 1 lifecycle only): daily at 8:15 AM ET Mon-Fri.
+    # Runs after QOL scraper so ipo_date data is fresh.
+    _scheduler.add_job(
+        run_scheduled_stocksorters,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=8, minute=15, timezone=EASTERN_TZ),
+        id="run_stocksorters_daily",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=600,
+    )
 
     if has_fmp_key:
         _scheduler.add_job(
