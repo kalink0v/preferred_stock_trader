@@ -25,6 +25,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import require_tier
 from database import get_db
+from models.price import Price
 from models.security import Security
 from models.sorter_result import SorterResult
 
@@ -56,19 +57,34 @@ _SORTER_CATALOG: dict[str, dict[str, Any]] = {
         "sorters": {
             "active_buying": {
                 "label": "Active Buying Pressure",
-                "description": "Price up, volume spike, narrowing bid-ask spread, above SMA-20.",
+                "description": (
+                    "Primary gate: last price breaks above prior session high from price_history "
+                    "(ex-dividend dollar adjustment when ex-date is today or within 3 calendar days). "
+                    "Confidence adds volume vs 10d avg, bid-ask spread narrowing vs 5d avg, and price above SMA-20."
+                ),
             },
             "active_selling": {
                 "label": "Active Selling Pressure",
-                "description": "Price down, volume spike, widening spread, below SMA-20.",
+                "description": (
+                    "Primary gate: last price breaks below prior session low from price_history "
+                    "(same ex-div adjustment window as buying). "
+                    "Confidence adds volume spike, spread widening vs 5d avg, and price below SMA-20."
+                ),
             },
             "range_chop": {
                 "label": "Range / Chop",
-                "description": "Price in tight band over 5+ days, RSI 40–60, low directional volume.",
+                "description": (
+                    "Last price sits inside the 3-trading-day intraday high-low band from price_history; "
+                    "band width ≤2% and at least two days have real high/low. "
+                    "Mutually exclusive with active buying, active selling, and abnormal price in the engine."
+                ),
             },
             "abnormal_price": {
                 "label": "Abnormal Price Behavior",
-                "description": "Change exceeds 2 standard deviations from 20-day mean, or breaks 52-week high/low.",
+                "description": (
+                    "|change_pct| more than 2.5σ vs 20-day mean (min 10 sessions of history), "
+                    "or price within 0.05% of 52-week high or low."
+                ),
             },
         },
     },
@@ -149,6 +165,8 @@ class SorterResultItem(BaseModel):
     metadata: dict | None
     detected_at: datetime
     expires_at: datetime | None
+    last_price: float | None
+    change_pct_today: float | None
 
 
 class SorterListResponse(BaseModel):
@@ -223,6 +241,8 @@ def _to_item(row: Any) -> SorterResultItem:
         metadata=row.metadata_json,
         detected_at=row.detected_at,
         expires_at=row.expires_at,
+        last_price=float(row.last_price) if row.last_price is not None else None,
+        change_pct_today=float(row.change_pct_today) if row.change_pct_today is not None else None,
     )
 
 
@@ -367,8 +387,11 @@ async def list_sorter_results(
             SorterResult.expires_at,
             Security.symbol,
             Security.company_name,
+            Price.last.label("last_price"),
+            Price.change_pct.label("change_pct_today"),
         )
         .join(Security, Security.id == SorterResult.security_id)
+        .outerjoin(Price, Price.security_id == SorterResult.security_id)
         .where(SorterResult.is_active.is_(True))
     )
 
@@ -429,8 +452,11 @@ async def get_symbol_sorters(
             SorterResult.expires_at,
             Security.symbol,
             Security.company_name,
+            Price.last.label("last_price"),
+            Price.change_pct.label("change_pct_today"),
         )
         .join(Security, Security.id == SorterResult.security_id)
+        .outerjoin(Price, Price.security_id == SorterResult.security_id)
         .where(
             SorterResult.security_id == security.id,
             SorterResult.is_active.is_(True),
