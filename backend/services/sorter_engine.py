@@ -96,8 +96,10 @@ async def run_all_sorters(session: AsyncSession) -> dict[str, int]:
     Returns a dict of {sorter_id: match_count} for job logging.
     """
     # Import sorter modules so they self-register into the global registry.
-    # Only lifecycle is registered for Phase 1; future modules are added here.
-    import services.sorters.lifecycle  # noqa: F401
+    # Each module's top-level @registry.register decorators fire on import.
+    import services.sorters.lifecycle  # noqa: F401  — Phase 1: new_ipo
+    import services.sorters.behavioral  # noqa: F401  — Phase 2: active_buying/selling, range_chop, abnormal_price
+    import services.sorters.event_driven  # noqa: F401  — Phase 2: unusual_vol_news, unusual_vol_no_news, sec_filing_reaction
 
     all_matches: list[SorterMatch] = []
     for sorter_fn in registry.sorters:

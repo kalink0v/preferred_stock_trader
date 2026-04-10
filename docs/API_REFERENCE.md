@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: April 2026 (**SEC latency / EDGAR RSS:** `POST /api/admin/sync-cik-mappings` backfills `securities.cik` from SEC `company_tickers.json` for EDGAR RSS filtering; scheduled jobs `poll_edgar_rss_2min` + `sync_cik_mappings_daily` log as `edgar_rss_poll` / `sync_cik_mappings`. **Stocksorters (Pro):** `GET /api/stocksorters`, `/families`, `/summary`, `/symbol/{symbol}` — persisted `sorter_results`, Phase 1 **`new_ipo`** only live; job `run_stocksorters_daily` Mon–Fri 8:15 AM ET. **SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content`; admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; **admin securities:** `PUT /api/admin/securities/{symbol}` supports ticker rename (mixed-case preserved), duplicate symbol **409**; `DELETE /api/admin/securities/{symbol}` removes a security (child rows cascade); admin **50** routes; total **124** API routes: 121 router + 3 utility; dashboard router has 11 routes)
+> Last updated: April 2026 (**SEC latency / EDGAR RSS:** `POST /api/admin/sync-cik-mappings` backfills `securities.cik` from SEC `company_tickers.json` for EDGAR RSS filtering; scheduled jobs `poll_edgar_rss_2min` + `sync_cik_mappings_daily` log as `edgar_rss_poll` / `sync_cik_mappings`. **Stocksorters (Pro):** `GET /api/stocksorters`, `/families`, `/summary`, `/symbol/{symbol}` — persisted `sorter_results`; sorters include **`new_ipo`**, **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). Jobs: `run_stocksorters_daily` Mon–Fri 8:15 AM ET; `run_stocksorters_market_hours` Mon–Fri when FMP is configured. **SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content`; admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; **admin securities:** `PUT /api/admin/securities/{symbol}` supports ticker rename (mixed-case preserved), duplicate symbol **409**; `DELETE /api/admin/securities/{symbol}` removes a security (child rows cascade); admin **50** routes; total **124** API routes: 121 router + 3 utility; dashboard router has 11 routes)
 
 All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
 
@@ -559,7 +559,7 @@ The impact feed is served entirely from the `sec_filing_classifications` table a
 
 Router prefix: `/api/stocksorters` | Tag: `stocksorters` | File: `backend/routers/stocksorters.py`
 
-All endpoints require **Pro** tier (`require_tier("pro")`). Data is read from the `sorter_results` table (active rows: `is_active = true`). **Phase 1** (current): only the **`new_ipo`** sorter is evaluated by the scheduled job — active securities whose **`ipo_date`** is within the last **30** calendar days. Additional sorter IDs appear in **`GET /api/stocksorters/families`** as catalog metadata for future phases.
+All endpoints require **Pro** tier (`require_tier("pro")`). Data is read from the `sorter_results` table (active rows: `is_active = true`). **Evaluated sorters (current):** **`new_ipo`** (30-day `ipo_date` window); **behavioral** — `active_buying`, `active_selling`, `range_chop`, `abnormal_price` (behavioral buying/selling adjust for **ex-dividend** using `dividends.ex_date` / `amount` when the ex-date is today or within the prior 3 calendar days); **event-driven** — `unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`. **`GET /api/stocksorters/families`** returns the full catalog (including planned Phase 3+ sorters as documentation-only entries where applicable).
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
@@ -575,7 +575,7 @@ All endpoints require **Pro** tier (`require_tier("pro")`). Data is read from th
 | Param | Type | Default | Description |
 |-------|------|---------|-------------|
 | `family` | query string | -- | Exact `sorter_family` (e.g. `lifecycle`, `behavioral`) |
-| `sorter_id` | query string | -- | Exact sorter id (e.g. `new_ipo`) |
+| `sorter_id` | query string | -- | Exact sorter id (e.g. `new_ipo`, `active_buying`, `unusual_vol_news`) |
 | `symbol` | query string | -- | Security ticker (case-insensitive) |
 | `confidence` | query string | -- | `high`, `medium`, or `low` |
 | `limit` | query int | `50` | 1--200 |

@@ -51,6 +51,8 @@ class FMPPriceQuote:
     avg50: float | None
     avg200: float | None
     timestamp: datetime
+    bid: float | None = None
+    ask: float | None = None
     source: str = "fmp"
 
 
@@ -1068,6 +1070,8 @@ class FMPService:
             avg50=self._to_float(row.get("priceAvg50") or row.get("avg50")),
             avg200=self._to_float(row.get("priceAvg200") or row.get("avg200")),
             timestamp=self._to_datetime(row.get("timestamp")) or datetime.now(tz=timezone.utc),
+            bid=self._to_float(row.get("bid")),
+            ask=self._to_float(row.get("ask")),
             source="fmp",
         )
 

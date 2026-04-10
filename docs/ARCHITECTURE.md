@@ -1,6 +1,6 @@
 # Architecture
 
-> Last updated: April 2026 (**SEC filing latency:** EDGAR Atom **`poll_edgar_rss`** (every 2 min weekdays) is the primary classifier path for new 8-K / 424B5 / 6-K filings; **`sync_cik_mappings`** fills `securities.cik` from SEC `company_tickers.json`. FMP-based **`classify_sec_filings`** remains a 30 min catch-up. News fetch + LLM classify run every **2 min** (staggered). **`classify_sec_filings`** uses semaphore LLM concurrency (3). **AI classification pipeline:** `sec_filing_classifier` strips XBRL boilerplate before content rules; high-impact regex hits are LLM-confirmed; `llm_classifier` enforces canonical `impact_category` sets for SEC and news, optional category-specific summary prompts (`hint_category`), and up to 4k chars of content in prompts; post-rule summary LLM for high/medium rule-only rows. ETF holdings: 5 scrapers-only PFF PGX FPE PGF VRP. **Stocksorters (Pro):** `sorter_results` table + registry-driven `sorter_engine`; Phase 1 runs **`new_ipo`** (30-day `ipo_date` window, active securities only) via **`run_stocksorters_daily`** Mon–Fri **8:15 AM** ET after QOL IPO scrape; API `GET /api/stocksorters*`. Frontend `/stocksorters`: `RequireAuth` + Pro `PaywallOverlay`. Auth: single-flight refresh via NextAuth JWT callback, SessionProvider `refetchInterval`. **Enhanced LLM summaries:** `article_fetcher` + `security_market_context`, `ai_summary` / trader-action / price-impact fields on news and SEC tables, alert email templates. Public detail pages: `filing_excerpt`, article content section, classification method badges. **Admin:** `POST /api/admin/sync-cik-mappings`; securities rename via `PUT /api/admin/securities/{symbol}` with mixed-case preserved; `DELETE /api/admin/securities/{symbol}`; duplicate ticker **409**.)
+> Last updated: April 2026 (**SEC filing latency:** EDGAR Atom **`poll_edgar_rss`** (every 2 min weekdays) is the primary classifier path for new 8-K / 424B5 / 6-K filings; **`sync_cik_mappings`** fills `securities.cik` from SEC `company_tickers.json`. FMP-based **`classify_sec_filings`** remains a 30 min catch-up. News fetch + LLM classify run every **2 min** (staggered). **`classify_sec_filings`** uses semaphore LLM concurrency (3). **AI classification pipeline:** `sec_filing_classifier` strips XBRL boilerplate before content rules; high-impact regex hits are LLM-confirmed; `llm_classifier` enforces canonical `impact_category` sets for SEC and news, optional category-specific summary prompts (`hint_category`), and up to 4k chars of content in prompts; post-rule summary LLM for high/medium rule-only rows. ETF holdings: 5 scrapers-only PFF PGX FPE PGF VRP. **Stocksorters (Pro):** `sorter_results` + **`sorter_engine`** runs **`new_ipo`** (lifecycle), **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). **`run_stocksorters_daily`** Mon–Fri **8:15 AM** ET (after QOL IPO scrape); **`run_stocksorters_market_hours`** Mon–Fri **9:32–16:02** ET when `FMP_API_KEY` is set (+2 min vs `fetch_prices`). **`fetch_prices`** upserts `price_history.bid`/`ask` for the trading day and calls **`run_technical_metrics_batch`** (RSI-14, SMA-20/200, spreads, `avg_bid_ask_spread_5d`, `change_pct_stddev_20d`). Behavioral buying/selling apply **ex-div adjustment** from `dividends.ex_date` / `amount` (today and prior 3 calendar days) so ex-div gaps do not false-flag selling. API `GET /api/stocksorters*`. Frontend `/stocksorters`: `RequireAuth` + Pro `PaywallOverlay`. Auth: single-flight refresh via NextAuth JWT callback, SessionProvider `refetchInterval`. **Enhanced LLM summaries:** `article_fetcher` + `security_market_context`, `ai_summary` / trader-action / price-impact fields on news and SEC tables, alert email templates. Public detail pages: `filing_excerpt`, article content section, classification method badges. **Admin:** `POST /api/admin/sync-cik-mappings`; securities rename via `PUT /api/admin/securities/{symbol}` with mixed-case preserved; `DELETE /api/admin/securities/{symbol}`; duplicate ticker **409**.)
 
 Preferred Stock Trader is a full-stack web application for screening, analyzing, and tracking preferred stocks and baby bonds. This document describes how the system is built and how the pieces fit together.
 
@@ -177,7 +177,9 @@ graph TB
 │   │   ├── quantumonline_service.py# QuantumOnline IPO data
 │   │   ├── sorter_engine.py        # Stocksorter registry + run_all_sorters
 │   │   └── sorters/                # Per-family sorter implementations
-│   │       └── lifecycle.py        # Phase 1: new_ipo
+│   │       ├── lifecycle.py        # new_ipo
+│   │       ├── behavioral.py       # active_buying/selling, range_chop, abnormal_price (+ ex-div adjust)
+│   │       └── event_driven.py     # unusual_vol_news/no_news, sec_filing_reaction
 │   │
 │   ├── jobs/                       # Scheduled background tasks
 │   │   ├── scheduler.py            # APScheduler setup, job registration, overrides
@@ -196,7 +198,7 @@ graph TB
 │   │   ├── enrich_summaries.py     # Manual admin: backfill ai_summary on legacy high/medium rows
 │   │   ├── scout_news_publishers.py# Daily 9:00 AM ET
 │   │   ├── scrape_ipo_listings.py  # Daily 8:00 AM ET
-│   │   ├── run_stocksorters.py     # Daily 8:15 AM ET (Phase 1 lifecycle sorters)
+│   │   ├── run_stocksorters.py     # Daily 8:15 AM ET + market-hours (Phase 2: all registered sorters)
 │   │   ├── send_alert_emails.py   # Every 5 min at :05 (news/SEC alerts; high/medium rows only, category match vs user prefs)
 │   │   ├── send_price_alerts.py   # Every 5 min at :02 (price alerts, market hours)
 │   │   ├── backfill_dividends.py   # On-demand backfill
@@ -216,7 +218,8 @@ graph TB
 │   │   ├── accumulated_dividend.py # Ex-anchored accrued dividend (FORMULAS §1)
 │   │   ├── dividends_until_date.py # Dividend projection to a date
 │   │   ├── dividends_until_30.py   # Dividend projection to age 30
-│   │   └── batch_cy.py             # Batch current yield computation
+│   │   ├── batch_cy.py             # Batch current yield computation
+│   │   └── technical_metrics.py    # RSI, SMA, bid/ask spread, rolling metrics (stocksorters)
 │   │
 │   ├── middleware/
 │   │   └── request_id.py           # X-Request-ID propagation (ContextVar)

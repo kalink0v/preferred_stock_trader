@@ -53,6 +53,9 @@ class CalculatedMetric(Base):
     hl_52w_pct: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
     vwap_30: Mapped[float | None] = mapped_column(Numeric(10, 4), nullable=True)
     bid_ask_spread: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
+    # Phase 2: rolling metrics for behavioral sorters
+    avg_bid_ask_spread_5d: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
+    change_pct_stddev_20d: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)
 
     # ETF aggregate metrics
     etf_volume_pct: Mapped[float | None] = mapped_column(Numeric(8, 4), nullable=True)

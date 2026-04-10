@@ -1,6 +1,6 @@
 # Deployment
 
-> Last updated: April 2026 (**Post-deploy:** optional **`POST /api/admin/sync-cik-mappings`** (or Admin → Classification → **Sync CIK Mappings**) to populate `securities.cik` so the EDGAR RSS poller can match issuers; see `JOBS_AND_SERVICES.md`. **`sorter_results`:** created by Alembic with Stocksorters — backend entrypoint runs `alembic upgrade head`. `refresh_tokens` migration; auth refresh behavior aligned with docs)
+> Last updated: April 2026 (**Post-deploy:** optional **`POST /api/admin/sync-cik-mappings`** (or Admin → Classification → **Sync CIK Mappings**) to populate `securities.cik` so the EDGAR RSS poller can match issuers; see `JOBS_AND_SERVICES.md`. **`sorter_results`:** created by Alembic with Stocksorters — backend entrypoint runs `alembic upgrade head`. **Stocksorters Phase 2** adds Alembic migrations for **`price_history.bid` / `ask`** and **`calculated_metrics.avg_bid_ask_spread_5d` / `change_pct_stddev_20d`** — run `alembic upgrade head` before relying on behavioral sorters. `refresh_tokens` migration; auth refresh behavior aligned with docs)
 
 How to run the application locally for development and how to deploy it to production on a single VPS with Docker Compose, Nginx, and Let's Encrypt.
 

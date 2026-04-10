@@ -1,6 +1,6 @@
 # VPS operations runbook
 
-> Last updated: April 2026 (**Logs:** grep for `poll_edgar_rss`, `edgar_rss`, `sync_cik_mappings`, **`run_stocksorters`** when debugging EDGAR RSS, CIK backfill, or Stocksorters; see `JOBS_AND_SERVICES.md`. Env file verification; backend rebuild vs `git pull`; auth refresh troubleshooting)
+> Last updated: April 2026 (**Logs:** grep for `poll_edgar_rss`, `edgar_rss`, `sync_cik_mappings`, **`run_stocksorters`** (daily + **`run_stocksorters_market_hours`** when FMP is set) when debugging EDGAR RSS, CIK backfill, or Stocksorters; see `JOBS_AND_SERVICES.md`. Env file verification; backend rebuild vs `git pull`; auth refresh troubleshooting)
 
 Day-to-day commands for operating **Preferred Stock Trader** on the production VPS (Docker Compose, Git, PostgreSQL, logs). This complements [DEPLOYMENT.md](./DEPLOYMENT.md) (first-time deploy, TLS bootstrap, scripts) and [ENV_REFERENCE.md](./ENV_REFERENCE.md) (environment variables).
 

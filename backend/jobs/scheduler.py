@@ -64,7 +64,7 @@ _JOB_TIMEOUTS: dict[str, float] = {
     "send_alert_emails": 300.0,
     "send_price_alerts": 300.0,
     "pff_holdings_dedupe": 120.0,
-    "run_stocksorters": 120.0,
+    "run_stocksorters": 180.0,  # Phase 2: behavioral + event-driven sorters add DB load
 }
 
 
@@ -1014,8 +1014,9 @@ def start_scheduler() -> None:
             misfire_grace_time=600,
         )
 
-    # Stocksorters (Phase 1 lifecycle only): daily at 8:15 AM ET Mon-Fri.
-    # Runs after QOL scraper so ipo_date data is fresh.
+    # Stocksorters — daily lifecycle run: 8:15 AM ET Mon-Fri.
+    # Runs after QOL scraper so ipo_date data is fresh. Runs all sorters
+    # (including behavioral/event-driven) to capture pre-market state.
     _scheduler.add_job(
         run_scheduled_stocksorters,
         trigger=CronTrigger(day_of_week="mon-fri", hour=8, minute=15, timezone=EASTERN_TZ),
@@ -1025,6 +1026,25 @@ def start_scheduler() -> None:
         max_instances=1,
         misfire_grace_time=600,
     )
+
+    # Stocksorters — market-hours intraday run (Phase 2): every 5 min 9:32–16:02 ET.
+    # Offset +2 min from price fetch so fresh prices are available before sorters run.
+    # Only fires when FMP key is present (behavioral sorters need fresh price data).
+    if has_fmp_key:
+        _scheduler.add_job(
+            run_scheduled_stocksorters,
+            trigger=CronTrigger(
+                day_of_week="mon-fri",
+                hour="9-16",
+                minute="2,7,12,17,22,27,32,37,42,47,52,57",
+                timezone=EASTERN_TZ,
+            ),
+            id="run_stocksorters_market_hours",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=120,
+        )
 
     if has_fmp_key:
         _scheduler.add_job(

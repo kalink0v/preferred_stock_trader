@@ -33,6 +33,9 @@ class PriceHistory(Base):
     close: Mapped[float | None] = mapped_column(Numeric(10, 4), nullable=True)
     volume: Mapped[int | None] = mapped_column(BIGINT, nullable=True)
     vwap: Mapped[float | None] = mapped_column(Numeric(10, 4), nullable=True)
+    # Bid/ask snapshot at daily close — populated from fetch_prices (Phase 2)
+    bid: Mapped[float | None] = mapped_column(Numeric(10, 4), nullable=True)
+    ask: Mapped[float | None] = mapped_column(Numeric(10, 4), nullable=True)
     source: Mapped[str | None] = mapped_column(String(20), nullable=True)
     fetched_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

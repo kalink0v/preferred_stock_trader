@@ -1,6 +1,6 @@
 ﻿# Jobs and Services
 
-> Last updated: April 2026 (**Sub-2-minute SEC signal:** `poll_edgar_rss.py` polls three EDGAR Atom feeds (8-K, 424B5, 6-K) every **2 minutes** on weekdays 6:00–20:59 ET, matches filings to `securities.cik`, classifies new rows immediately (no FMP fetch in the poller), logs as `edgar_rss_poll`. **`sync_cik_mappings.py`** downloads SEC `company_tickers.json` and fills `securities.cik` from `common_stock_symbol`; scheduled weekdays **6:30 AM** ET; manual `POST /api/admin/sync-cik-mappings`. **`classify_sec_filings.py`** FMP full-universe run remains every **30 min** as a catch-up; LLM work inside it uses **semaphore concurrency** (3 parallel) instead of fixed inter-call sleep. **Stocksorters:** `run_stocksorters_daily` Mon–Fri **8:15 AM** ET (`run_stocksorters` in `job_logs`) — Phase 1 evaluates **`new_ipo`** only (30-day `ipo_date` window, DB-only); scheduled **after** `scrape_ipo_listings_daily` so IPO dates are fresh. **News:** `fetch_news_5min` and `classify_news_5min` run every **2 minutes** (staggered :00/:01). **SEC classification improvements:** `sec_filing_classifier` strips XBRL preamble from fetched filing text before regex rules; high-impact **content_rule** matches are **LLM-confirmed** before returning `high`; `llm_classifier` uses canonical SEC/news `impact_category` lists, category-specific summary instructions (`hint_category`), and up to **4000** chars of content in prompts; `classify_sec_filings` job runs a **post-rule LLM summary** when impact is high/medium but `ai_summary` is empty, appending `+summary_llm` to `classified_by` when applicable. **Manual backfill:** `enrich_summaries` — `POST /api/admin/news/enrich-summaries` and `POST /api/admin/sec-filings/enrich-summaries`, not scheduled. FMPService row: ETF holdings are scraper-only; **enhanced LLM summaries**: `article_fetcher` + `security_market_context`; `classify_news` and `classify_sec_filings` write `ai_summary`, `trader_action`, price-impact fields; `send_alert_emails` uses `/news/{id}` and `/sec/{id}` in templates; **press-release-only LLM scope** for `classify_news`.)
+> Last updated: April 2026 (**Sub-2-minute SEC signal:** `poll_edgar_rss.py` polls three EDGAR Atom feeds (8-K, 424B5, 6-K) every **2 minutes** on weekdays 6:00–20:59 ET, matches filings to `securities.cik`, classifies new rows immediately (no FMP fetch in the poller), logs as `edgar_rss_poll`. **`sync_cik_mappings.py`** downloads SEC `company_tickers.json` and fills `securities.cik` from `common_stock_symbol`; scheduled weekdays **6:30 AM** ET; manual `POST /api/admin/sync-cik-mappings`. **`classify_sec_filings.py`** FMP full-universe run remains every **30 min** as a catch-up; LLM work inside it uses **semaphore concurrency** (3 parallel) instead of fixed inter-call sleep. **Stocksorters:** `run_stocksorters_daily` Mon–Fri **8:15 AM** ET and **`run_stocksorters_market_hours`** Mon–Fri **9:32–16:02** ET when `FMP_API_KEY` is set (`run_stocksorters` in `job_logs`). Engine runs **`new_ipo`** plus Phase 2 **behavioral** and **event-driven** sorters; timeout **180s**; intraday cadence offset **+2 min** from `fetch_prices`. **`fetch_prices`** also upserts **`price_history` bid/ask** and **`run_technical_metrics_batch`** for updated symbols. **News:** `fetch_news_5min` and `classify_news_5min` run every **2 minutes** (staggered :00/:01). **SEC classification improvements:** `sec_filing_classifier` strips XBRL preamble from fetched filing text before regex rules; high-impact **content_rule** matches are **LLM-confirmed** before returning `high`; `llm_classifier` uses canonical SEC/news `impact_category` lists, category-specific summary instructions (`hint_category`), and up to **4000** chars of content in prompts; `classify_sec_filings` job runs a **post-rule LLM summary** when impact is high/medium but `ai_summary` is empty, appending `+summary_llm` to `classified_by` when applicable. **Manual backfill:** `enrich_summaries` — `POST /api/admin/news/enrich-summaries` and `POST /api/admin/sec-filings/enrich-summaries`, not scheduled. FMPService row: ETF holdings are scraper-only; **enhanced LLM summaries**: `article_fetcher` + `security_market_context`; `classify_news` and `classify_sec_filings` write `ai_summary`, `trader_action`, price-impact fields; `send_alert_emails` uses `/news/{id}` and `/sec/{id}` in templates; **press-release-only LLM scope** for `classify_news`.)
 
 All scheduled background jobs and service modules in the backend. Jobs run via APScheduler (in-process, async). Services provide business logic and external API integration used by both jobs and route handlers.
 
@@ -17,7 +17,8 @@ All times are **Eastern Time (America/New_York)**. Jobs are registered in `backe
 | `fetch_etf_holdings_daily` | Mon--Fri 9:00 AM | Always | 600s | Fetch holdings for 5 tracked preferred-stock ETFs |
 | `dedupe_pff_etf_holdings_weekdays` | Mon--Fri 10:15 AM | Always | 120s | Delete duplicate PFF rows per preferred ticker per snapshot (repair) |
 | `scrape_ipo_listings_daily` | Mon--Fri 8:00 AM | QOL credentials | 600s | Scrape QuantumOnline for new preferred/income IPOs |
-| `run_stocksorters_daily` | Mon--Fri 8:15 AM | Always | 120s | Run Stocksorters engine (Phase 1: `new_ipo`); upsert `sorter_results` |
+| `run_stocksorters_daily` | Mon--Fri 8:15 AM | Always | 180s | Run Stocksorters engine (all registered sorters); upsert `sorter_results` |
+| `run_stocksorters_market_hours` | Mon--Fri 9--16h at :02,:07,…,:57 | FMP key | 180s | Intraday sorter run (+2 min vs price fetch) |
 | `fetch_earnings_daily` | Mon--Fri 7:00 AM | FMP key | 600s | Fetch earnings calendar, update EPS fields |
 | `fetch_dividends_daily` | Mon--Fri 7:30 AM | FMP key | 600s | Fetch latest dividends for all securities |
 | `fetch_prices_market_hours` | Mon--Fri every 5 min (:00) | FMP key | 300s | Fetch live prices (skips outside 9:30 AM--4:00 PM) |
@@ -41,7 +42,7 @@ Jobs are only registered when their required credentials are present at startup:
 
 | Condition | Jobs affected |
 |-----------|--------------|
-| `FMP_API_KEY` set | prices, dividends, earnings, news fetch, news scout, SEC filings classify (FMP catch-up), EDGAR RSS poll, CIK sync |
+| `FMP_API_KEY` set | prices, dividends, earnings, news fetch, news scout, SEC filings classify (FMP catch-up), EDGAR RSS poll, CIK sync, **`run_stocksorters_market_hours`** |
 | `LLM_API_KEY` set | news classify |
 | `QOL_USERNAME` + `QOL_PASSWORD` set | IPO scraper |
 | `RESEND_API_KEY` set | alert emails, price alerts |
@@ -72,6 +73,7 @@ Jobs are staggered to avoid DB pool contention:
 :30  sync_cik_mappings_daily (Mon--Fri 6:30 AM)
 :45  classify_sec_filings_30min
 08:15  run_stocksorters_daily (Mon--Fri ET; after 8:00 AM QOL IPO scrape)
+09--16  run_stocksorters_market_hours (Mon--Fri; :02,:07,…,:57 ET; requires FMP)
 */2  poll_edgar_rss_2min (Mon--Fri 6--20h; every 2 min)
 ```
 
@@ -122,10 +124,10 @@ The `purge_job_logs_daily` job maintains a 30-day rolling window.
 |---|---|
 | **File** | `backend/jobs/fetch_prices.py` |
 | **Service** | `FMPService` (primary), `YahooFinanceService` (fallback) |
-| **Data flow** | FMP `/stable/batch-quote` → `prices` table + recalculate `calculated_metrics` |
+| **Data flow** | FMP `/stable/batch-quote` → `prices` (incl. bid/ask) + yield batch on `calculated_metrics` + **`run_technical_metrics_batch`** (RSI, SMA-20/200, spreads, rolling metrics) for symbols updated |
 | **Market hours guard** | Skips if outside Mon--Fri 9:30 AM -- 4:00 PM ET (unless `force_run=True`) |
 
-Fetches live quotes for all active securities in batches of 100. Missing symbols fall back to Yahoo Finance. After storing prices, triggers yield recalculation for affected securities.
+Fetches live quotes for all active securities in batches of 100. Missing symbols fall back to Yahoo Finance. After storing prices, triggers yield recalculation and **technical metrics** for affected securities. Upserts **`price_history`** for the calendar day with **bid/ask** when the quote includes them (enables `avg_bid_ask_spread_5d` over time).
 
 ### fetch_dividends_daily
 
@@ -248,17 +250,17 @@ Uses the same distinct FMP symbol list as `fetch_news` (`common_stock_symbol` wh
 
 Logs into QuantumOnline, scrapes the income IPO list, fetches detail pages for new tickers, and inserts them as new securities.
 
-### run_stocksorters (scheduled: `run_stocksorters_daily`)
+### run_stocksorters (scheduled: `run_stocksorters_daily` + `run_stocksorters_market_hours`)
 
 | | |
 |---|---|
 | **File** | `backend/jobs/run_stocksorters.py` |
-| **Service** | `sorter_engine.run_all_sorters`, `services/sorters/lifecycle.py` (`evaluate_new_ipo`) |
-| **Data flow** | Active securities + prices + `calculated_metrics` → `SorterMatch` list → upsert **`sorter_results`** (deactivate prior active row per security/sorter, insert new) |
+| **Service** | `sorter_engine.run_all_sorters`; `services/sorters/lifecycle.py`, `behavioral.py`, `event_driven.py` |
+| **Data flow** | Active securities + prices + `calculated_metrics` + `price_history` / `dividends` / news / SEC as needed → `SorterMatch` list → upsert **`sorter_results`** (deactivate prior active row per security/sorter, insert new) |
 
-**Phase 1:** Only **`new_ipo`** is registered in the engine — flags rows where `securities.ipo_date` is within the last **30** calendar days and `is_active` is true. No external API calls. Logs to **`job_logs`** as **`run_stocksorters`** with `total_matches` and per-sorter counts in `summary`.
+**Sorters (current):** **`new_ipo`** (30-day `ipo_date` window). **Behavioral:** `active_buying`, `active_selling`, `range_chop`, `abnormal_price` — buying/selling use **ex-div adjustment** from `dividends` (ex-date today or within the prior 3 calendar days) so ex-div gaps do not false-flag selling. **Event-driven:** `unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`. No external API calls in the job itself. Logs to **`job_logs`** as **`run_stocksorters`** with `total_matches` and per-sorter counts in `summary`.
 
-**Phase 2 (planned):** Additional sorters (behavioral, event-driven, etc.) and a market-hours cadence may be added without changing the `sorter_results` schema.
+**Calibration / QA:** `backend/scripts/backtest_sorters.py` (historical replay); `scripts/_show_live_signals.py`, `scripts/_verify_exdiv.py` for spot checks.
 
 ### purge_job_logs_daily
 
@@ -337,5 +339,7 @@ All service modules live in `backend/services/`. They are used by both scheduled
 | **job_log** | `job_log.py` | Async database-backed job execution logger. Records to `job_logs` table with fallback to local JSONL file. Provides `record()`, `record_nowait()`, and `purge_old()`. |
 | **grouping** | `grouping.py` | Builds SQLAlchemy grouping expressions for the Groups page. Supports 9 dimensions: sector, gics_industry, security_type, fi_type, rate_type, seniority, exchange, sp_rating_bucket, benchmark_type. |
 | **sorter_engine** | `sorter_engine.py` | Stocksorter registry and `run_all_sorters` orchestration; upserts `sorter_results`. |
-| **sorters / lifecycle** | `sorters/lifecycle.py` | Phase 1 **`evaluate_new_ipo`** sorter (30-day IPO window). |
+| **sorters / lifecycle** | `sorters/lifecycle.py` | **`evaluate_new_ipo`** (30-day IPO window). |
+| **sorters / behavioral** | `sorters/behavioral.py` | `active_buying`, `active_selling`, `range_chop`, `abnormal_price`; ex-div adjustment via `dividends`. |
+| **sorters / event_driven** | `sorters/event_driven.py` | `unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`. |
 

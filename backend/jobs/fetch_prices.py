@@ -13,9 +13,13 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from datetime import date
+
 from calculations.batch_cy import run_cy_batch
+from calculations.technical_metrics import run_technical_metrics_batch
 from database import job_session_maker
 from models.price import Price
+from models.price_history import PriceHistory
 from models.security import Security
 from services.api_cache import invalidate_securities_cache
 from services.fmp_service import FMPMultiBatchPriceFetchResult, FMPPriceQuote, FMPService
@@ -65,6 +69,10 @@ def _apply_quote_to_existing_price(
         price_row.high_52w = quote.year_high
     if quote.year_low is not None:
         price_row.low_52w = quote.year_low
+    if quote.bid is not None:
+        price_row.bid = quote.bid
+    if quote.ask is not None:
+        price_row.ask = quote.ask
     price_row.fetched_at = fetched_at
 
 
@@ -189,6 +197,8 @@ async def fetch_and_store_prices_for_universe(
                         volume=quote.volume,
                         high_52w=quote.year_high,
                         low_52w=quote.year_low,
+                        bid=quote.bid,
+                        ask=quote.ask,
                         fetched_at=run_fetched_at,
                     )
                 )
@@ -204,9 +214,49 @@ async def fetch_and_store_prices_for_universe(
 
         await session.commit()
 
+        # Write today's bid/ask snapshot into price_history (upsert on security_id + date).
+        # This enables avg_bid_ask_spread_5d computation going forward.
+        today = date.today()
+        bid_ask_by_security_id: dict[int, tuple[float | None, float | None]] = {
+            symbol_to_id[quote.symbol]: (quote.bid, quote.ask)
+            for quote in result.quotes
+            if symbol_to_id.get(quote.symbol) is not None
+            and (quote.bid is not None or quote.ask is not None)
+        }
+        if bid_ask_by_security_id:
+            existing_ph_rows = await session.execute(
+                select(PriceHistory).where(
+                    PriceHistory.security_id.in_(bid_ask_by_security_id.keys()),
+                    PriceHistory.price_date == today,
+                )
+            )
+            existing_ph_by_sec = {row.security_id: row for row in existing_ph_rows.scalars().all()}
+            for sec_id, (bid_val, ask_val) in bid_ask_by_security_id.items():
+                ph = existing_ph_by_sec.get(sec_id)
+                if ph is not None:
+                    if bid_val is not None:
+                        ph.bid = bid_val
+                    if ask_val is not None:
+                        ph.ask = ask_val
+                else:
+                    session.add(
+                        PriceHistory(
+                            security_id=sec_id,
+                            price_date=today,
+                            bid=bid_val,
+                            ask=ask_val,
+                            source="fmp_snapshot",
+                            fetched_at=run_fetched_at,
+                        )
+                    )
+            await session.commit()
+
         if stored_symbols:
             result.recalculation_symbols = len(stored_symbols)
             result.recalculation = await run_cy_batch(session, symbols=sorted(stored_symbols))
+            await session.commit()
+            # Phase 2: compute technical indicators (RSI, SMA, bid-ask spread, stddev)
+            await run_technical_metrics_batch(session, symbols=sorted(stored_symbols))
             await session.commit()
 
     result.inserted_prices = inserted
