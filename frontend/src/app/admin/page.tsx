@@ -141,6 +141,16 @@ type SecFilingClassifyResponse = {
   message: string;
 };
 
+type SyncCikMappingsResponse = {
+  tickers_in_sec_file: number;
+  symbols_checked: number;
+  symbols_updated: number;
+  symbols_already_set: number;
+  symbols_not_found: number;
+  errors: string[];
+  message: string;
+};
+
 type CalculationsRunResponse = {
   processed: number;
   updated: number;
@@ -373,6 +383,8 @@ const SCHEDULER_JOB_TO_LOG_NAME: Record<string, string> = {
   fetch_news_5min: "news_fetch",
   scout_news_publishers_daily: "news_scout",
   classify_sec_filings_30min: "sec_filings_classify",
+  poll_edgar_rss_2min: "edgar_rss_poll",
+  sync_cik_mappings_daily: "sync_cik_mappings",
   classify_news_5min: "news_classify",
   purge_job_logs_daily: "job_log_purge",
   scrape_ipo_listings_daily: "ipo_scrape",
@@ -588,6 +600,11 @@ export default function AdminPage() {
   const [secFilingClassifyRunning, setSecFilingClassifyRunning] = useState(false);
   const [secFilingClassifyResult, setSecFilingClassifyResult] = useState<SecFilingClassifyResponse | null>(null);
   const [secFilingClassifyError, setSecFilingClassifyError] = useState<string | null>(null);
+
+  // Sync CIK Mappings section
+  const [syncCikRunning, setSyncCikRunning] = useState(false);
+  const [syncCikResult, setSyncCikResult] = useState<SyncCikMappingsResponse | null>(null);
+  const [syncCikError, setSyncCikError] = useState<string | null>(null);
 
   // News Enrich Summaries section
   type EnrichSummariesResult = { enriched: number; skipped: number; errors: number; duration_ms: number; message: string };
@@ -1028,6 +1045,26 @@ export default function AdminPage() {
       setSecFilingClassifyError(err instanceof Error ? err.message : "SEC filing classify failed.");
     } finally {
       setSecFilingClassifyRunning(false);
+    }
+  };
+
+  // ── Sync CIK Mappings helper ─────────────────────────────────────────────
+
+  const runSyncCik = async () => {
+    if (!authHeaders) { setSyncCikError("Your admin session is not ready."); return; }
+    setSyncCikError(null);
+    setSyncCikResult(null);
+    setSyncCikRunning(true);
+    try {
+      const data = await apiPost<SyncCikMappingsResponse, void>(
+        "/api/admin/sync-cik-mappings", undefined, { headers: authHeaders }
+      );
+      setSyncCikResult(data);
+      loadJobLog();
+    } catch (err) {
+      setSyncCikError(err instanceof Error ? err.message : "CIK sync failed.");
+    } finally {
+      setSyncCikRunning(false);
     }
   };
 
@@ -2896,15 +2933,61 @@ export default function AdminPage() {
         )}
       </Card>
 
-      {/* ── SEC Filing Classification ──────────────────────────────────────── */}
+      {/* ── Sync CIK Mappings ─────────────────────────────────────────────── */}
       <Card className={`p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification</h2>
+            <h2 className="text-lg font-semibold text-slate-100">Sync CIK Mappings</h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Fetch and classify recent 8-K, 424B*, and 6-K filings (last 30 days) for all DB symbols.
+              Downloads SEC&apos;s <code className="rounded bg-slate-800 px-1 text-slate-300">company_tickers.json</code> and populates{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">securities.cik</code> for all symbols with a{" "}
+              <code className="rounded bg-slate-800 px-1 text-slate-300">common_stock_symbol</code>. Run once after deploy,
+              then daily (scheduled 6:30 AM ET). Required for the EDGAR RSS poller to filter by issuer.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={runSyncCik}
+            disabled={!canUseAdminApi || syncCikRunning}
+            className="rounded bg-teal-700 px-4 py-2 text-sm font-medium text-white hover:bg-teal-600 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {syncCikRunning ? "Running…" : "Sync CIK Mappings"}
+          </button>
+        </div>
+        {syncCikError ? (
+          <p className="mb-3 text-sm text-red-400">{syncCikError}</p>
+        ) : null}
+        {syncCikResult ? (
+          <div className="rounded border border-slate-700 bg-slate-800/60 p-4 font-mono text-sm">
+            <p className="mb-3 font-semibold text-slate-200">{syncCikResult.message}</p>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
+              <div><dt className="text-slate-500">SEC tickers</dt><dd className="text-slate-200">{syncCikResult.tickers_in_sec_file.toLocaleString()}</dd></div>
+              <div><dt className="text-slate-500">Symbols checked</dt><dd className="text-slate-200">{syncCikResult.symbols_checked}</dd></div>
+              <div><dt className="text-slate-500">Updated</dt><dd className="text-emerald-400">{syncCikResult.symbols_updated}</dd></div>
+              <div><dt className="text-slate-500">Already set</dt><dd className="text-slate-400">{syncCikResult.symbols_already_set}</dd></div>
+              <div><dt className="text-slate-500">Not found in SEC</dt><dd className="text-slate-400">{syncCikResult.symbols_not_found}</dd></div>
+            </dl>
+            {syncCikResult.errors.length > 0 && (
+              <div className="mt-3 max-h-24 overflow-y-auto rounded bg-slate-900/80 p-2 text-xs text-amber-300">
+                {syncCikResult.errors.slice(0, 5).map((e, i) => (
+                  <div key={i} className="break-all">{e}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
+      </Card>
+
+      {/* ── SEC Filing Classification (FMP catch-up) ────────────────────── */}
+      <Card className={`p-4 ${activeTab === "classification" ? "" : "hidden"}`}>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-lg font-semibold text-slate-100">SEC Filing Classification <span className="ml-2 text-xs font-normal text-slate-500">(FMP catch-up)</span></h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Fetches recent 8-K, 424B*, and 6-K filings via FMP for all DB symbols and classifies them.
+              Runs every 30 min as a catch-up safety net — the primary real-time signal is the EDGAR RSS poller
+              (every 2 min, scheduled automatically). Manual run uses a 30-day window.
               Results stored in <code className="rounded bg-slate-800 px-1 text-slate-300">sec_filing_classifications</code>.
-              Scheduled daily at 8:00 AM ET (7-day window). Manual run uses 30-day window for catch-up.
             </p>
           </div>
           <button
@@ -4047,6 +4130,8 @@ export default function AdminPage() {
             <option value="news_classify">news_classify</option>
             <option value="news_scout">news_scout</option>
             <option value="sec_filings_classify">sec_filings_classify</option>
+            <option value="edgar_rss_poll">edgar_rss_poll</option>
+            <option value="sync_cik_mappings">sync_cik_mappings</option>
             <option value="purge_job_logs">purge_job_logs</option>
           </select>
           <select

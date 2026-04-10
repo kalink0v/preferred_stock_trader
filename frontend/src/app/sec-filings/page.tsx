@@ -56,6 +56,7 @@ function SecFilingsPageContent() {
     accessToken,
     enabled: Boolean(accessToken),
     limit: 50,
+    refetchInterval: 120_000,
   });
 
   useEffect(() => {

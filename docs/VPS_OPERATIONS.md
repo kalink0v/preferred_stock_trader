@@ -1,6 +1,6 @@
 # VPS operations runbook
 
-> Last updated: April 2026 (env file verification; backend rebuild vs `git pull`; auth refresh troubleshooting)
+> Last updated: April 2026 (**Logs:** grep for `poll_edgar_rss`, `edgar_rss`, `sync_cik_mappings` when debugging EDGAR RSS or CIK backfill; see `JOBS_AND_SERVICES.md`. Env file verification; backend rebuild vs `git pull`; auth refresh troubleshooting)
 
 Day-to-day commands for operating **Preferred Stock Trader** on the production VPS (Docker Compose, Git, PostgreSQL, logs). This complements [DEPLOYMENT.md](./DEPLOYMENT.md) (first-time deploy, TLS bootstrap, scripts) and [ENV_REFERENCE.md](./ENV_REFERENCE.md) (environment variables).
 
@@ -205,6 +205,13 @@ Filter (ETF holdings jobs / scrapers):
 ```bash
 docker compose --env-file .env.prod -f docker-compose.prod.yml logs --tail 400 backend 2>&1 \
   | grep -iE 'fetch_etf|etf_holdings|ishares|invesco|first_trust|FMPService|NameError|ERROR|Traceback'
+```
+
+Filter (EDGAR RSS poller / CIK sync):
+
+```bash
+docker compose --env-file .env.prod -f docker-compose.prod.yml logs --tail 400 backend 2>&1 \
+  | grep -iE 'poll_edgar|edgar_rss|sync_cik|company_tickers|ERROR|Traceback'
 ```
 
 Recent window:

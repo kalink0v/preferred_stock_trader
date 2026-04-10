@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: April 2026 (**SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content`; admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; **admin securities:** `PUT /api/admin/securities/{symbol}` supports ticker rename (mixed-case preserved), duplicate symbol **409**; `DELETE /api/admin/securities/{symbol}` removes a security (child rows cascade); admin **49** routes; total **119** API routes: 116 router + 3 utility; dashboard router has 11 routes)
+> Last updated: April 2026 (**SEC latency / EDGAR RSS:** `POST /api/admin/sync-cik-mappings` backfills `securities.cik` from SEC `company_tickers.json` for EDGAR RSS filtering; scheduled jobs `poll_edgar_rss_2min` + `sync_cik_mappings_daily` log as `edgar_rss_poll` / `sync_cik_mappings`. **SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content`; admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; **admin securities:** `PUT /api/admin/securities/{symbol}` supports ticker rename (mixed-case preserved), duplicate symbol **409**; `DELETE /api/admin/securities/{symbol}` removes a security (child rows cascade); admin **50** routes; total **120** API routes: 117 router + 3 utility; dashboard router has 11 routes)
 
 All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
 
@@ -30,10 +30,10 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 12. [Yield Calculator (1 endpoint)](#yield-calculator)
 13. [Maps (1 endpoint)](#maps)
 14. [Groups (1 endpoint)](#groups)
-15. [Admin (49 endpoints)](#admin)
+15. [Admin (50 endpoints)](#admin)
 16. [Utility (3 endpoints)](#utility)
 
-**Total: 119 endpoints** (116 router + 3 utility)
+**Total: 120 endpoints** (117 router + 3 utility)
 
 ---
 
@@ -550,6 +550,8 @@ Returns `{ total, limit, offset, filings }` where each filing includes:
 
 The impact feed is served entirely from the `sec_filing_classifications` table and does not trigger any external SEC/FMP fetch.
 
+**Caching / UX:** Responses include `Cache-Control: max-age=60, stale-while-revalidate=30`. The Pro **SEC Filings** page (`/sec-filings`) also **refetches this endpoint every 120 seconds** client-side via `useSecImpactFeed` so new classifications appear shortly after the EDGAR RSS poller writes rows.
+
 ---
 
 ## Yield Calculator
@@ -648,6 +650,12 @@ All endpoints require admin role. Organized by functional area.
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/admin/data-quality` | Data quality dashboard: missing fields, stale prices, etc. |
+
+### CIK mappings (1 endpoint)
+
+| Method | Path | Description |
+|--------|------|-------------|
+| POST | `/api/admin/sync-cik-mappings` | Download SEC [`company_tickers.json`](https://www.sec.gov/files/company_tickers.json) and update `securities.cik` for every row with a `common_stock_symbol` that matches a ticker in the file. Idempotent for rows already correct. Blocks until complete; **409** if a sync is already running; **200** with `tickers_in_sec_file`, `symbols_checked`, `symbols_updated`, `symbols_already_set`, `symbols_not_found`, `errors`, `message`. Logs to `job_logs` as `sync_cik_mappings` / `manual`. Run once after deploy if CIKs are empty; also scheduled weekdays (see `JOBS_AND_SERVICES.md`). |
 
 ### ETF Holdings Admin (3 endpoints)
 

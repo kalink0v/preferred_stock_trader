@@ -85,7 +85,7 @@ SKIP_FORM_TYPES = frozenset({
     "SD",                                    # specialized disclosure (conflict minerals)
 })
 
-_INTER_CALL_DELAY = 1.5   # seconds between LLM calls
+_SEC_LLM_CONCURRENCY = 3  # max parallel LLM calls (same as news classifier)
 _LOOKBACK_DAYS = 2        # fetch filings from the last N days (scheduled runs)
                           # admin manual runs use 30-day lookback via override
 
@@ -112,7 +112,6 @@ async def classify_recent_sec_filings(
     *,
     session_maker: async_sessionmaker = job_session_maker,
     lookback_days: int = _LOOKBACK_DAYS,
-    inter_call_delay: float = _INTER_CALL_DELAY,
     symbol_limit: int | None = None,
 ) -> ClassifySecFilingsResult:
     """
@@ -193,25 +192,30 @@ async def classify_recent_sec_filings(
         result.filings_fetched, len(symbols),
     )
 
-    # ── Classify each filing (sequential — SEC HTTP + LLM calls must be paced) ─
+    result.symbols_processed = len(symbols)
+
+    # ── Pre-filter tuples to skip noise form types and already-known URLs ────
+    classifiable_tuples: list[tuple[str, str, str, object]] = []  # (sym, form_type, actual_form, filing)
     for sym, form_type, filing in all_filing_tuples:
-        result.symbols_processed = len(symbols)  # already fetched all
-        company = symbol_map[sym]
         url = _normalize_sec_url(filing.url)
         if not url:
             continue
-
-        # Skip form types with no useful signal
         actual_form = (filing.form_type or form_type).strip().upper()
         if actual_form in SKIP_FORM_TYPES:
             logger.debug("classify_sec_filings: skipping %s %s (noise form type)", sym, actual_form)
             continue
-
         if url in known_urls:
             result.filings_skipped_existing += 1
             continue
+        classifiable_tuples.append((sym, form_type, actual_form, filing))
 
-        # Use filing_date; fall back to accepted_date date portion
+    # ── Classify with semaphore-bounded concurrency ───────────────────────────
+    sem = asyncio.Semaphore(_SEC_LLM_CONCURRENCY)
+
+    async def _classify_one(sym: str, form_type: str, actual_form: str, filing: object) -> None:
+        company = symbol_map[sym]
+        url = _normalize_sec_url(filing.url)
+
         if filing.filing_date:
             filing_date_str = filing.filing_date.isoformat()
         elif filing.accepted_date:
@@ -219,142 +223,138 @@ async def classify_recent_sec_filings(
         else:
             filing_date_str = ""
 
-        try:
-            # Look up market context for this symbol (preferred stocks linked to parent)
-            mkt_ctx: str | None = None
-            if use_llm:
-                async with session_maker() as _ctx_session:
-                    mkt_ctx = await get_market_context_for_single_symbol(
-                        sym, session=_ctx_session
-                    )
-
-            cls = await classify_filing(
-                symbol=sym,
-                company=company,
-                form_type=actual_form,
-                filing_date=filing_date_str,
-                description="",
-                filing_url=url,
-                cik=filing.cik,
-                use_llm=use_llm,
-                market_context=mkt_ctx,
-            )
-
-            # 2C/2D: For high/medium filings that lack an AI summary (rule-only classifications),
-            # trigger a targeted LLM call to generate category-specific trader summaries.
-            # This ensures every actionable filing has rich AI analysis, not just generic rule reasons.
-            if (
-                use_llm
-                and cls.impact_level in ("high", "medium")
-                and not cls.ai_summary
-                and cls.filing_content
-            ):
-                try:
-                    summary_llm = await classify_sec_filing(
-                        company=company,
-                        form_type=actual_form,
-                        filing_date=filing_date_str,
-                        description=cls.impact_reason or "",
-                        filing_content=cls.filing_content,
-                        market_context=mkt_ctx,
-                        hint_category=cls.impact_category,
-                    )
-                    if summary_llm.ai_summary:
-                        # Merge summary fields; keep rule-based impact level/category intact
-                        from dataclasses import replace as _dc_replace
-                        cls = _dc_replace(
-                            cls,
-                            ai_summary=summary_llm.ai_summary,
-                            trader_action=summary_llm.trader_action or cls.trader_action,
-                            common_price_impact=summary_llm.common_price_impact or cls.common_price_impact,
-                            preferred_price_impact=summary_llm.preferred_price_impact or cls.preferred_price_impact,
-                            expected_price_move=summary_llm.expected_price_move if summary_llm.expected_price_move != "unknown" else cls.expected_price_move,
-                            classified_by=f"{cls.classified_by}+summary_llm",
-                            llm_used=True,
+        async with sem:
+            try:
+                mkt_ctx: str | None = None
+                if use_llm:
+                    async with session_maker() as _ctx_session:
+                        mkt_ctx = await get_market_context_for_single_symbol(
+                            sym, session=_ctx_session
                         )
-                        logger.debug(
-                            "classify_sec_filings: %s generated post-rule AI summary for %s/%s",
-                            sym, cls.impact_level, cls.impact_category,
+
+                cls = await classify_filing(
+                    symbol=sym,
+                    company=company,
+                    form_type=actual_form,
+                    filing_date=filing_date_str,
+                    description="",
+                    filing_url=url,
+                    cik=filing.cik,
+                    use_llm=use_llm,
+                    market_context=mkt_ctx,
+                )
+
+                # 2C/2D: For high/medium filings that lack an AI summary (rule-only classifications),
+                # trigger a targeted LLM call to generate category-specific trader summaries.
+                if (
+                    use_llm
+                    and cls.impact_level in ("high", "medium")
+                    and not cls.ai_summary
+                    and cls.filing_content
+                ):
+                    try:
+                        summary_llm = await classify_sec_filing(
+                            company=company,
+                            form_type=actual_form,
+                            filing_date=filing_date_str,
+                            description=cls.impact_reason or "",
+                            filing_content=cls.filing_content,
+                            market_context=mkt_ctx,
+                            hint_category=cls.impact_category,
                         )
-                    await asyncio.sleep(inter_call_delay)
-                except LLMTransientError as exc:
-                    logger.warning("classify_sec_filings: post-rule summary LLM failed for %s: %s", sym, exc)
+                        if summary_llm.ai_summary:
+                            from dataclasses import replace as _dc_replace
+                            cls = _dc_replace(
+                                cls,
+                                ai_summary=summary_llm.ai_summary,
+                                trader_action=summary_llm.trader_action or cls.trader_action,
+                                common_price_impact=summary_llm.common_price_impact or cls.common_price_impact,
+                                preferred_price_impact=summary_llm.preferred_price_impact or cls.preferred_price_impact,
+                                expected_price_move=summary_llm.expected_price_move if summary_llm.expected_price_move != "unknown" else cls.expected_price_move,
+                                classified_by=f"{cls.classified_by}+summary_llm",
+                                llm_used=True,
+                            )
+                            logger.debug(
+                                "classify_sec_filings: %s generated post-rule AI summary for %s/%s",
+                                sym, cls.impact_level, cls.impact_category,
+                            )
+                    except LLMTransientError as exc:
+                        logger.warning("classify_sec_filings: post-rule summary LLM failed for %s: %s", sym, exc)
 
-            # Populate filing_content_cache only for high/medium results
-            content_to_cache = cls.filing_content if cls.impact_level in ("high", "medium") else None
+                content_to_cache = cls.filing_content if cls.impact_level in ("high", "medium") else None
 
-            # Upsert into sec_filing_classifications
-            stmt = pg_insert(SecFilingClassification).values(
-                filing_url=url,
-                symbol=sym,
-                form_type=actual_form,
-                filing_date=filing_date_str or None,
-                impact_level=cls.impact_level,
-                impact_category=cls.impact_category,
-                impact_reason=cls.impact_reason,
-                affected_preferred_tickers=cls.affected_tickers or None,
-                expected_price_move=cls.expected_price_move,
-                matched_8k_items=cls.matched_8k_items or None,
-                keyword_score=cls.keyword_score,
-                matched_categories=cls.matched_categories or None,
-                classified_by=cls.classified_by,
-                classified_at=datetime.now(tz=timezone.utc),
-                filing_content_cache=content_to_cache or None,
-                ai_summary=cls.ai_summary or None,
-                trader_action=cls.trader_action or None,
-                common_price_impact=cls.common_price_impact or None,
-                preferred_price_impact=cls.preferred_price_impact or None,
-            ).on_conflict_do_update(
-                index_elements=["filing_url"],
-                set_={
-                    "impact_level": cls.impact_level,
-                    "impact_category": cls.impact_category,
-                    "impact_reason": cls.impact_reason,
-                    "classified_by": cls.classified_by,
-                    "classified_at": datetime.now(tz=timezone.utc),
-                    "filing_content_cache": content_to_cache or None,
-                    "ai_summary": cls.ai_summary or None,
-                    "trader_action": cls.trader_action or None,
-                    "common_price_impact": cls.common_price_impact or None,
-                    "preferred_price_impact": cls.preferred_price_impact or None,
-                },
-            )
+                stmt = pg_insert(SecFilingClassification).values(
+                    filing_url=url,
+                    symbol=sym,
+                    form_type=actual_form,
+                    filing_date=filing_date_str or None,
+                    impact_level=cls.impact_level,
+                    impact_category=cls.impact_category,
+                    impact_reason=cls.impact_reason,
+                    affected_preferred_tickers=cls.affected_tickers or None,
+                    expected_price_move=cls.expected_price_move,
+                    matched_8k_items=cls.matched_8k_items or None,
+                    keyword_score=cls.keyword_score,
+                    matched_categories=cls.matched_categories or None,
+                    classified_by=cls.classified_by,
+                    classified_at=datetime.now(tz=timezone.utc),
+                    filing_content_cache=content_to_cache or None,
+                    ai_summary=cls.ai_summary or None,
+                    trader_action=cls.trader_action or None,
+                    common_price_impact=cls.common_price_impact or None,
+                    preferred_price_impact=cls.preferred_price_impact or None,
+                ).on_conflict_do_update(
+                    index_elements=["filing_url"],
+                    set_={
+                        "impact_level": cls.impact_level,
+                        "impact_category": cls.impact_category,
+                        "impact_reason": cls.impact_reason,
+                        "classified_by": cls.classified_by,
+                        "classified_at": datetime.now(tz=timezone.utc),
+                        "filing_content_cache": content_to_cache or None,
+                        "ai_summary": cls.ai_summary or None,
+                        "trader_action": cls.trader_action or None,
+                        "common_price_impact": cls.common_price_impact or None,
+                        "preferred_price_impact": cls.preferred_price_impact or None,
+                    },
+                )
 
-            async with session_maker() as session:
-                await session.execute(stmt)
-                await session.commit()
+                async with session_maker() as session:
+                    await session.execute(stmt)
+                    await session.commit()
 
-            known_urls.add(url)
-            result.filings_classified += 1
+                known_urls.add(url)
+                result.filings_classified += 1
 
-            if cls.impact_level == "high":
-                result.high += 1
-            elif cls.impact_level == "medium":
-                result.medium += 1
-            else:
-                result.low += 1
+                if cls.impact_level == "high":
+                    result.high += 1
+                elif cls.impact_level == "medium":
+                    result.medium += 1
+                else:
+                    result.low += 1
 
-            # Track per-category counts and sample tickers
-            cat = cls.impact_category or "general"
-            result.category_counts[cat] = result.category_counts.get(cat, 0) + 1
-            samples = result.category_samples.setdefault(cat, [])
-            if len(samples) < 3 and sym not in samples:
-                samples.append(sym)
+                cat = cls.impact_category or "general"
+                result.category_counts[cat] = result.category_counts.get(cat, 0) + 1
+                samples = result.category_samples.setdefault(cat, [])
+                if len(samples) < 3 and sym not in samples:
+                    samples.append(sym)
 
-            logger.debug(
-                "classify_sec_filings: %s %s %s -> %s (%s)",
-                sym, form_type, filing_date_str,
-                cls.impact_level, cls.impact_category,
-            )
+                logger.debug(
+                    "classify_sec_filings: %s %s %s -> %s (%s)",
+                    sym, form_type, filing_date_str,
+                    cls.impact_level, cls.impact_category,
+                )
 
-            if cls.llm_used and inter_call_delay > 0:
-                await asyncio.sleep(inter_call_delay)
+            except Exception as exc:
+                result.errors += 1
+                msg = f"{sym}/{form_type}/{url}: {type(exc).__name__}: {exc}"
+                result.error_messages.append(msg)
+                logger.error("classify_sec_filings: %s", msg)
 
-        except Exception as exc:
-            result.errors += 1
-            msg = f"{sym}/{form_type}/{url}: {type(exc).__name__}: {exc}"
-            result.error_messages.append(msg)
-            logger.error("classify_sec_filings: %s", msg)
+    await asyncio.gather(*[
+        _classify_one(sym, ft, af, filing)
+        for sym, ft, af, filing in classifiable_tuples
+    ])
 
     logger.info(
         "classify_sec_filings: symbols=%d fetched=%d classified=%d skipped=%d "

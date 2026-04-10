@@ -1,6 +1,6 @@
 # Deployment
 
-> Last updated: April 2026 (`refresh_tokens` migration; auth refresh behavior aligned with docs)
+> Last updated: April 2026 (**Post-deploy:** optional **`POST /api/admin/sync-cik-mappings`** (or Admin → Classification → **Sync CIK Mappings**) to populate `securities.cik` so the EDGAR RSS poller can match issuers; see `JOBS_AND_SERVICES.md`. `refresh_tokens` migration; auth refresh behavior aligned with docs)
 
 How to run the application locally for development and how to deploy it to production on a single VPS with Docker Compose, Nginx, and Let's Encrypt.
 
@@ -187,6 +187,10 @@ Verify:
 curl -I https://your-domain.com/health
 curl -I https://your-domain.com/api/test
 ```
+
+### Optional: SEC CIK backfill (EDGAR RSS)
+
+The **`poll_edgar_rss_2min`** scheduler job filters new EDGAR Atom filings by **`securities.cik`**. If CIK columns are mostly empty after a fresh import, sign in as an **admin**, open **Admin → Classification**, and run **Sync CIK Mappings** once (or call **`POST /api/admin/sync-cik-mappings`** with a bearer token). This downloads SEC [`company_tickers.json`](https://www.sec.gov/files/company_tickers.json) and fills CIKs from `common_stock_symbol`. Details: `docs/JOBS_AND_SERVICES.md` (`sync_cik_mappings_daily`, `poll_edgar_rss_2min`).
 
 ### 6. Stripe Webhook (Production)
 

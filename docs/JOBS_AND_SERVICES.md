@@ -1,6 +1,6 @@
 ﻿# Jobs and Services
 
-> Last updated: April 2026 (**SEC classification improvements:** `sec_filing_classifier` strips XBRL preamble from fetched filing text before regex rules; high-impact **content_rule** matches (e.g. dividend suspension) are **LLM-confirmed** before returning `high`; `llm_classifier` uses canonical SEC/news `impact_category` lists, category-specific summary instructions (`hint_category`), and up to **4000** chars of content in prompts; `classify_sec_filings` job runs a **post-rule LLM summary** when impact is high/medium but `ai_summary` is empty, appending `+summary_llm` to `classified_by` when applicable. **Manual backfill:** `enrich_summaries` — `enrich_news_summaries` / `enrich_sec_summaries` — `POST /api/admin/news/enrich-summaries` and `POST /api/admin/sec-filings/enrich-summaries`, not scheduled. FMPService row: ETF holdings are scraper-only; **enhanced LLM summaries**: `article_fetcher` + `security_market_context`; `classify_news` and `classify_sec_filings` write `ai_summary`, `trader_action`, price-impact fields; `send_alert_emails` uses `/news/{id}` and `/sec/{id}` in templates; **press-release-only LLM scope** for `classify_news`.)
+> Last updated: April 2026 (**Sub-2-minute SEC signal:** `poll_edgar_rss.py` polls three EDGAR Atom feeds (8-K, 424B5, 6-K) every **2 minutes** on weekdays 6:00–20:59 ET, matches filings to `securities.cik`, classifies new rows immediately (no FMP fetch in the poller), logs as `edgar_rss_poll`. **`sync_cik_mappings.py`** downloads SEC `company_tickers.json` and fills `securities.cik` from `common_stock_symbol`; scheduled weekdays **6:30 AM** ET; manual `POST /api/admin/sync-cik-mappings`. **`classify_sec_filings.py`** FMP full-universe run remains every **30 min** as a catch-up; LLM work inside it uses **semaphore concurrency** (3 parallel) instead of fixed inter-call sleep. **News:** `fetch_news_5min` and `classify_news_5min` run every **2 minutes** (staggered :00/:01). **SEC classification improvements:** `sec_filing_classifier` strips XBRL preamble from fetched filing text before regex rules; high-impact **content_rule** matches are **LLM-confirmed** before returning `high`; `llm_classifier` uses canonical SEC/news `impact_category` lists, category-specific summary instructions (`hint_category`), and up to **4000** chars of content in prompts; `classify_sec_filings` job runs a **post-rule LLM summary** when impact is high/medium but `ai_summary` is empty, appending `+summary_llm` to `classified_by` when applicable. **Manual backfill:** `enrich_summaries` — `POST /api/admin/news/enrich-summaries` and `POST /api/admin/sec-filings/enrich-summaries`, not scheduled. FMPService row: ETF holdings are scraper-only; **enhanced LLM summaries**: `article_fetcher` + `security_market_context`; `classify_news` and `classify_sec_filings` write `ai_summary`, `trader_action`, price-impact fields; `send_alert_emails` uses `/news/{id}` and `/sec/{id}` in templates; **press-release-only LLM scope** for `classify_news`.)
 
 All scheduled background jobs and service modules in the backend. Jobs run via APScheduler (in-process, async). Services provide business logic and external API integration used by both jobs and route handlers.
 
@@ -20,15 +20,19 @@ All times are **Eastern Time (America/New_York)**. Jobs are registered in `backe
 | `fetch_earnings_daily` | Mon--Fri 7:00 AM | FMP key | 600s | Fetch earnings calendar, update EPS fields |
 | `fetch_dividends_daily` | Mon--Fri 7:30 AM | FMP key | 600s | Fetch latest dividends for all securities |
 | `fetch_prices_market_hours` | Mon--Fri every 5 min (:00) | FMP key | 300s | Fetch live prices (skips outside 9:30 AM--4:00 PM) |
-| `fetch_news_5min` | Every 5 min (:01) | FMP key | 300s | Fetch news articles from FMP (7 days/week) |
-| `classify_news_5min` | Every 5 min (:03) | LLM key | 300s | LLM-classify articles with keyword_score >= 3 |
+| `fetch_news_5min` | Every 2 min (`*/2`) | FMP key | 300s | Fetch news articles from FMP (7 days/week) |
+| `classify_news_5min` | Every 2 min (`1-59/2`) | LLM key | 300s | LLM-classify articles with keyword_score >= 3 (offset +1 min from news fetch) |
 | `scout_news_publishers_daily` | Mon--Fri 9:00 AM | FMP key | 300s | Discover and audit news publisher domains |
-| `classify_sec_filings_30min` | Mon--Fri 6--18h at :15/:45 | FMP key | 1200s | Fetch and classify recent SEC filings (8-K, 424B5) |
+| `classify_sec_filings_30min` | Mon--Fri 6--18h at :15/:45 | FMP key | 1200s | FMP full-universe fetch + classify recent SEC filings (catch-up safety net) |
+| `poll_edgar_rss_2min` | Mon--Fri 6--20h every 2 min | FMP key * | 90s | Poll 3 EDGAR Atom feeds; classify new filings for tracked CIKs (`edgar_rss_poll`) |
+| `sync_cik_mappings_daily` | Mon--Fri 6:30 AM | FMP key * | 60s | Refresh `securities.cik` from SEC `company_tickers.json` (`sync_cik_mappings`) |
 | `purge_job_logs_daily` | Daily 2:00 AM | Always | 60s | Delete job_logs entries older than 30 days |
 | `send_alert_emails_5min` | Every 5 min (:05) | RESEND key | 300s | Match classified news/SEC events to user prefs, send alert emails (see note below) |
 | `send_price_alerts_5min` | Mon--Fri 9--16h every 5 min (:02) | RESEND key | 300s | Check price alerts vs latest prices, send threshold breach emails |
 | `freshness_monitor_market` | Mon--Fri 9--16h every 15 min | Always | 30s | Check data staleness during market hours |
 | `freshness_monitor_hourly` | Every hour at :00 | Always | 30s | Check data staleness (off-hours) |
+
+\* **`poll_edgar_rss_2min`** and **`sync_cik_mappings_daily`** are registered in the same startup branch as other FMP-gated jobs when `FMP_API_KEY` is set, but **neither job calls the FMP API** — they use SEC EDGAR HTTP (`httpx`) and the SEC public `company_tickers.json` file only.
 
 ### Conditional Registration
 
@@ -36,7 +40,7 @@ Jobs are only registered when their required credentials are present at startup:
 
 | Condition | Jobs affected |
 |-----------|--------------|
-| `FMP_API_KEY` set | prices, dividends, earnings, news fetch, news scout, SEC filings classify |
+| `FMP_API_KEY` set | prices, dividends, earnings, news fetch, news scout, SEC filings classify (FMP catch-up), EDGAR RSS poll, CIK sync |
 | `LLM_API_KEY` set | news classify |
 | `QOL_USERNAME` + `QOL_PASSWORD` set | IPO scraper |
 | `RESEND_API_KEY` set | alert emails, price alerts |
@@ -59,13 +63,14 @@ Not registered in APScheduler — run after deploy to backfill legacy rows that 
 Jobs are staggered to avoid DB pool contention:
 
 ```
-:00  fetch_prices_market_hours
-:01  fetch_news_5min
-:02  send_price_alerts_5min
-:03  classify_news_5min
+:00  fetch_prices_market_hours (Mon--Fri); fetch_news_5min (even minutes)
+:01  classify_news_5min (odd minutes; +1 min after news fetch tick)
+:02  send_price_alerts_5min (market hours)
 :05  send_alert_emails_5min
-:15  classify_sec_filings_30min
+:15  classify_sec_filings_30min (Mon--Fri 6--18h)
+:30  sync_cik_mappings_daily (Mon--Fri 6:30 AM)
 :45  classify_sec_filings_30min
+*/2  poll_edgar_rss_2min (Mon--Fri 6--20h; every 2 min)
 ```
 
 ### Retry Strategy
@@ -79,6 +84,8 @@ Jobs are staggered to avoid DB pool contention:
 | News scout | 2 | 10s, 30s | `TransientAPIError` |
 | News classify | None (internal retries in LLM client) | -- | -- |
 | SEC filings classify | None (per-symbol error handling) | -- | -- |
+| EDGAR RSS poll | None (per-entry error handling) | -- | -- |
+| CIK sync | None | -- | -- |
 | ETF holdings | None | -- | -- |
 | IPO scraper | None | -- | -- |
 
@@ -147,6 +154,7 @@ Fetches upcoming earnings calendar, matches entries to parent common stocks in t
 
 Fetches latest news for all DB symbols, deduplicates by `source_url`, classifies publisher sections, and upserts articles.
 Symbol list: distinct `common_stock_symbol` when set, otherwise the preferred `symbol` (preferred-only issuers).
+Scheduled every **2 minutes** (job id remains `fetch_news_5min` for backward compatibility with overrides and job logs).
 
 ### classify_news_5min
 
@@ -156,7 +164,7 @@ Symbol list: distinct `common_stock_symbol` when set, otherwise the preferred `s
 | **Service** | `keyword_prefilter`, `llm_classifier`, `security_market_context` |
 | **Data flow** | `news_articles` (unclassified, keyword_score >= 3, **press_releases only**) → market context lookup → LLM → update impact fields + AI summary fields |
 
-Two-stage pipeline: keyword pre-filter scores articles (0 = noise, 1--2 = low, >= 3 = LLM candidate). **Only articles with `publisher_section = 'press_releases'`** are sent to the LLM — SeekingAlpha, analysis, YouTube, and other third-party opinion sources are excluded; they receive keyword scoring only and will not have `ai_summary` or `trader_action` set. For LLM candidates (press releases), the job looks up real-time market context (last price, par, accrued dividend, EPS, 52-week range) for all `tagged_symbols` via `security_market_context`, then sends the article with this context to the LLM. Output includes the standard impact fields plus: `ai_summary` (2–3 sentence trader summary), `trader_action` (sell/hold/watch/buy), `common_price_impact`, and `preferred_price_impact`.
+Two-stage pipeline: keyword pre-filter scores articles (0 = noise, 1--2 = low, >= 3 = LLM candidate). **Only articles with `publisher_section = 'press_releases'`** are sent to the LLM — SeekingAlpha, analysis, YouTube, and other third-party opinion sources are excluded; they receive keyword scoring only and will not have `ai_summary` or `trader_action` set. For LLM candidates (press releases), the job looks up real-time market context (last price, par, accrued dividend, EPS, 52-week range) for all `tagged_symbols` via `security_market_context`, then sends the article with this context to the LLM. Output includes the standard impact fields plus: `ai_summary` (2–3 sentence trader summary), `trader_action` (sell/hold/watch/buy), `common_price_impact`, and `preferred_price_impact`. Uses bounded **asyncio** concurrency (semaphore, 3 parallel LLM calls per batch). Scheduled every **2 minutes** at odd minutes (`1-59/2`) so it runs **one minute after** each `fetch_news_5min` tick (job id remains `classify_news_5min`).
 
 ### classify_sec_filings_30min
 
@@ -166,8 +174,29 @@ Two-stage pipeline: keyword pre-filter scores articles (0 = noise, 1--2 = low, >
 | **Service** | `sec_filing_classifier`, `FMPService`, `llm_classifier`, `security_market_context` |
 | **Data flow** | FMP SEC filings → SEC EDGAR (content fetch, first 50KB) → rules + LLM with market context → optional post-rule summary LLM → `sec_filing_classifications` table |
 
-Multi-stage pipeline: fetch recent filings from FMP, filter big-bank MTN noise, apply 8-K item rules, fetch first **50KB** from SEC EDGAR for content analysis. Fetched HTML is cleaned with **XBRL preamble stripping** (human-readable anchor + namespace residue removal) before regex event detection, reducing false positives from taxonomy text. High-impact **content_rule** paths call the LLM to **confirm** the proposed category before persisting. For high/medium results where `classify_filing` still returned an empty `ai_summary` (rule-only path), the job issues an additional `classify_sec_filing` call with **`hint_category`** set to the rule category so the model uses category-specific extraction instructions; successful backfills merge summary fields and may append `+summary_llm` to `classified_by`. Up to **10,000** cleaned chars may be stored in `filing_content_cache`. Market context is looked up via `security_market_context` before LLM calls when an API key is present.
+**Catch-up / full-universe scan:** fetch recent filings from FMP for every tracked symbol (multi-day lookback), filter big-bank MTN noise, apply 8-K item rules, fetch first **50KB** from SEC EDGAR for content analysis. Fetched HTML is cleaned with **XBRL preamble stripping** (human-readable anchor + namespace residue removal) before regex event detection, reducing false positives from taxonomy text. High-impact **content_rule** paths call the LLM to **confirm** the proposed category before persisting. For high/medium results where `classify_filing` still returned an empty `ai_summary` (rule-only path), the job issues an additional `classify_sec_filing` call with **`hint_category`** set to the rule category so the model uses category-specific extraction instructions; successful backfills merge summary fields and may append `+summary_llm` to `classified_by`. Up to **10,000** cleaned chars may be stored in `filing_content_cache`. Market context is looked up via `security_market_context` before LLM calls when an API key is present.
 Filings are queried per distinct `common_stock_symbol` when set, otherwise per preferred `symbol`.
+**Primary low-latency path** for new filings is **`poll_edgar_rss_2min`** (EDGAR Atom feeds, no FMP listing step). This job remains a **safety net** for anything missed during downtime or edge cases. Classification work is **concurrent** across pending filings (semaphore, 3 parallel) rather than a fixed delay between LLM calls.
+
+### poll_edgar_rss_2min
+
+| | |
+|---|---|
+| **File** | `backend/jobs/poll_edgar_rss.py` |
+| **Service** | `sec_filing_classifier`, `llm_classifier` (post-rule summary path mirrors `classify_sec_filings`) |
+| **Data flow** | SEC Atom feeds (8-K, 424B5, 6-K) → parse CIK + filing URL → match `securities.cik` → `classify_filing` → upsert `sec_filing_classifications` |
+
+Polls three EDGAR “current filings” Atom endpoints concurrently. Each Atom entry’s **CIK** and canonical **`filing_url`** (dedupe key) come from the **`link` href** pointing at `/Archives/edgar/data/...`; the **`id`** element is a SEC URN for the accession number only — if job metrics show successful fetches but **`entries_parsed` stays 0**, the feed shape likely drifted from this expectation. Entries are filtered to CIKs present on `securities.cik` (populate via **`sync_cik_mappings`** or manual data). Already-seen `filing_url` values are skipped. New rows run the same classifier stack as the FMP job, with semaphore-bounded concurrency for multiple new filings in one tick. Logs as **`edgar_rss_poll`** in `job_logs`. Does **not** call FMP.
+
+### sync_cik_mappings_daily
+
+| | |
+|---|---|
+| **File** | `backend/jobs/sync_cik_mappings.py` |
+| **Service** | — (httpx GET of SEC JSON + SQLAlchemy updates) |
+| **Data flow** | `https://www.sec.gov/files/company_tickers.json` → match tickers to `securities.common_stock_symbol` → set `securities.cik` |
+
+One HTTPS GET (~500 KB JSON), then bulk updates for rows whose parent common ticker appears in the SEC file. Idempotent when CIKs already match. Logs as **`sync_cik_mappings`**. Manual trigger: **`POST /api/admin/sync-cik-mappings`** (admin UI: Classification tab). Run once after deploy if `cik` is mostly null.
 
 ### fetch_etf_holdings_daily
 
@@ -240,7 +269,7 @@ Checks data freshness for prices, dividends, benchmarks, and other sources. Send
 |---|---|
 | **File** | `backend/jobs/fmp_parent_symbols.py` |
 | **Purpose** | `load_fmp_query_symbols()` returns distinct tickers for FMP news and SEC filing jobs: use `common_stock_symbol` when present, otherwise the preferred `symbol`. Values are normalized with `FMPService._primary_fmp_symbol` so preferred tickers match FMP (e.g. `PRIFpJ` → `PRIF-PJ`). |
-| **Used by** | `fetch_news.py`, `scout_news_publishers.py`, `classify_sec_filings.py` |
+| **Used by** | `fetch_news.py`, `scout_news_publishers.py`, `classify_sec_filings.py` (FMP symbol list). **`poll_edgar_rss.py`** does not call this helper — it matches filings by **`securities.cik`** after CIK backfill. |
 
 **Local QA:** `python scripts/test.py` from `backend/` (requires `DATABASE_URL`, `FMP_API_KEY`) prints FMP news and SEC results for active securities with NULL common.
 

@@ -23,6 +23,8 @@ from apscheduler.triggers.cron import CronTrigger
 from jobs.classify_news import classify_unprocessed_news
 from jobs.scrape_ipo_listings import scrape_ipo_listings
 from jobs.classify_sec_filings import classify_recent_sec_filings
+from jobs.poll_edgar_rss import poll_edgar_rss
+from jobs.sync_cik_mappings import sync_cik_mappings
 from jobs.send_alert_emails import send_alert_emails
 from jobs.send_price_alerts import send_price_alerts
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
@@ -52,6 +54,8 @@ _JOB_TIMEOUTS: dict[str, float] = {
     "news_scout": 300.0,
     "news_classify": 300.0,
     "sec_filings_classify": 1200.0,
+    "edgar_rss_poll": 90.0,
+    "sync_cik_mappings": 60.0,
     "etf_holdings_fetch": 600.0,
     "job_log_purge": 60.0,
     "freshness_monitor": 30.0,
@@ -505,6 +509,98 @@ async def run_scheduled_news_classify() -> None:
     )
 
 
+async def run_scheduled_edgar_rss_poll() -> None:
+    """
+    Poll EDGAR Atom feeds and classify any new filings from tracked issuers.
+
+    Runs every 2 minutes during extended market hours (Mon-Fri 6AM-8PM ET).
+    No FMP calls — only 3 lightweight EDGAR HTTP requests per run.
+    """
+    t0 = _time.monotonic()
+    try:
+        result = await _with_timeout(poll_edgar_rss(), "edgar_rss_poll")
+    except asyncio.TimeoutError:
+        await job_log.record("edgar_rss_poll", "scheduled", "error", {}, error_message="Job timed out")
+        return
+    except Exception as exc:
+        await job_log.record("edgar_rss_poll", "scheduled", "error", {}, error_message=str(exc))
+        raise
+    duration_ms = int((_time.monotonic() - t0) * 1000)
+    logger.info(
+        "Scheduled EDGAR RSS poll completed: feeds=%d entries=%d matched=%d skipped=%d "
+        "classified=%d high=%d medium=%d low=%d errors=%d",
+        result.feeds_fetched,
+        result.entries_parsed,
+        result.entries_matched_cik,
+        result.entries_skipped_existing,
+        result.filings_classified,
+        result.high,
+        result.medium,
+        result.low,
+        result.errors,
+    )
+    if result.error_messages:
+        logger.warning(
+            "Scheduled EDGAR RSS poll had %d errors (sample=%s)",
+            result.errors,
+            result.error_messages[:3],
+        )
+    await job_log.record(
+        "edgar_rss_poll", "scheduled",
+        "error" if result.errors else "ok",
+        {
+            "feeds": result.feeds_fetched,
+            "entries": result.entries_parsed,
+            "matched": result.entries_matched_cik,
+            "skipped_existing": result.entries_skipped_existing,
+            "classified": result.filings_classified,
+            "high": result.high,
+            "medium": result.medium,
+            "low": result.low,
+            "errors": result.errors,
+        },
+        duration_ms=duration_ms,
+        error_message=result.error_messages[0] if result.error_messages else None,
+    )
+
+
+async def run_scheduled_sync_cik_mappings() -> None:
+    """Daily job to refresh securities.cik from SEC's company_tickers.json."""
+    t0 = _time.monotonic()
+    try:
+        result = await _with_timeout(sync_cik_mappings(), "sync_cik_mappings")
+    except asyncio.TimeoutError:
+        await job_log.record("sync_cik_mappings", "scheduled", "error", {}, error_message="Job timed out")
+        return
+    except Exception as exc:
+        await job_log.record("sync_cik_mappings", "scheduled", "error", {}, error_message=str(exc))
+        raise
+    duration_ms = int((_time.monotonic() - t0) * 1000)
+    logger.info(
+        "Scheduled CIK sync completed: sec_tickers=%d checked=%d updated=%d already_set=%d not_found=%d errors=%d",
+        result.tickers_in_sec_file,
+        result.symbols_checked,
+        result.symbols_updated,
+        result.symbols_already_set,
+        result.symbols_not_found,
+        len(result.errors),
+    )
+    await job_log.record(
+        "sync_cik_mappings", "scheduled",
+        "error" if result.errors else "ok",
+        {
+            "sec_tickers": result.tickers_in_sec_file,
+            "checked": result.symbols_checked,
+            "updated": result.symbols_updated,
+            "already_set": result.symbols_already_set,
+            "not_found": result.symbols_not_found,
+            "errors": len(result.errors),
+        },
+        duration_ms=duration_ms,
+        error_message=result.errors[0] if result.errors else None,
+    )
+
+
 async def run_scheduled_sec_filings_classify() -> None:
     """
     Fetch and classify recent SEC filings (8-K, 424B5) for all DB symbols.
@@ -917,10 +1013,10 @@ def start_scheduler() -> None:
             max_instances=1,
             misfire_grace_time=600,
         )
-        # News fetch: every 5 minutes (offset +1 min from price fetch), 7 days/week
+        # News fetch: every 2 minutes, 7 days/week
         _scheduler.add_job(
             run_scheduled_news_fetch,
-            trigger=CronTrigger(minute="1-59/5", timezone=EASTERN_TZ),
+            trigger=CronTrigger(minute="*/2", timezone=EASTERN_TZ),
             id="fetch_news_5min",
             replace_existing=True,
             coalesce=True,
@@ -937,14 +1033,37 @@ def start_scheduler() -> None:
             max_instances=1,
             misfire_grace_time=300,
         )
-        # SEC filing classification: every 30 min Mon-Fri during market hours (6 AM–6 PM ET).
-        # Offset to :15/:45 to avoid colliding with price_fetch (:00/:05) and news_fetch (:01/:06).
+        # SEC filing classification (FMP catch-up): every 30 min Mon-Fri 6AM-6PM ET.
+        # Kept as safety net for any filings missed by the EDGAR RSS poller.
         _scheduler.add_job(
             run_scheduled_sec_filings_classify,
             trigger=CronTrigger(
                 day_of_week="mon-fri", hour="6-18", minute="15,45", timezone=EASTERN_TZ
             ),
             id="classify_sec_filings_30min",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=600,
+        )
+        # EDGAR RSS poller: every 2 min Mon-Fri extended hours (6AM-8PM ET).
+        # Primary real-time SEC signal — 3 HTTP requests per run, no FMP quota used.
+        _scheduler.add_job(
+            run_scheduled_edgar_rss_poll,
+            trigger=CronTrigger(
+                day_of_week="mon-fri", hour="6-20", minute="*/2", timezone=EASTERN_TZ
+            ),
+            id="poll_edgar_rss_2min",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=60,
+        )
+        # CIK mapping sync: daily at 6:30 AM ET (before RSS poller's first market-hours run).
+        _scheduler.add_job(
+            run_scheduled_sync_cik_mappings,
+            trigger=CronTrigger(day_of_week="mon-fri", hour=6, minute=30, timezone=EASTERN_TZ),
+            id="sync_cik_mappings_daily",
             replace_existing=True,
             coalesce=True,
             max_instances=1,
@@ -981,12 +1100,11 @@ def start_scheduler() -> None:
         misfire_grace_time=600,
     )
 
-    # News LLM classification: every 5 min offset by +3 min from price_fetch and
-    # +2 min from news_fetch to avoid DB pool contention.
+    # News LLM classification: every 2 min offset by +1 min from news_fetch.
     if _has_llm_api_key():
         _scheduler.add_job(
             run_scheduled_news_classify,
-            trigger=CronTrigger(minute="3-59/5", timezone=EASTERN_TZ),
+            trigger=CronTrigger(minute="1-59/2", timezone=EASTERN_TZ),
             id="classify_news_5min",
             replace_existing=True,
             coalesce=True,
@@ -1031,11 +1149,13 @@ def start_scheduler() -> None:
         "fetch_earnings_daily at 7:00 AM ET weekdays, "
         "fetch_prices_market_hours every 5 min at :00 (market-hours guarded), "
         "fetch_dividends_daily at 7:30 AM ET weekdays, "
-        "fetch_news_5min every 5 min at :01 (7 days/week), "
+        "fetch_news_5min every 2 min (7 days/week), "
         "scout_news_publishers_daily at 09:00 ET weekdays, "
-        "classify_sec_filings_30min at :15/:45 Mon-Fri 6AM-6PM ET. "
+        "classify_sec_filings_30min at :15/:45 Mon-Fri 6AM-6PM ET (catch-up), "
+        "poll_edgar_rss_2min every 2 min Mon-Fri 6AM-8PM ET (primary), "
+        "sync_cik_mappings_daily at 6:30 AM ET weekdays. "
     ) if has_fmp_key else "(FMP jobs disabled — no FMP_API_KEY) "
-    llm_job = "classify_news_5min every 5 min at :03 (offset +3 min). " if _has_llm_api_key() else "(LLM classify disabled — no LLM_API_KEY) "
+    llm_job = "classify_news_5min every 2 min (offset +1 min from news_fetch). " if _has_llm_api_key() else "(LLM classify disabled — no LLM_API_KEY) "
     qol_job = "scrape_ipo_listings_daily at 08:00 AM ET weekdays. " if has_qol else "(QOL IPO scraper disabled — no QOL credentials) "
     email_job = "send_alert_emails every 5 min at :05, send_price_alerts every 5 min at :02 (market hours). " if _has_resend_api_key() else "(Alert emails disabled — no RESEND_API_KEY) "
     logger.info(

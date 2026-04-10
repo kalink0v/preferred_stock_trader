@@ -1,6 +1,6 @@
 # Architecture
 
-> Last updated: April 2026 (**AI classification pipeline:** `sec_filing_classifier` strips XBRL boilerplate before content rules; high-impact regex hits are LLM-confirmed; `llm_classifier` enforces canonical `impact_category` sets for SEC and news, optional category-specific summary prompts (`hint_category`), and up to 4k chars of content in prompts; `classify_sec_filings` job backfills `ai_summary` for high/medium rule-only rows via a second LLM pass. ETF holdings: 5 scrapers-only PFF PGX FPE PGF VRP. Auth: single-flight refresh via NextAuth JWT callback, SessionProvider `refetchInterval`. **Enhanced LLM summaries:** `article_fetcher` + `security_market_context`, `ai_summary` / trader-action / price-impact fields on news and SEC tables, alert email templates. Public detail pages: `filing_excerpt`, article content section, classification method badges. **Admin securities:** rename ticker via `PUT /api/admin/securities/{symbol}` with mixed-case preserved; `DELETE /api/admin/securities/{symbol}`; duplicate ticker **409**.)
+> Last updated: April 2026 (**SEC filing latency:** EDGAR Atom **`poll_edgar_rss`** (every 2 min weekdays) is the primary classifier path for new 8-K / 424B5 / 6-K filings; **`sync_cik_mappings`** fills `securities.cik` from SEC `company_tickers.json`. FMP-based **`classify_sec_filings`** remains a 30 min catch-up. News fetch + LLM classify run every **2 min** (staggered). **`classify_sec_filings`** uses semaphore LLM concurrency (3). **AI classification pipeline:** `sec_filing_classifier` strips XBRL boilerplate before content rules; high-impact regex hits are LLM-confirmed; `llm_classifier` enforces canonical `impact_category` sets for SEC and news, optional category-specific summary prompts (`hint_category`), and up to 4k chars of content in prompts; post-rule summary LLM for high/medium rule-only rows. ETF holdings: 5 scrapers-only PFF PGX FPE PGF VRP. Auth: single-flight refresh via NextAuth JWT callback, SessionProvider `refetchInterval`. **Enhanced LLM summaries:** `article_fetcher` + `security_market_context`, `ai_summary` / trader-action / price-impact fields on news and SEC tables, alert email templates. Public detail pages: `filing_excerpt`, article content section, classification method badges. **Admin:** `POST /api/admin/sync-cik-mappings`; securities rename via `PUT /api/admin/securities/{symbol}` with mixed-case preserved; `DELETE /api/admin/securities/{symbol}`; duplicate ticker **409**.)
 
 Preferred Stock Trader is a full-stack web application for screening, analyzing, and tracking preferred stocks and baby bonds. This document describes how the system is built and how the pieces fit together.
 
@@ -44,7 +44,7 @@ graph TB
     subgraph "Backend (FastAPI)"
         API[FastAPI Routers<br/>16 modules — see API_REFERENCE.md]
         Auth[JWT Verification<br/>+ Tier Gating]
-        Scheduler[APScheduler<br/>up to ~15 cron jobs]
+        Scheduler[APScheduler<br/>~18 cron jobs]
         Services[23 Service Modules]
     end
 
@@ -146,7 +146,7 @@ graph TB
 │   │   ├── maps.py                 # 1 endpoint: treemap data (no auth)
 │   │   ├── groups.py               # 1 endpoint: grouping data (no auth)
 │   │   ├── price_alerts.py         # 4 endpoints: CRUD price alerts (Pro)
-│   │   └── admin.py                # 48 endpoints: full admin CRUD + job control + email log
+│   │   └── admin.py                # 50 endpoints: full admin CRUD + job control + email log + CIK sync
 │   │
 │   ├── services/                   # Business logic + external API clients
 │   │   ├── fmp_service.py          # FMP Cloud: prices, dividends, earnings, news
@@ -179,13 +179,15 @@ graph TB
 │   │   ├── fetch_prices.py         # Every 5 min (market hours)
 │   │   ├── fetch_dividends.py      # Daily 7:30 AM ET
 │   │   ├── fetch_earnings.py       # Daily 7:00 AM ET
-│   │   ├── fetch_news.py           # Every 5 min
+│   │   ├── fetch_news.py           # Every 2 min
 │   │   ├── fmp_parent_symbols.py   # COALESCE(common, preferred) FMP symbol list for news/SEC jobs
+│   │   ├── poll_edgar_rss.py       # EDGAR Atom RSS poll (2 min weekdays; primary SEC classifier path)
+│   │   ├── sync_cik_mappings.py    # SEC company_tickers.json → securities.cik (daily + manual)
 │   │   ├── fetch_etf_holdings.py   # Daily 9:00 AM ET (weekdays)
 │   │   ├── dedupe_pff_etf_holdings.py # PFF duplicate rows per snapshot (weekdays, after holdings fetch)
 │   │   ├── fetch_benchmarks.py     # Rates from FRED
-│   │   ├── classify_news.py        # Every 5 min (LLM classification)
-│   │   ├── classify_sec_filings.py # Every 30 min (market hours)
+│   │   ├── classify_news.py        # Every 2 min (LLM classification)
+│   │   ├── classify_sec_filings.py # Every 30 min FMP catch-up (market hours); concurrent LLM
 │   │   ├── enrich_summaries.py     # Manual admin: backfill ai_summary on legacy high/medium rows
 │   │   ├── scout_news_publishers.py# Daily 9:00 AM ET
 │   │   ├── scrape_ipo_listings.py  # Daily 8:00 AM ET
@@ -271,7 +273,8 @@ graph TB
 │   │   │       └── StatDisplay.tsx
 │   │   │
 │   │   ├── hooks/
-│   │   │   └── useSubscription.ts  # Client-side tier check with grace period
+│   │   │   ├── useSubscription.ts  # Client-side tier check with grace period
+│   │   │   └── useSecImpactFeed.ts # SEC impact feed + optional refetch interval (sec-filings page)
 │   │   │
 │   │   ├── lib/
 │   │   │   ├── apiClient.ts        # Typed fetch wrappers (apiGet, apiPost)
@@ -394,9 +397,10 @@ graph LR
     subgraph "Scheduler Jobs"
         FP[fetch_prices<br/>5 min]
         FD[fetch_dividends<br/>daily]
-        FN[fetch_news<br/>5 min]
-        CN[classify_news<br/>5 min]
-        CF[classify_sec_filings<br/>30 min]
+        FN[fetch_news<br/>2 min]
+        CN[classify_news<br/>2 min]
+        RSS[poll_edgar_rss<br/>2 min]
+        CF[classify_sec_filings<br/>30 min FMP]
         FE2[fetch_etf_holdings<br/>daily]
         FB[fetch_benchmarks<br/>via FRED]
     end
@@ -415,6 +419,7 @@ graph LR
     FMP --> FD --> Dividends
     FMP --> FN --> News
     News --> CN --> News
+    SEC --> RSS --> Filings
     SEC --> CF --> Filings
     Scrapers --> FE2 --> ETF
     FRED --> FB --> Rates

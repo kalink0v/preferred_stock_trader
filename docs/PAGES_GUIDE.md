@@ -1,6 +1,6 @@
 ﻿# Pages Guide
 
-> Last updated: April 2026 (**SEC/news detail UX:** `/news/[id]` shows collapsible **Press Release Content** when `article_content` is present and a **classification method** badge (AI vs rule-based) from `classified_by`; `/sec/[id]` shows collapsible **Filing Excerpt** from `filing_excerpt` and the same classification badge. **Routing:** classified news → `/news/[id]` when `impact_level` is set; SEC rows → `/sec/[id]` when `classification_id` is returned; chart-marker popovers → internal detail pages; **admin:** Enrich News/SEC Summary backfill; **Securities tab:** ticker rename (mixed-case), delete, API error details. Also: ETF Flows widget; ETF Holdings search/tabs/chart/digest/changelog; idle session refresh; public `/maps`, `/groups`, `/screener`, `/security`; press-release-only LLM for news — SeekingAlpha/analysis lack `ai_summary`.)
+> Last updated: April 2026 (**SEC filings page:** `/sec-filings` global impact feed auto-refetches every **2 minutes** via `useSecImpactFeed` (`refetchInterval: 120_000`) while the tab is open (backend `GET /api/sec-filings/impact-feed` remains `Cache-Control: max-age=60`). **Admin:** **Sync CIK Mappings** card + **`POST /api/admin/sync-cik-mappings`**; SEC Filing Classify card documents FMP catch-up vs EDGAR RSS primary path; job log filters include `edgar_rss_poll` / `sync_cik_mappings`. **SEC/news detail UX:** `/news/[id]` shows collapsible **Press Release Content** when `article_content` is present and a **classification method** badge (AI vs rule-based) from `classified_by`; `/sec/[id]` shows collapsible **Filing Excerpt** from `filing_excerpt` and the same classification badge. **Routing:** classified news → `/news/[id]` when `impact_level` is set; SEC rows → `/sec/[id]` when `classification_id` is returned; chart-marker popovers → internal detail pages; **admin:** Enrich News/SEC Summary backfill; **Securities tab:** ticker rename (mixed-case), delete, API error details. Also: ETF Flows widget; ETF Holdings search/tabs/chart/digest/changelog; idle session refresh; public `/maps`, `/groups`, `/screener`, `/security`; press-release-only LLM for news — SeekingAlpha/analysis lack `ai_summary`.)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -390,10 +390,10 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 
 The header includes a link to **Profile → Notifications** (`/profile?tab=notifications`) for email alert settings.
 
-**Key components:** `PaywallOverlay`, `PageHeader`, `ProfileNotificationSettingsLink`, `SecFilingsTable`, `Card`, `Badge`, `Table`, `Input`, `Select`, `Button`, `EmptyState`
+**Key components:** `PaywallOverlay`, `PageHeader`, `ProfileNotificationSettingsLink`, `SecFilingsTable`, `useSecImpactFeed` (impact feed with **120s refetch interval**), `Card`, `Badge`, `Table`, `Input`, `Select`, `Button`, `EmptyState`
 
 **Page structure:**
-- **Market impact feed** — global latest medium/high impact filings, newest first
+- **Market impact feed** — global latest medium/high impact filings, newest first; **polls every 2 minutes** in the browser so new classifications appear without a manual refresh (aligned with backend RSS + cache TTL).
 - **Company search** — existing issuer-specific lookup by ticker and optional form type
 
 **Backend endpoints:**
@@ -515,13 +515,13 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 |---|---|
 | **File** | `frontend/src/app/admin/page.tsx` |
 | **Tier** | Admin (middleware + RequireAdmin component) |
-| **Purpose** | Tabbed admin interface for managing securities, credit ratings, data quality, ETF holdings, news classification, SEC filing classification (including **Enrich News Summaries** and **Enrich SEC Summaries** backfill jobs for legacy rows missing `ai_summary`), job triggers, scheduler control, job logs, and user management. |
+| **Purpose** | Tabbed admin interface for managing securities, credit ratings, data quality, ETF holdings, news classification, SEC filing classification (including **Sync CIK Mappings** from SEC `company_tickers.json`, **Enrich News Summaries** and **Enrich SEC Summaries** backfill jobs for legacy rows missing `ai_summary`), job triggers, scheduler control, job logs, and user management. |
 
-**System Overview tab:** Table of all APScheduler jobs (cron, next run, last job-log result, Pause / Run Now / Edit schedule). Job `dedupe_pff_etf_holdings_weekdays` includes an extra **Run (sync)** action that calls `POST /api/admin/etf-holdings/dedupe-pff` and shows row counts inline.
+**System Overview tab:** Table of all APScheduler jobs (cron, next run, last job-log result, Pause / Run Now / Edit schedule). Job `dedupe_pff_etf_holdings_weekdays` includes an extra **Run (sync)** action that calls `POST /api/admin/etf-holdings/dedupe-pff` and shows row counts inline. New jobs: **`poll_edgar_rss_2min`**, **`sync_cik_mappings_daily`** (see `JOBS_AND_SERVICES.md`).
 
 **Key components:** `RequireAdmin`, `AdminTabBar`, `Card`, `Table`, `Button`, `Input`, `Select`, `Textarea`, `Badge`, `SectionHeading`
 
-**Backend endpoints:** Extensive use of `/api/admin/*` — see [API Reference](API_REFERENCE.md#admin) for the current list (49 admin endpoints).
+**Backend endpoints:** Extensive use of `/api/admin/*` — see [API Reference](API_REFERENCE.md#admin) for the current list (**50** admin endpoints).
 
 **Securities tab (order on page):** **Create Security** (new row) → **Load Security** (search/load active symbol; load input uppercases for quick entry) → **Security Field Corrections** (includes **Symbol (Ticker)** for rename; **mixed-case preserved**, e.g. `NEEpV`, so downstream price/chart providers match the stored ticker) → **Data Quality Dashboard**. **Danger zone** under Load Security: **Delete Security** (confirmation, then `DELETE /api/admin/securities/{symbol}`; cascades). Save errors surface the API `detail` text when present (e.g. duplicate symbol rename → `Symbol 'TICKER' is already in use.`).
 

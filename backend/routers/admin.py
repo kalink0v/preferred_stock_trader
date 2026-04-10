@@ -26,6 +26,7 @@ from jobs.backfill_dividends import backfill_dividend_history
 from jobs.backfill_price_history import backfill_price_history_52w
 from jobs.classify_news import classify_unprocessed_news
 from jobs.classify_sec_filings import classify_recent_sec_filings
+from jobs.sync_cik_mappings import sync_cik_mappings
 from jobs.enrich_summaries import enrich_news_summaries, enrich_sec_summaries
 from jobs.dedupe_pff_etf_holdings import dedupe_pff_etf_holdings
 from jobs.fetch_benchmarks import fetch_and_store_benchmark_rates
@@ -80,6 +81,7 @@ _earnings_fetch_running: bool = False
 _pff_holdings_dedupe_running: bool = False
 _news_enrich_running: bool = False
 _sec_enrich_running: bool = False
+_sync_cik_running: bool = False
 
 
 def _expected_data_date(today: date) -> date:
@@ -1619,6 +1621,70 @@ async def trigger_sec_enrich_summaries(
         )
     finally:
         _sec_enrich_running = False
+
+
+# ---------------------------------------------------------------------------
+# CIK mapping sync
+# ---------------------------------------------------------------------------
+
+class SyncCikMappingsResponse(BaseModel):
+    tickers_in_sec_file: int
+    symbols_checked: int
+    symbols_updated: int
+    symbols_already_set: int
+    symbols_not_found: int
+    errors: list[str]
+    message: str
+
+
+@router.post("/sync-cik-mappings", response_model=SyncCikMappingsResponse)
+async def trigger_sync_cik_mappings(
+    _: None = Depends(require_admin),
+) -> SyncCikMappingsResponse:
+    """
+    Download SEC company_tickers.json and update securities.cik for all matched symbols.
+
+    Safe to run multiple times — updates are idempotent. Returns 409 if already running.
+    """
+    global _sync_cik_running
+    if _sync_cik_running:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="CIK sync is already running.",
+        )
+    _sync_cik_running = True
+    t0 = _time.monotonic()
+    try:
+        result = await sync_cik_mappings()
+        duration_ms = int((_time.monotonic() - t0) * 1000)
+        await job_log.record(
+            "sync_cik_mappings", "manual",
+            "error" if result.errors else "ok",
+            {
+                "sec_tickers": result.tickers_in_sec_file,
+                "checked": result.symbols_checked,
+                "updated": result.symbols_updated,
+                "already_set": result.symbols_already_set,
+                "not_found": result.symbols_not_found,
+                "errors": len(result.errors),
+            },
+            duration_ms=duration_ms,
+            error_message=result.errors[0] if result.errors else None,
+        )
+        return SyncCikMappingsResponse(
+            tickers_in_sec_file=result.tickers_in_sec_file,
+            symbols_checked=result.symbols_checked,
+            symbols_updated=result.symbols_updated,
+            symbols_already_set=result.symbols_already_set,
+            symbols_not_found=result.symbols_not_found,
+            errors=result.errors[:20],
+            message=(
+                f"Updated {result.symbols_updated} CIK(s) from {result.tickers_in_sec_file} SEC tickers "
+                f"in {duration_ms / 1000:.1f}s"
+            ),
+        )
+    finally:
+        _sync_cik_running = False
 
 
 # ---------------------------------------------------------------------------
