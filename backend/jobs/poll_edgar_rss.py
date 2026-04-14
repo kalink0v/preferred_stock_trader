@@ -36,6 +36,7 @@ _EDGAR_ATOM_FEEDS = [
     "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&count=40&output=atom",
     "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=424B5&count=40&output=atom",
     "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=6-K&count=40&output=atom",
+    "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=S-3&count=40&output=atom",
 ]
 
 _ATOM_NS = "http://www.w3.org/2005/Atom"

@@ -145,6 +145,29 @@ _COMMON_EQUITY_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Dividend Reinvestment / Stock Purchase Plan prospectus — LOW.
+# DRIPs are mechanical reinvestment vehicles: no new capital raise, trivial share
+# counts, and zero impact on preferred dividend coverage or redemption risk.
+_DRIP_RE = re.compile(
+    r"dividend\s+reinvestment\s+(?:and\s+(?:direct\s+)?stock\s+purchase\s+)?plan"
+    r"|drip\s+(?:plan|program|shares?|prospectus)"
+    r"|\bstock\s+purchase\s+plan\b(?!\s+of\s+preferred)"
+    r"|direct\s+stock\s+purchase\s+plan",
+    re.IGNORECASE,
+)
+
+# Common stock offering — cover-page title signal (first ~600 chars only).
+# More specific than _COMMON_EQUITY_RE: looks for the exact offering header phrase
+# that appears on the prospectus supplement cover before any shelf ToC noise.
+# Checked BEFORE the merger-proxy rule so common-stock ATM supplements exit early.
+_COMMON_OFFERING_TITLE_RE = re.compile(
+    r"\bshares\s+of\s+(?:class\s+[a-c]\s+)?common\s+stock\b"
+    r"|\bcommon\s+stock\s+offering\b"
+    r"|\bcommon\s+shares\s+offered\b"
+    r"|\bat[- ]the[- ]market\s+offering\s+of\s+(?:class\s+[a-c]\s+)?common",
+    re.IGNORECASE,
+)
+
 # Merger proxy / joint proxy supplement — LOW (not an issuance)
 _MERGER_PROXY_RE = re.compile(
     r"joint\s+proxy\s+statement"
@@ -152,6 +175,15 @@ _MERGER_PROXY_RE = re.compile(
     r"|supplement.*to\s+the\s+.*proxy"
     r"|\bmerger\s+agreement\b"
     r"|\bscheme\s+of\s+arrangement\b",
+    re.IGNORECASE,
+)
+
+# S-3 offering amount — extracted from the cover page of shelf registration statements.
+# Matches "up to $X [million/billion]" and "maximum aggregate offering price" variants.
+_OFFERING_AMOUNT_RE = re.compile(
+    r"up\s+to\s+\$[\d,]+(?:\s*(?:billion|million))?"
+    r"|maximum\s+aggregate\s+offering\s+(?:price|amount)[^$\n]{0,60}\$[\d,]+(?:\s*(?:billion|million))?"
+    r"|\$[\d,]+(?:\s*(?:billion|million))?\s+(?:aggregate\s+)?(?:offering|issuance)",
     re.IGNORECASE,
 )
 
@@ -328,6 +360,28 @@ def _classify_424b_from_content(text: str) -> tuple[str, str, str] | None:
     3. Preferred — restricted to first 1500 chars to avoid ToC false positives
     4. Listed / unlisted notes, shelf programs
     """
+    # Dividend Reinvestment / Stock Purchase Plan — always low.
+    # DRIPs are mechanical reinvestment vehicles: no new capital raise, trivial
+    # share counts, and zero impact on preferred dividend coverage or redemption risk.
+    if _DRIP_RE.search(text[:2000]):
+        return (
+            "low",
+            "general",
+            "Dividend Reinvestment / Stock Purchase Plan prospectus — mechanical "
+            "reinvestment shares, no new capital raise, no impact on preferred holders.",
+        )
+
+    # Cover-page common stock check — fires only on the very first ~600 chars,
+    # which is the offering title before any shelf ToC or boilerplate.
+    # Catches "X shares of Common Stock" / ATM common supplements unambiguously.
+    cover_section = text[:600]
+    if _COMMON_OFFERING_TITLE_RE.search(cover_section):
+        return (
+            "medium",
+            "common_equity_offering",
+            "New common stock offering — dilution may affect book value and preferred dividend coverage.",
+        )
+
     # Merger/proxy supplement — always low regardless of other content
     if _MERGER_PROXY_RE.search(text):
         return (
@@ -338,9 +392,11 @@ def _classify_424b_from_content(text: str) -> tuple[str, str, str] | None:
 
     # Common stock offering — check BEFORE preferred.
     # 424B7 resale supplements and ATM supplements for common stock will have
-    # "common stock" in the title (first ~500 chars), while shelf ToC sections
+    # "common stock" in the title (first ~3000 chars), while shelf ToC sections
     # may mention "preferred stock" and "depositary shares" much later.
-    title_section = text[:1500]
+    # 3000 chars (up from 1500) accommodates iXBRL preambles that push the
+    # offering title past the former window.
+    title_section = text[:3000]
     if _COMMON_EQUITY_RE.search(title_section):
         return (
             "medium",
@@ -349,7 +405,7 @@ def _classify_424b_from_content(text: str) -> tuple[str, str, str] | None:
         )
 
     # Preferred stock / depositary shares — high.
-    # Only scan the title section (first 1500 chars) to avoid matching "Preferred Stock"
+    # Scan the title section (first 3000 chars) to avoid matching "Preferred Stock"
     # mentioned in the Table of Contents or exhibit list of a base shelf prospectus.
     if _PREFERRED_RE.search(title_section):
         return (
@@ -403,14 +459,40 @@ _SEC_FETCH_HEADERS = {
 _SEC_FETCH_BYTES = 50000  # 50KB — enough for 8-K/6-K body text beyond XBRL preamble
 _SEC_FETCH_TIMEOUT = 8.0  # seconds — increased to handle larger fetches
 
+# Matches primary document hrefs inside EDGAR filing index pages.
+# EDGAR stores documents at /Archives/edgar/data/{CIK}/{accession_nodash}/{filename}.htm
+# The index file itself uses the dashed accession as its filename (ends in -index.htm),
+# which we skip so we always land on the actual filing document.
+_EDGAR_PRIMARY_DOC_RE = re.compile(
+    r'href="(/Archives/edgar/data/\d+/\d+/[^"#]+\.htm)"',
+    re.IGNORECASE,
+)
+
+
+def _extract_primary_doc_url(index_html: str) -> str | None:
+    """
+    Parse an EDGAR filing index page and return the URL of the primary document.
+
+    EDGAR index pages list documents in a table; the first .htm link that is NOT
+    the index file itself is the main filing document.
+    """
+    for m in _EDGAR_PRIMARY_DOC_RE.finditer(index_html):
+        path = m.group(1)
+        if not path.endswith("-index.htm"):
+            return "https://www.sec.gov" + path
+    return None
+
 
 async def _fetch_filing_text(url: str) -> str:
     """
-    Fetch the first ~12KB of an SEC filing and return cleaned plain text (~800 chars).
+    Fetch the first 50KB of an SEC filing and return cleaned plain text.
 
-    Uses a Range request to avoid downloading the full filing (can be 1MB+).
-    Inline XBRL filings (common post-2020) have a preamble of ~3KB of XML metadata
-    before the human-readable title block, so we need more bytes than it might seem.
+    Two-step for EDGAR RSS-sourced filings:
+      1. Fetch the URL as given.  If the response is an EDGAR filing index page
+         (RSS feeds give us .../ACCESSION-index.htm instead of the document itself),
+         parse the primary document URL from the index HTML and fetch that instead.
+      2. Strip HTML/XBRL markup, remove the iXBRL preamble using form-specific
+         anchor phrases, and return up to 10 000 chars of human-readable text.
 
     Returns empty string on any error — caller falls back gracefully.
     """
@@ -430,6 +512,39 @@ async def _fetch_filing_text(url: str) -> str:
                 logger.debug("_fetch_filing_text: HTTP %s for %s", resp.status_code, url)
                 return ""
             html = resp.text
+
+            # EDGAR RSS feeds store the filing index page URL, not the document URL.
+            # Detect index pages (URL heuristic + content check) and transparently
+            # swap to the actual filing document so content rules and the LLM receive
+            # real filing text rather than the EDGAR document-listing table.
+            is_index = url.endswith("-index.htm") or "EDGAR Filing Documents" in html
+            if is_index:
+                primary_url = _extract_primary_doc_url(html)
+                if primary_url:
+                    logger.debug(
+                        "_fetch_filing_text: index page detected at %s — "
+                        "fetching primary document %s",
+                        url, primary_url,
+                    )
+                    try:
+                        resp2 = await client.get(
+                            primary_url,
+                            headers={**_SEC_FETCH_HEADERS, "Range": f"bytes=0-{_SEC_FETCH_BYTES}"},
+                        )
+                        if resp2.status_code in (200, 206):
+                            html = resp2.text
+                        else:
+                            logger.debug(
+                                "_fetch_filing_text: primary doc HTTP %s for %s",
+                                resp2.status_code, primary_url,
+                            )
+                    except Exception as exc2:
+                        logger.debug(
+                            "_fetch_filing_text: primary doc fetch error %s: %s",
+                            primary_url, exc2,
+                        )
+                        # Fall through: use index page content (degraded but not fatal)
+
     except Exception as exc:
         logger.debug("_fetch_filing_text: fetch error for %s: %s", url, exc)
         return ""
@@ -449,6 +564,7 @@ async def _fetch_filing_text(url: str) -> str:
     # dividend/suspension regexes.  Skip everything before the first occurrence of a
     # standard SEC form header phrase to drop all XBRL preamble.
     _HUMAN_TEXT_ANCHORS = [
+        # 8-K / 6-K / 10-K / annual reports
         "UNITED STATES",
         "CURRENT REPORT",
         "FORM 8-K",
@@ -457,7 +573,19 @@ async def _fetch_filing_text(url: str) -> str:
         "FORM 10-Q",
         "SECURITIES AND EXCHANGE COMMISSION",
         "PRESS RELEASE",
-        "Item 1.",  # fallback for filings without a formal header
+        # 424B* prospectus supplements
+        "PROSPECTUS SUPPLEMENT",
+        "SUBJECT TO COMPLETION",
+        "DIVIDEND REINVESTMENT",        # DRIP prospectuses
+        "FILED PURSUANT TO RULE 424",   # alternate 424B header
+        # S-3 / S-1 registration statements
+        "FORM S-3",
+        "REGISTRATION STATEMENT",
+        # 20-F foreign annual reports
+        "FORM 20-F",
+        "ANNUAL REPORT ON FORM 20-F",
+        # fallback for filings without a formal header
+        "Item 1.",
     ]
     anchor_pos = len(text)
     for anchor in _HUMAN_TEXT_ANCHORS:
@@ -490,7 +618,7 @@ _8K_ITEM_RULES: dict[str, tuple[str, str]] = {
     "4.01": ("medium", "auditor_change"),
     "4.02": ("high",   "financial_restatement"),
     "5.01": ("high",   "change_in_control"),
-    "5.02": ("medium", "management_departure"),
+    "5.02": ("low",    "management_departure"),
     "5.03": ("medium", "articles_amendment"),
     "5.04": ("medium", "bylaws_amendment"),
     "5.07": ("medium", "shareholder_vote"),
@@ -1007,8 +1135,27 @@ async def classify_filing(
         )
 
     # -------- 424B* (prospectus supplements) --------------------------------
-    if form in ("424B5", "424B2", "424B3", "424B4", "424B7"):
+    if form in ("424B5", "424B2", "424B3", "424B4", "424B7", "424B8"):
         kw = prefilter_article(headline=f"{company} {form_type}", summary=desc)
+
+        # 424B8 is exclusively used for pricing supplements to structured note programs
+        # (futures-linked, commodity-linked, equity-linked notes). Never preferred/ETD.
+        if form == "424B8":
+            return SecFilingClassificationResult(
+                impact_level="low",
+                impact_category="structured_note",
+                impact_reason=(
+                    "424B8 pricing supplement — structured or futures-linked note, "
+                    "not a preferred stock or baby bond offering."
+                ),
+                classified_by="rule",
+                affected_tickers=[],
+                expected_price_move="neutral",
+                matched_8k_items=[],
+                keyword_score=kw["keyword_score"],
+                matched_categories=kw["matched_categories"],
+                llm_used=False,
+            )
 
         # Step 1: big-bank MTN blocklist — applies to ALL 424B* variants.
         # JPM, BAC, WFC, GS, C, MS etc. use 424B2/B3/B5/B7 interchangeably for
@@ -1165,6 +1312,74 @@ async def classify_filing(
             matched_8k_items=[],
             keyword_score=0,
             matched_categories=[],
+            llm_used=False,
+        )
+
+    # -------- S-3 / S-3A / S-3ASR (shelf registration statements) ----------
+    # Shelf registrations for preferred-stock issuers are actionable signals:
+    # they precede 424B5 prospectus supplements and often cover preferred stock,
+    # baby bonds, or common stock.  We fetch the cover page to extract the
+    # maximum aggregate offering amount and check for preferred/note language.
+    if form in ("S-3", "S-3/A", "S-3ASR"):
+        content_text = await _fetch_filing_text(filing_url or "")
+        kw = prefilter_article(headline=f"{company} {form_type}", summary=desc)
+
+        # Extract "up to $X [million/billion]" from the cover page
+        amount_match = _OFFERING_AMOUNT_RE.search(content_text[:3000]) if content_text else None
+        amount_clause = f" — {amount_match.group(0).strip()}" if amount_match else ""
+
+        # Check whether the shelf explicitly covers preferred stock or listed notes
+        covers_preferred = bool(
+            content_text and (
+                _PREFERRED_RE.search(content_text[:3000])
+                or (_NOTES_DUE_RE.search(content_text) and _EXCHANGE_LISTED_RE.search(content_text))
+            )
+        )
+
+        if covers_preferred:
+            return SecFilingClassificationResult(
+                impact_level="medium",
+                impact_category="capital_action",
+                impact_reason=(
+                    f"Shelf registration (S-3){amount_clause} — covers preferred stock or "
+                    f"exchange-listed notes; watch for 424B5 prospectus supplements."
+                ),
+                classified_by="content_rule",
+                affected_tickers=[],
+                expected_price_move="unknown",
+                matched_8k_items=[],
+                keyword_score=kw["keyword_score"],
+                matched_categories=kw["matched_categories"],
+                llm_used=False,
+            )
+
+        if kw["keyword_score"] >= LLM_THRESHOLD:
+            return SecFilingClassificationResult(
+                impact_level="medium",
+                impact_category="capital_action",
+                impact_reason=(
+                    f"S-3 shelf registration{amount_clause} with preferred-relevant keywords: "
+                    f"{', '.join(kw['matched_categories'])}."
+                ),
+                classified_by="keyword_only",
+                affected_tickers=[],
+                expected_price_move="unknown",
+                matched_8k_items=[],
+                keyword_score=kw["keyword_score"],
+                matched_categories=kw["matched_categories"],
+                llm_used=False,
+            )
+
+        return SecFilingClassificationResult(
+            impact_level="low",
+            impact_category="general",
+            impact_reason=f"Routine S-3 shelf registration{amount_clause} with no preferred-specific content.",
+            classified_by="keyword_only",
+            affected_tickers=[],
+            expected_price_move="neutral",
+            matched_8k_items=[],
+            keyword_score=kw["keyword_score"],
+            matched_categories=kw["matched_categories"],
             llm_used=False,
         )
 

@@ -154,7 +154,7 @@ graph TB
 │   │   ├── fmp_service.py          # FMP Cloud: prices, dividends, earnings, news
 │   │   ├── fred_service.py         # FRED: benchmark rates (SOFR, Treasury)
 │   │   ├── yahoo_service.py        # Yahoo Finance: fallback price data
-│   │   ├── sec_filing_classifier.py# SEC EDGAR filing classification (50KB fetch, 10K char text)
+│   │   ├── sec_filing_classifier.py# SEC EDGAR filing classification (index→primary doc, 50KB fetch, 10K char text)
 │   │   ├── llm_classifier.py       # LLM-based news/filing impact classification (rich prompts, market context)
 │   │   ├── keyword_prefilter.py    # Keyword scoring before LLM calls
 │   │   ├── news_classifier.py      # News article classification orchestration
