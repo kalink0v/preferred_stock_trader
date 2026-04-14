@@ -1,6 +1,6 @@
 ﻿# Pages Guide
 
-> Last updated: April 2026 (**Calendars:** `/calendar` is **public** — no middleware login redirect and no `PaywallOverlay`; dividend/earnings/economic tabs use unauthenticated `GET /api/calendar/*`. **Stocksorters:** `/stocksorters` is **middleware auth** + `RequireAuth` + Pro `PaywallOverlay` (same pattern as ETF Holdings / yield calculator). UI: category cards (counts + plain-English blurbs), client-side filter on `sorter_family`, single fetch `GET /api/stocksorters?limit=200&offset=0`; backend now persists **Phase 2** matches (**behavioral** + **event-driven** + **`new_ipo`**) into the same cards/tables. **`new_ipo`** card is full-width with a horizontal-scroll table (ticker, age, par, coupon, seniority, frequency) — no confidence chip for IPO rows. **Dashboard widget** and **per-security badge strip** on detail pages are planned follow-ups (not shipped in Phase 2). Nav: **Stocksorters** (Pro) after SEC Filings. **SEC filings page:** `/sec-filings` global impact feed auto-refetches every **2 minutes** via `useSecImpactFeed` (`refetchInterval: 120_000`) while the tab is open (backend `GET /api/sec-filings/impact-feed` remains `Cache-Control: max-age=60`). **Admin:** **Sync CIK Mappings** card + **`POST /api/admin/sync-cik-mappings`**; SEC Filing Classify card documents FMP catch-up vs EDGAR RSS primary path; job log filters include `edgar_rss_poll` / `sync_cik_mappings` / **`run_stocksorters`**. **SEC/news detail UX:** `/news/[id]` shows collapsible **Press Release Content** when `article_content` is present and a **classification method** badge (AI vs rule-based) from `classified_by`; `/sec/[id]` shows collapsible **Filing Excerpt** from `filing_excerpt` and the same classification badge. **Routing:** classified news → `/news/[id]` when `impact_level` is set; SEC rows → `/sec/[id]` when `classification_id` is returned; chart-marker popovers → internal detail pages; **admin:** Enrich News/SEC Summary backfill; **Securities tab:** ticker rename (mixed-case), delete, API error details. Also: ETF Flows widget; ETF Holdings search/tabs/chart/digest/changelog; idle session refresh; public `/maps`, `/groups`, `/screener`, `/security`; press-release-only LLM for news — SeekingAlpha/analysis lack `ai_summary`.)
+> Last updated: April 2026 (**Calendars:** `/calendar` is **public** — no middleware login redirect and no `PaywallOverlay`; dividend/earnings/economic tabs use unauthenticated `GET /api/calendar/*`. **Stocksorters:** `/stocksorters` is **middleware auth** + `RequireAuth` + Pro `PaywallOverlay` (same pattern as ETF Holdings / yield calculator). UI: category cards (counts + plain-English blurbs), client-side filter on `sorter_family`, single fetch `GET /api/stocksorters?limit=200&offset=0`; backend persists **Phase 2** matches (**behavioral** + **event-driven** + **`new_ipo`**). **Price Activity** cards: **active buying** and **active selling** side-by-side; **abnormal price** and **range / chop** paired below; rows show **last + day % change**, breakout vs **prior high/low**, **volume ratio** (`volume / avg_volume_10d`), **z-score** in metadata for buying/selling (statistical unusualness vs 20-day returns), RSI where applicable, **confidence** badges (IPO table omits confidence). List sort: **confidence** (high first), then **absolute % change**. **`unusual_vol_no_news`** is still evaluated server-side but **hidden** on this page. **`new_ipo`** remains full-width with a horizontal-scroll table. Nav: **Stocksorters** (Pro) after SEC Filings. **SEC filings page:** `/sec-filings` global impact feed auto-refetches every **2 minutes** via `useSecImpactFeed` (`refetchInterval: 120_000`) while the tab is open (backend `GET /api/sec-filings/impact-feed` remains `Cache-Control: max-age=60`). **Admin:** **Sync CIK Mappings** card + **`POST /api/admin/sync-cik-mappings`**; SEC Filing Classify card documents FMP catch-up vs EDGAR RSS primary path; job log filters include `edgar_rss_poll` / `sync_cik_mappings` / **`run_stocksorters`**. **SEC/news detail UX:** `/news/[id]` shows collapsible **Press Release Content** when `article_content` is present and a **classification method** badge (AI vs rule-based) from `classified_by`; `/sec/[id]` shows collapsible **Filing Excerpt** from `filing_excerpt` and the same classification badge. **Routing:** classified news → `/news/[id]` when `impact_level` is set; SEC rows → `/sec/[id]` when `classification_id` is returned; chart-marker popovers → internal detail pages; **admin:** Enrich News/SEC Summary backfill; **Securities tab:** ticker rename (mixed-case), delete, API error details. Also: ETF Flows widget; ETF Holdings search/tabs/chart/digest/changelog; idle session refresh; public `/maps`, `/groups`, `/screener`, `/security`; press-release-only LLM for news — SeekingAlpha/analysis lack `ai_summary`.)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -400,6 +400,28 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 **Backend endpoints:**
 - `GET /api/sec-filings/impact-feed?limit=...&offset=...`
 - `GET /api/edgar/filings?symbol=...&cik=...&type=...&limit=...`
+
+---
+
+### `/stocksorters` -- Stocksorters (Phase 2)
+
+| | |
+|---|---|
+| **File** | `frontend/src/app/stocksorters/page.tsx` |
+| **Tier** | Pro (middleware auth + `RequireAuth` + `PaywallOverlay`) |
+| **Purpose** | Pro dashboard of **stocksorter** matches from `sorter_results`: lifecycle (**`new_ipo`**), **price activity** (behavioral: buying/selling pressure, range/chop, abnormal price), and **news & filings** (unusual volume with news, SEC filing reaction). Data is a single paginated pull (`limit=200`) with client-side grouping by `sorter_family`. |
+
+**Layout / UX notes:**
+- **New IPOs** — full-width table (ticker, days since IPO, par, coupon, seniority, frequency); no confidence chip.
+- **Price activity** — grid arranges **active buying** | **active selling** on one row, **abnormal price** | **range / chop** on the next; cells include stacked **price + day % change**, breakout strength vs **yesterday’s high/low** labels, **volume ratio**, **z-score** (buying/selling; same construction as abnormal-price statistical outliers), RSI column where shown, signal pills, and confidence badges.
+- **Range / chop** card copy reflects the **3-day** intraday band rule (**≤ 0.75%** width, low volume vs average) and notes that range-bound names are **excluded** from the other price-activity sorters in the engine.
+- **News & filings** — **unusual volume + news** and **SEC filing reaction** are shown; **`unusual_vol_no_news`** is not rendered (backend may still produce rows for API consumers).
+- Table rows sort by **confidence** (high → low) then by **absolute today % change**.
+
+**Backend endpoints:**
+- `GET /api/stocksorters?limit=200&offset=0` (optional `family`, `sorter_id`, `symbol`, `confidence`)
+- `GET /api/stocksorters/families` (catalog)
+- `GET /api/stocksorters/summary` (optional; not required for main page)
 
 ---
 

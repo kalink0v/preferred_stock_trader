@@ -1,6 +1,6 @@
 # Data Dictionary
 
-> Last updated: April 2026 (**`securities.cik`:** populated from SEC [`company_tickers.json`](https://www.sec.gov/files/company_tickers.json) via `sync_cik_mappings` job / `POST /api/admin/sync-cik-mappings`, matching `common_stock_symbol` to SEC tickers; required for **`poll_edgar_rss`** to filter EDGAR Atom filings by issuer. **`sorter_results`:** Stocksorter output — one logical active match per (`security_id`, `sorter_id`) with history kept via `is_active`; jobs evaluate **`new_ipo`**, **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). **`price_history`:** optional **`bid`** / **`ask`** on the trading day (from `fetch_prices`) for rolling spread averages. **`calculated_metrics`:** **`avg_bid_ask_spread_5d`**, **`change_pct_stddev_20d`**, plus populated RSI/SMA/spread fields from **`run_technical_metrics_batch`** after price updates. `sec_filing_classifications.classified_by` may include composite values such as `content_rule+llm_groq`, `8k_rule+content_escalation+llm_groq`, or `…+summary_llm` after post-rule summary backfill; `news_articles.classified_by` may end with `+enriched` after admin **Enrich News Summaries**. etf_holdings: 5 scrapers-only — PFF, PGX, FPE, PGF, VRP. **Enhanced LLM summaries**: `ai_summary`, `trader_action`, price-impact fields, `article_content` / `filing_content_cache`; public APIs expose `GET /api/sec-filings/{id}.filing_excerpt` and `GET /api/news/{id}.classified_by`. **`securities.symbol`:** stores the canonical UI/API ticker **with original casing** (uniqueness is case-insensitive); admins may rename via `PUT /api/admin/securities/{symbol}` or remove a row via `DELETE /api/admin/securities/{symbol}`.)
+> Last updated: April 2026 (**`securities.cik`:** populated from SEC [`company_tickers.json`](https://www.sec.gov/files/company_tickers.json) via `sync_cik_mappings` job / `POST /api/admin/sync-cik-mappings`, matching `common_stock_symbol` to SEC tickers; required for **`poll_edgar_rss`** to filter EDGAR Atom filings by issuer. **`sorter_results`:** Stocksorter output — one logical active match per (`security_id`, `sorter_id`) with history kept via `is_active`; jobs evaluate **`new_ipo`**, **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). **`active_buying`** / **`active_selling`** metadata includes **`z_score`** (±1.5σ vs 20-day returns) and **`volume_ratio`** (≥ 0.7 gate). After each run, **`range_chop`** is **mutually exclusive** with **`active_buying`**, **`active_selling`**, and **`abnormal_price`** (engine drops the latter three when a name is range-bound). **`price_history`:** each scheduled or admin **`fetch_prices`** run **upserts today’s row** with **`open` / `high` / `low` / `close` / `volume`** from the live quote (plus optional **`bid`** / **`ask`**) — behavioral sorters read **prior days’** OHLC for yesterday high/low and for the **3-day** `range_chop` band; spread averages still use bid/ask when present. **`calculated_metrics`:** **`avg_bid_ask_spread_5d`**, **`change_pct_stddev_20d`**, plus populated RSI/SMA/spread fields from **`run_technical_metrics_batch`** after price updates. `sec_filing_classifications.classified_by` may include composite values such as `content_rule+llm_groq`, `8k_rule+content_escalation+llm_groq`, or `…+summary_llm` after post-rule summary backfill; `news_articles.classified_by` may end with `+enriched` after admin **Enrich News Summaries**. etf_holdings: 5 scrapers-only — PFF, PGX, FPE, PGF, VRP. **Enhanced LLM summaries**: `ai_summary`, `trader_action`, price-impact fields, `article_content` / `filing_content_cache`; public APIs expose `GET /api/sec-filings/{id}.filing_excerpt` and `GET /api/news/{id}.classified_by`. **`securities.symbol`:** stores the canonical UI/API ticker **with original casing** (uniqueness is case-insensitive); admins may rename via `PUT /api/admin/securities/{symbol}` or remove a row via `DELETE /api/admin/securities/{symbol}`.)
 
 All PostgreSQL 16 database models defined in `backend/models/`. Each table is documented with column name, SQL type, nullability, default value, constraints, and description.
 
@@ -180,14 +180,14 @@ Daily historical OHLCV data for charting and technical analysis.
 | security_id | Integer | no | | INDEX, FK → securities.id | |
 | price_date | Date | no | | INDEX | Trading date |
 | open | Numeric(10,4) | yes | | | Opening price |
-| high | Numeric(10,4) | yes | | | Day high |
-| low | Numeric(10,4) | yes | | | Day low |
-| close | Numeric(10,4) | yes | | | Closing price |
+| high | Numeric(10,4) | yes | | | Day high (intraday high from the quote at fetch time when populated by `fetch_prices`; backfills may differ) |
+| low | Numeric(10,4) | yes | | | Day low (intraday low from the quote at fetch time when populated by `fetch_prices`) |
+| close | Numeric(10,4) | yes | | | Closing / last price for that `price_date` (during the session, usually the latest **last** from the quote) |
 | volume | BIGINT | yes | | | Day volume |
 | vwap | Numeric(10,4) | yes | | | Volume-weighted average price |
-| bid | Numeric(10,4) | yes | | | End-of-day bid snapshot (from live quote when `fetch_prices` runs) |
-| ask | Numeric(10,4) | yes | | | End-of-day ask snapshot (from live quote when `fetch_prices` runs) |
-| source | String(20) | yes | | | Data source (e.g. `fmp`, `yahoo`) |
+| bid | Numeric(10,4) | yes | | | Bid snapshot from the same `fetch_prices` run as OHLCV (when the quote includes bid) |
+| ask | Numeric(10,4) | yes | | | Ask snapshot from the same `fetch_prices` run as OHLCV (when the quote includes ask) |
+| source | String(20) | yes | | | Data source (e.g. `fmp`, `yahoo`, `fmp_snapshot`) |
 | fetched_at | DateTime(tz) | no | `now()` | | Fetch timestamp |
 
 **Unique constraint:** `(security_id, price_date)`
@@ -571,7 +571,7 @@ Stocksorter engine output: which securities currently match each registered sort
 | sorter_id | String(50) | no | | INDEX | e.g. `new_ipo`, `active_buying`, `unusual_vol_news` |
 | sorter_family | String(50) | no | | INDEX | `lifecycle`, `behavioral`, `event_driven`, `relative_value`, `preferred_specific` |
 | confidence | String(10) | no | `medium` | INDEX | `high`, `medium`, `low` |
-| metadata_json | JSONB | yes | | | Sorter-specific fields (e.g. IPO table: `days_since_ipo`, `par`, `coupon`, `seniority`, `frequency`) |
+| metadata_json | JSONB | yes | | | Sorter-specific fields (e.g. IPO: `days_since_ipo`, `par`, …; **buying/selling:** `yesterday_high` / `yesterday_low`, `breakout_pct` / `breakdown_pct`, `change_pct`, **`z_score`**, **`volume_ratio`**, `signals`, spread/SMA fields; **`range_chop`:** `high_3d`, `low_3d`, `range_pct_3d`, `volume_ratio`, …; **`abnormal_price`:** `reasons`, `z_score`, 52w fields) |
 | detected_at | DateTime(tz) | no | `now()` | INDEX | When this row was computed |
 | expires_at | DateTime(tz) | yes | | INDEX | Optional stale time; API excludes expired actives |
 | is_active | Boolean | no | `true` | INDEX | `false` = superseded history |

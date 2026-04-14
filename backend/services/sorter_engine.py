@@ -112,6 +112,25 @@ async def run_all_sorters(session: AsyncSession) -> dict[str, int]:
                 getattr(sorter_fn, "__name__", repr(sorter_fn)),
             )
 
+    # ── Mutual exclusion: range-bound stocks are removed from price-activity sorters ──
+    # A stock inside its 3-day intraday range cannot simultaneously be in
+    # active_buying, active_selling, or abnormal_price.
+    _PRICE_ACTIVITY_SORTERS = {"active_buying", "active_selling", "abnormal_price"}
+    range_bound_ids = {m.security_id for m in all_matches if m.sorter_id == "range_chop"}
+    if range_bound_ids:
+        before = len(all_matches)
+        all_matches = [
+            m for m in all_matches
+            if not (m.sorter_id in _PRICE_ACTIVITY_SORTERS and m.security_id in range_bound_ids)
+        ]
+        removed = before - len(all_matches)
+        if removed:
+            logger.info(
+                "Mutual exclusion: removed %d price-activity matches for %d range-bound securities.",
+                removed,
+                len(range_bound_ids),
+            )
+
     counts = await _upsert_results(session, all_matches)
     return counts
 

@@ -176,9 +176,10 @@ def _make_price_row(**kwargs) -> MagicMock:
         "security_id": 1,
         "symbol": "TESTPRA",
         "last": 25.0,
+        "close": None,            # prev_close / fallback reference; default None = no fallback
         "change_pct": 0.5,       # positive move
         "volume": 10000,
-        "avg_volume_10d": 3000.0, # vol ratio = 3.33x > 2.0 threshold
+        "avg_volume_10d": 3000.0, # vol ratio = 3.33x > 3.0 threshold
         "bid": 24.90,
         "ask": 25.10,
         "high_52w": 26.0,
@@ -209,12 +210,30 @@ def _make_cm(**kwargs) -> MagicMock:
     return cm
 
 
+def _history_for_zscore(security_id: int, *, days: int = 15) -> dict[int, list]:
+    """
+    Minimal OHLCV history so _compute_z_score has ≥10 daily returns with small σ.
+    Today's change_pct in tests can then clear the ±1.5σ gate vs that distribution.
+    """
+    today = date.today()
+    rows: list[tuple] = []
+    for i in range(days, 0, -1):
+        d = today - timedelta(days=i)
+        c = 25.0 + (i % 3) * 0.02
+        rows.append((d, c + 0.06, c - 0.06, c))
+    return {security_id: rows}
+
+
 class TestActiveBuyingLogic:
     @pytest.mark.asyncio
-    async def test_high_confidence_three_signals(self) -> None:
-        """3 signals (price_up + volume_spike + above_sma20) → high confidence."""
+    async def test_high_confidence_above_yesterday_high_with_signals(self) -> None:
+        """Price above yesterday's high + volume spike + spread narrowing → high confidence."""
         from services.sorters.behavioral import evaluate_active_buying, SORTER_ACTIVE_BUYING
 
+        # last=25.0, yesterday_high=24.70 → breakout_pct=(25.0-24.70)/24.70*100=1.21% ≥0.5% → strong_breakout
+        # volume=10000/3000=3.33x > 3.0 → volume_spike
+        # sma_20=24.5 < 25.0 → above_sma20
+        # signals: [above_yesterday_high, strong_breakout, volume_spike, above_sma20] → high
         price_row = _make_price_row(
             security_id=1, change_pct=0.8, volume=10000, avg_volume_10d=3000.0, last=25.0
         )
@@ -224,15 +243,13 @@ class TestActiveBuyingLogic:
             bid_ask_spread=0.8,
             avg_bid_ask_spread_5d=1.2,
         )
+        yesterday_by_sec = {1: (24.70, 24.20, 24.60)}  # (high, low, close)
 
         async def fake_load(session):
-            return [price_row], {1: cm}, {}, {}  # empty exdiv_by_sec
+            return [price_row], {1: cm}, _history_for_zscore(1), {}, yesterday_by_sec
 
         from unittest.mock import patch
-        with patch(
-            "services.sorters.behavioral._load_behavioral_data",
-            side_effect=fake_load,
-        ):
+        with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
             mock_session = AsyncMock()
             matches = await evaluate_active_buying(mock_session)
 
@@ -241,25 +258,25 @@ class TestActiveBuyingLogic:
         assert m.sorter_id == SORTER_ACTIVE_BUYING
         assert m.sorter_family == "behavioral"
         assert m.confidence == "high"
-        assert "price_up" in m.metadata["signals"]
+        assert "above_yesterday_high" in m.metadata["signals"]
         assert "volume_spike" in m.metadata["signals"]
+        assert m.metadata["yesterday_high"] == pytest.approx(24.70, rel=0.01)
+        assert m.metadata["breakout_pct"] > 0
 
     @pytest.mark.asyncio
-    async def test_only_one_signal_no_match(self) -> None:
-        """Only 1 signal → no match."""
+    async def test_price_within_yesterday_range_no_match(self) -> None:
+        """Price between yesterday's low and high → NOT buying pressure → no match."""
         from services.sorters.behavioral import evaluate_active_buying
 
+        # last=24.0 is within [23.50, 24.50] → gate fails
         price_row = _make_price_row(
-            security_id=1,
-            change_pct=0.5,
-            volume=500,
-            avg_volume_10d=3000.0,
-            last=24.0,
+            security_id=1, change_pct=0.3, volume=10000, avg_volume_10d=3000.0, last=24.0
         )
-        cm = _make_cm(security_id=1, sma_20=24.5, bid_ask_spread=1.0, avg_bid_ask_spread_5d=1.0)
+        cm = _make_cm(security_id=1, sma_20=23.5)
+        yesterday_by_sec = {1: (24.50, 23.50, 24.00)}
 
         async def fake_load(session):
-            return [price_row], {1: cm}, {}, {}
+            return [price_row], {1: cm}, {}, {}, yesterday_by_sec
 
         from unittest.mock import patch
         with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
@@ -269,15 +286,82 @@ class TestActiveBuyingLogic:
         assert matches == []
 
     @pytest.mark.asyncio
-    async def test_negative_change_pct_skipped(self) -> None:
-        """Negative change_pct with no ex-div → skipped for buying sorter."""
+    async def test_price_below_yesterday_range_no_match(self) -> None:
+        """Price below yesterday's range → definitely not buying pressure."""
         from services.sorters.behavioral import evaluate_active_buying
 
-        price_row = _make_price_row(security_id=1, change_pct=-0.5)
+        price_row = _make_price_row(security_id=1, change_pct=-0.5, last=23.0)
+        cm = _make_cm(security_id=1)
+        yesterday_by_sec = {1: (24.50, 23.50, 24.00)}  # last=23.0 < yesterday_low=23.5
+
+        async def fake_load(session):
+            return [price_row], {1: cm}, {}, {}, yesterday_by_sec
+
+        from unittest.mock import patch
+        with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
+            mock_session = AsyncMock()
+            matches = await evaluate_active_buying(mock_session)
+
+        assert matches == []
+
+    @pytest.mark.asyncio
+    async def test_no_yesterday_data_and_no_close_skipped(self) -> None:
+        """No prior-day price_history AND no prev_close → no reference price at all → skip."""
+        from services.sorters.behavioral import evaluate_active_buying
+
+        # close=None forces both yesterday_by_sec lookup AND close fallback to fail
+        price_row = _make_price_row(security_id=1, change_pct=1.0, last=25.0, close=None)
         cm = _make_cm(security_id=1)
 
         async def fake_load(session):
-            return [price_row], {1: cm}, {}, {}
+            return [price_row], {1: cm}, {}, {}, {}  # empty yesterday_by_sec
+
+        from unittest.mock import patch
+        with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
+            mock_session = AsyncMock()
+            matches = await evaluate_active_buying(mock_session)
+
+        assert matches == []
+
+    @pytest.mark.asyncio
+    async def test_no_yesterday_ohlcv_but_close_available_triggers_fallback(self) -> None:
+        """No price_history OHLCV but prev_close available → close-based fallback fires."""
+        from services.sorters.behavioral import evaluate_active_buying
+
+        # close=24.50, last=25.05 → above close, breakout_pct≈2.24% ≥ 0.5% (strong_breakout)
+        # volume_spike: 10000/3000=3.33x → volume_spike
+        # signals: [above_yesterday_high, strong_breakout, volume_spike] = 3 → high
+        price_row = _make_price_row(security_id=1, last=25.05, close=24.50,
+                                    volume=10000, avg_volume_10d=3000.0)
+        cm = _make_cm(security_id=1, sma_20=24.20)
+
+        async def fake_load(session):
+            return [price_row], {1: cm}, _history_for_zscore(1), {}, {}  # empty yesterday_by_sec
+
+        from unittest.mock import patch
+        with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
+            mock_session = AsyncMock()
+            matches = await evaluate_active_buying(mock_session)
+
+        assert len(matches) == 1
+        assert matches[0].metadata.get("ref_source") == "prev_close_or_flat"
+
+    @pytest.mark.asyncio
+    async def test_above_yesterday_high_but_no_confirmation_skipped(self) -> None:
+        """No price_history closes → z_score None → z-score gate rejects (cannot score move)."""
+        from services.sorters.behavioral import evaluate_active_buying
+
+        price_row = _make_price_row(
+            security_id=1, change_pct=0.1, volume=500, avg_volume_10d=500.0, last=25.10
+        )
+        cm = _make_cm(
+            security_id=1, sma_20=25.50,
+            bid_ask_spread=1.0, avg_bid_ask_spread_5d=1.0
+        )
+        yesterday_by_sec = {1: (25.05, 24.80, 24.95)}
+
+        async def fake_load(session):
+            return [price_row], {1: cm}, {}, {}, yesterday_by_sec
 
         from unittest.mock import patch
         with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
@@ -291,11 +375,12 @@ class TestActiveBuyingLogic:
         """avg_volume_10d < 500 → liquidity guard rejects."""
         from services.sorters.behavioral import evaluate_active_buying
 
-        price_row = _make_price_row(security_id=1, avg_volume_10d=300.0)
+        price_row = _make_price_row(security_id=1, avg_volume_10d=300.0, last=25.0)
         cm = _make_cm(security_id=1)
+        yesterday_by_sec = {1: (24.50, 24.00, 24.30)}
 
         async def fake_load(session):
-            return [price_row], {1: cm}, {}, {}
+            return [price_row], {1: cm}, {}, {}, yesterday_by_sec
 
         from unittest.mock import patch
         with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
@@ -305,28 +390,30 @@ class TestActiveBuyingLogic:
         assert matches == []
 
     @pytest.mark.asyncio
-    async def test_exdiv_down_but_adjusted_positive_triggers_buying(self) -> None:
-        """Ex-div day: raw -1.5% but div=2% → adjusted +0.5% → active_buying fires."""
+    async def test_exdiv_adjusted_price_above_yesterday_high_triggers_buying(self) -> None:
+        """
+        Ex-div day: stock at $24.50 (dropped $0.50 dividend), yesterday_high=$24.80.
+        adjusted_last = 24.50 + 0.50 = 25.00 > yesterday_high=24.80 → buying fires.
+        """
         from services.sorters.behavioral import evaluate_active_buying
         from datetime import date as dt_date
 
-        # Stock down 1.2% but paying $0.50 quarterly on $25 stock (2% yield hit)
-        # adjusted = -1.2 + 2.0 = +0.8% → clearly above 0.5% threshold → price_up fires
         price_row = _make_price_row(
             security_id=5,
-            change_pct=-1.2,        # raw: down 1.2%
-            volume=12000,           # 4x avg → volume_spike
+            change_pct=1.2,           # positive FMP change so z-score gate passes (gate uses adjusted last)
+            volume=12000,             # >1.5× avg → volume_spike
             avg_volume_10d=3000.0,
-            last=25.0,
+            last=24.50,               # after ex-div drop of $0.50
         )
-        cm = _make_cm(security_id=5, sma_20=25.5)  # below SMA on raw price
+        cm = _make_cm(security_id=5, sma_20=24.20)
 
         today = dt_date.today()
-        exdiv_by_sec = {5: (today, 0.50)}  # $0.50 div → div_pct = 0.50/25*100 = 2.0%
-        # adjusted_change_pct = -1.2 + 2.0 = +0.8% → above threshold → price_up fires
+        exdiv_by_sec = {5: (today, 0.50)}          # $0.50 dividend
+        # adjusted_last = 24.50 + 0.50 = 25.00 > yesterday_high=24.80 → gate passes
+        yesterday_by_sec = {5: (24.80, 24.20, 24.60)}
 
         async def fake_load(session):
-            return [price_row], {5: cm}, {}, exdiv_by_sec
+            return [price_row], {5: cm}, _history_for_zscore(5), exdiv_by_sec, yesterday_by_sec
 
         from unittest.mock import patch
         with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
@@ -336,25 +423,27 @@ class TestActiveBuyingLogic:
         assert len(matches) == 1
         m = matches[0]
         assert m.metadata["ex_div_adjusted"] is True
-        assert m.metadata["raw_change_pct"] == -1.2
-        assert m.metadata["change_pct"] == pytest.approx(0.8, rel=0.01)
-        assert "post_exdiv_buying" in m.metadata["signals"]
+        assert m.metadata["div_amount"] == pytest.approx(0.50, rel=0.01)
+        assert m.metadata["adjusted_last"] == pytest.approx(25.00, rel=0.01)
+        assert "above_yesterday_high" in m.metadata["signals"]
 
     @pytest.mark.asyncio
-    async def test_exdiv_down_stays_down_after_adjustment_no_match(self) -> None:
-        """Ex-div day: raw -3.0%, div=2% → adjusted -1.0% → still negative → no buying."""
+    async def test_exdiv_adjusted_still_below_yesterday_high_no_match(self) -> None:
+        """Ex-div day: stock down $1.50, div=$0.50 → adjusted=$23.50 still below yesterday_high=$24.00 → skip."""
         from services.sorters.behavioral import evaluate_active_buying
         from datetime import date as dt_date
 
         price_row = _make_price_row(
-            security_id=6, change_pct=-3.0, volume=12000, avg_volume_10d=3000.0, last=25.0
+            security_id=6, change_pct=-5.8, volume=12000, avg_volume_10d=3000.0, last=23.00
         )
         cm = _make_cm(security_id=6)
         today = dt_date.today()
-        exdiv_by_sec = {6: (today, 0.50)}  # 2% div adjustment → adjusted = -1.0%
+        exdiv_by_sec = {6: (today, 0.50)}
+        # adjusted_last = 23.00 + 0.50 = 23.50 < yesterday_high=24.00 → gate fails
+        yesterday_by_sec = {6: (24.00, 23.20, 23.80)}
 
         async def fake_load(session):
-            return [price_row], {6: cm}, {}, exdiv_by_sec
+            return [price_row], {6: cm}, {}, exdiv_by_sec, yesterday_by_sec
 
         from unittest.mock import patch
         with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
@@ -366,26 +455,28 @@ class TestActiveBuyingLogic:
 
 class TestActiveSellingLogic:
     @pytest.mark.asyncio
-    async def test_two_signals_medium_confidence(self) -> None:
-        """price_down + volume_spike → medium confidence."""
+    async def test_below_yesterday_low_with_volume_spike_high_confidence(self) -> None:
+        """Below yesterday's low + negative_change_pct + volume spike + strong_breakdown → high confidence."""
         from services.sorters.behavioral import evaluate_active_selling, SORTER_ACTIVE_SELLING
 
+        # change_pct=-0.25 → negative_change_pct + strong_breakdown; volume spike; multiple signals → high
         price_row = _make_price_row(
             security_id=2,
-            change_pct=-0.8,
+            change_pct=-0.25,       # negative enough for z ≤ −1.5σ vs tight historical returns
             volume=10000,
             avg_volume_10d=3000.0,
-            last=25.0,
+            last=24.49,
         )
         cm = _make_cm(
             security_id=2,
-            sma_20=24.5,
+            sma_20=24.40,        # sma below price → not below_sma20
             bid_ask_spread=1.0,
-            avg_bid_ask_spread_5d=1.0,
+            avg_bid_ask_spread_5d=1.0,  # no widening
         )
+        yesterday_by_sec = {2: (25.20, 24.50, 24.90)}
 
         async def fake_load(session):
-            return [price_row], {2: cm}, {}, {}  # no ex-div
+            return [price_row], {2: cm}, _history_for_zscore(2), {}, yesterday_by_sec
 
         from unittest.mock import patch
         with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
@@ -394,28 +485,57 @@ class TestActiveSellingLogic:
 
         assert len(matches) == 1
         assert matches[0].sorter_id == SORTER_ACTIVE_SELLING
-        assert matches[0].confidence == "medium"
-        assert "price_down" in matches[0].metadata["signals"]
+        assert matches[0].confidence == "high"
+        assert "below_yesterday_low" in matches[0].metadata["signals"]
+        assert "volume_spike" in matches[0].metadata["signals"]
+        assert matches[0].metadata["breakdown_pct"] > 0
+
+    @pytest.mark.asyncio
+    async def test_price_within_yesterday_range_no_selling(self) -> None:
+        """Price within yesterday's range → not selling pressure."""
+        from services.sorters.behavioral import evaluate_active_selling
+
+        # last=24.80 is within [24.50, 25.20] → gate fails
+        price_row = _make_price_row(
+            security_id=2, change_pct=-0.3, volume=10000, avg_volume_10d=3000.0, last=24.80
+        )
+        cm = _make_cm(security_id=2)
+        yesterday_by_sec = {2: (25.20, 24.50, 24.90)}
+
+        async def fake_load(session):
+            return [price_row], {2: cm}, {}, {}, yesterday_by_sec
+
+        from unittest.mock import patch
+        with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
+            mock_session = AsyncMock()
+            matches = await evaluate_active_selling(mock_session)
+
+        assert matches == []
 
     @pytest.mark.asyncio
     async def test_exdiv_suppresses_selling_signal(self) -> None:
-        """Ex-div day: raw -1.5%, div=2% → adjusted +0.5% → active_selling suppressed."""
+        """
+        Ex-div day: stock at $24.50 (dropped $0.50 div), yesterday_low=$24.20.
+        adjusted_last = 24.50 + 0.50 = 25.00 ≥ yesterday_low=24.20 → gate fails → suppressed.
+        """
         from services.sorters.behavioral import evaluate_active_selling
         from datetime import date as dt_date
 
         price_row = _make_price_row(
             security_id=7,
-            change_pct=-1.5,        # TWO-like: down 1.5% on ex-div day
-            volume=15000,           # 5x avg → would fire without ex-div adjustment
+            change_pct=-1.8,
+            volume=15000,
             avg_volume_10d=3000.0,
-            last=25.0,
+            last=24.50,
         )
-        cm = _make_cm(security_id=7, sma_20=25.5)  # below SMA — would add signal
+        cm = _make_cm(security_id=7, sma_20=25.00)
         today = dt_date.today()
-        exdiv_by_sec = {7: (today, 0.50)}  # $0.50 div → adjusted = +0.5% → suppress
+        exdiv_by_sec = {7: (today, 0.50)}
+        # adjusted_last = 24.50 + 0.50 = 25.00 ≥ yesterday_low=24.20 → suppress
+        yesterday_by_sec = {7: (25.40, 24.20, 24.90)}
 
         async def fake_load(session):
-            return [price_row], {7: cm}, {}, exdiv_by_sec
+            return [price_row], {7: cm}, {}, exdiv_by_sec, yesterday_by_sec
 
         from unittest.mock import patch
         with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
@@ -426,23 +546,28 @@ class TestActiveSellingLogic:
 
     @pytest.mark.asyncio
     async def test_exdiv_still_sells_through_adjusted(self) -> None:
-        """Ex-div day but stock drops far MORE than dividend → real selling."""
+        """
+        Ex-div day: stock at $23.00 (dropped $1.50 total), div=$0.50.
+        adjusted_last = 23.00 + 0.50 = 23.50 < yesterday_low=24.00 → real selling pressure.
+        """
         from services.sorters.behavioral import evaluate_active_selling
         from datetime import date as dt_date
 
         price_row = _make_price_row(
             security_id=8,
-            change_pct=-3.5,        # down 3.5%, div only 2% → adjusted -1.5% → real sell
+            change_pct=-5.8,
             volume=15000,
             avg_volume_10d=3000.0,
-            last=25.0,
+            last=23.00,
         )
-        cm = _make_cm(security_id=8, sma_20=25.5)
+        cm = _make_cm(security_id=8, sma_20=24.50)
         today = dt_date.today()
-        exdiv_by_sec = {8: (today, 0.50)}  # 2% div → adjusted = -1.5% → still selling
+        exdiv_by_sec = {8: (today, 0.50)}
+        # adjusted_last = 23.00 + 0.50 = 23.50 < yesterday_low=24.00 → real sell
+        yesterday_by_sec = {8: (25.00, 24.00, 24.60)}
 
         async def fake_load(session):
-            return [price_row], {8: cm}, {}, exdiv_by_sec
+            return [price_row], {8: cm}, _history_for_zscore(8), exdiv_by_sec, yesterday_by_sec
 
         from unittest.mock import patch
         with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
@@ -452,29 +577,34 @@ class TestActiveSellingLogic:
         assert len(matches) == 1
         m = matches[0]
         assert m.metadata["ex_div_adjusted"] is True
-        assert m.metadata["raw_change_pct"] == -3.5
-        assert m.metadata["change_pct"] == pytest.approx(-1.5, rel=0.01)
+        assert m.metadata["div_amount"] == pytest.approx(0.50, rel=0.01)
+        assert m.metadata["adjusted_last"] == pytest.approx(23.50, rel=0.01)
+        assert "below_yesterday_low" in m.metadata["signals"]
 
 
 class TestRangeChopLogic:
     @pytest.mark.asyncio
-    async def test_tight_range_neutral_rsi_matches(self) -> None:
-        """5-day range < 2% + RSI between 40-60 → low-confidence range_chop."""
+    async def test_price_within_3d_range_matches(self) -> None:
+        """last price inside 3-day high-low band → range_chop fires."""
         from services.sorters.behavioral import evaluate_range_chop, SORTER_RANGE_CHOP
 
         today = date.today()
-        # 5 closes very close together → tight range
+        # history: (date, high, low, close) — 3-day band < 0.75% (RANGE_CHOP_MAX_3D_BAND_PCT)
+        # high_3d=25.04, low_3d=24.90 → band ≈ 0.56%
         history = {
-            3: [(today - timedelta(days=4), 25.0),
-                (today - timedelta(days=3), 25.05),
-                (today - timedelta(days=2), 25.1),
-                (today - timedelta(days=1), 25.05),
-                (today, 25.02)]
+            3: [
+                (today - timedelta(days=3), 25.02, 24.93, 25.00),
+                (today - timedelta(days=2), 25.04, 24.92, 25.01),
+                (today - timedelta(days=1), 25.03, 24.90, 24.99),
+            ]
         }
         metrics = {3: _make_cm(security_id=3, rsi_14=50.0)}
 
+        # Live price: last=25.00 inside band; volume_ratio 1400/2000 = 0.7 ≤ 1.2 (chop gate)
         price_row = MagicMock()
         price_row.security_id = 3
+        price_row.last = 25.00
+        price_row.volume = 1400
         price_row.avg_volume_10d = 2000.0
 
         price_result = MagicMock()
@@ -484,7 +614,7 @@ class TestRangeChopLogic:
         mock_session.execute.return_value = price_result
 
         async def fake_load(session):
-            return [], metrics, history, {}
+            return [], metrics, history, {}, {}
 
         from unittest.mock import patch
         with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
@@ -494,35 +624,115 @@ class TestRangeChopLogic:
         assert len(matches) == 1
         m = matches[0]
         assert m.sorter_id == SORTER_RANGE_CHOP
-        assert m.confidence == "low"
-        assert m.metadata["range_pct_5d"] < 2.0
+        assert m.metadata["high_3d"] == pytest.approx(25.04, rel=0.001)
+        assert m.metadata["low_3d"] == pytest.approx(24.90, rel=0.001)
+        assert m.metadata["range_pct_3d"] < 0.75
+        assert m.metadata["data_days"] == 3
 
     @pytest.mark.asyncio
-    async def test_wide_range_does_not_match(self) -> None:
-        """5-day range > 2% → no range_chop."""
+    async def test_price_above_3d_range_no_match(self) -> None:
+        """last price above 3-day high → breakout, not range-bound."""
         from services.sorters.behavioral import evaluate_range_chop
 
         today = date.today()
         history = {
-            4: [(today - timedelta(days=4), 25.0),
-                (today - timedelta(days=3), 25.3),
-                (today - timedelta(days=2), 25.6),
-                (today - timedelta(days=1), 24.8),
-                (today, 25.2)]
+            4: [
+                (today - timedelta(days=3), 25.10, 24.90, 25.00),
+                (today - timedelta(days=2), 25.05, 24.92, 24.98),
+                (today - timedelta(days=1), 25.08, 24.95, 25.02),
+            ]
         }
         metrics = {4: _make_cm(security_id=4, rsi_14=50.0)}
 
+        # last=25.50 > high_3d=25.10 → NOT range-bound (buying pressure)
+        price_row = MagicMock()
+        price_row.security_id = 4
+        price_row.last = 25.50
+        price_row.avg_volume_10d = 2000.0
+
+        price_result = MagicMock()
+        price_result.all.return_value = [price_row]
+
         mock_session = AsyncMock()
-        empty_result = MagicMock()
-        empty_result.all.return_value = []
-        mock_session.execute.return_value = empty_result
 
         async def fake_load(session):
-            return [], metrics, history, {}
+            return [], metrics, history, {}, {}
 
         from unittest.mock import patch
         with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
-            matches = await evaluate_range_chop(mock_session)
+            with patch.object(mock_session, "execute", return_value=price_result):
+                matches = await evaluate_range_chop(mock_session)
+
+        assert matches == []
+
+    @pytest.mark.asyncio
+    async def test_wide_3d_band_no_match(self) -> None:
+        """3-day band > 2% → stock is too volatile to be range-bound."""
+        from services.sorters.behavioral import evaluate_range_chop
+
+        today = date.today()
+        # high_3d=25.80, low_3d=24.50 → band=5.3% > 2% → no match
+        history = {
+            5: [
+                (today - timedelta(days=3), 25.80, 25.20, 25.50),
+                (today - timedelta(days=2), 25.40, 24.80, 25.00),
+                (today - timedelta(days=1), 25.20, 24.50, 24.80),
+            ]
+        }
+        metrics = {5: _make_cm(security_id=5, rsi_14=50.0)}
+
+        price_row = MagicMock()
+        price_row.security_id = 5
+        price_row.last = 25.00  # within range but band too wide
+        price_row.avg_volume_10d = 2000.0
+
+        price_result = MagicMock()
+        price_result.all.return_value = [price_row]
+
+        mock_session = AsyncMock()
+
+        async def fake_load(session):
+            return [], metrics, history, {}, {}
+
+        from unittest.mock import patch
+        with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
+            with patch.object(mock_session, "execute", return_value=price_result):
+                matches = await evaluate_range_chop(mock_session)
+
+        assert matches == []
+
+    @pytest.mark.asyncio
+    async def test_no_ohlcv_data_no_match(self) -> None:
+        """History has no high/low (only close) → no range_chop match."""
+        from services.sorters.behavioral import evaluate_range_chop
+
+        today = date.today()
+        # None high/low → filtered out by OHLCV requirement
+        history = {
+            6: [
+                (today - timedelta(days=2), None, None, 25.00),
+                (today - timedelta(days=1), None, None, 25.02),
+            ]
+        }
+        metrics = {6: _make_cm(security_id=6, rsi_14=50.0)}
+
+        price_row = MagicMock()
+        price_row.security_id = 6
+        price_row.last = 25.00
+        price_row.avg_volume_10d = 2000.0
+
+        price_result = MagicMock()
+        price_result.all.return_value = [price_row]
+
+        mock_session = AsyncMock()
+
+        async def fake_load(session):
+            return [], metrics, history, {}, {}
+
+        from unittest.mock import patch
+        with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
+            with patch.object(mock_session, "execute", return_value=price_result):
+                matches = await evaluate_range_chop(mock_session)
 
         assert matches == []
 
@@ -863,8 +1073,11 @@ class TestPhase2EngineIntegration:
             avg_bid_ask_spread_5d=1.2,
         )
 
+        # last=26.0, yesterday_high=25.50 → breakout; volume=20000/5000=4x → volume_spike
+        yesterday_by_sec = {99: (25.50, 25.00, 25.30)}
+
         async def fake_load(session):
-            return [price_row], {99: cm}, {}, {}
+            return [price_row], {99: cm}, {}, {}, yesterday_by_sec
 
         from unittest.mock import patch
         with patch("services.sorters.behavioral._load_behavioral_data", side_effect=fake_load):
@@ -873,5 +1086,6 @@ class TestPhase2EngineIntegration:
 
         if matches:
             assert "signals" in matches[0].metadata
-            assert "change_pct" in matches[0].metadata
+            assert "breakout_pct" in matches[0].metadata
+            assert "yesterday_high" in matches[0].metadata
             assert "volume_ratio" in matches[0].metadata

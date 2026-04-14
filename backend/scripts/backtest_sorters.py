@@ -50,20 +50,28 @@ from models.security import Security
 
 # ---------------------------------------------------------------------------
 # Pure threshold constants (mirrored from behavioral.py / event_driven.py)
+# Keep in sync with backend/services/sorters/behavioral.py
 # ---------------------------------------------------------------------------
 
 MIN_AVG_VOLUME = 500
-PRICE_MOVE_THRESHOLD_PCT = 0.5         # raised from 0.3 after 2026-04 calibration
-VOLUME_RATIO_THRESHOLD = 3.0           # raised from 2.0 after 2026-04 calibration
+BREAKOUT_STRONG_PCT = 0.20             # min move % above/below prev-close to count as directional
+POSITIVE_CHANGE_PCT_MIN = 0.05        # buying: change_pct >= +0.05% → positive_change_pct signal
+NEGATIVE_CHANGE_PCT_MIN = 0.05        # selling: change_pct <= -0.05% → negative_change_pct signal
+MIN_Z_SCORE_BUYING  = 1.5             # active_buying gate: move must be ≥ 1.5σ above normal
+MIN_Z_SCORE_SELLING = 1.5             # active_selling gate: move must be ≤ −1.5σ below normal
+MIN_VOL_RATIO_BUYING_SELLING = 0.7   # volume must be ≥ 70% of avg_volume_10d
+VOLUME_RATIO_THRESHOLD = 1.5          # volume / avg_volume_10d threshold (was 3.0)
 SPREAD_NARROWING_FACTOR = 0.80
 SPREAD_WIDENING_FACTOR = 1.20
-RANGE_CHOP_MAX_BAND_PCT = 0.008        # tightened from 0.02 after 2026-04 calibration
-RANGE_CHOP_RSI_LOW = 44.0              # tightened from 40.0 after 2026-04 calibration
-RANGE_CHOP_RSI_HIGH = 56.0             # tightened from 60.0 after 2026-04 calibration
-RANGE_CHOP_MIN_DAYS = 5
-ABNORMAL_STDDEV_MULTIPLIER = 2.5       # raised from 2.0 after 2026-04 calibration
+RANGE_CHOP_MAX_BAND_PCT = 0.0075      # ≤ 0.75% 3-day close band → range-bound (was 0.02)
+RANGE_CHOP_MAX_VOLUME_RATIO = 1.2     # range_chop requires low volume (≤ 1.2× avg)
+RANGE_CHOP_MIN_DAYS = 3               # min days of history needed for range_chop
+ABNORMAL_STDDEV_MULTIPLIER = 2.5
 ABNORMAL_MIN_STDDEV_DAYS = 10
-ABNORMAL_52W_TOLERANCE = 0.0005        # tightened from 0.001 after 2026-04 calibration
+ABNORMAL_52W_TOLERANCE = 0.0005
+ABNORMAL_52W_MIN_CHANGE_PCT = 0.05    # must move on the day of a 52w break
+HIGH_52W_SANITY_UPPER = 1.02          # reject stale yearHigh
+LOW_52W_SANITY_LOWER = 0.98           # reject stale yearLow
 UNUSUAL_VOL_RATIO = 3.0
 NEWS_WINDOW_HOURS = 24
 NO_NEWS_WINDOW_HOURS = 48
@@ -222,6 +230,21 @@ class BacktestResult:
 # ---------------------------------------------------------------------------
 
 
+def _z_score(change_pct: float, history: list[float], min_days: int = 10) -> float | None:
+    """Z-score of today's change relative to the stock's 20-day return distribution."""
+    if len(history) < min_days + 1:
+        return None
+    returns = _daily_returns(history[-21:])
+    if len(returns) < min_days:
+        return None
+    mean_r = sum(returns) / len(returns)
+    variance = sum((r - mean_r) ** 2 for r in returns) / len(returns)
+    stddev_r = math.sqrt(variance)
+    if stddev_r <= 0:
+        return None
+    return (change_pct - mean_r) / stddev_r
+
+
 def _eval_active_buying(
     day: date,
     sym_data: dict[str, Any],
@@ -229,26 +252,43 @@ def _eval_active_buying(
     avg_volume_10d: float | None,
     today_volume: int | None,
     avg_spread_5d: float | None,
-) -> str | None:
+) -> tuple[str | None, list[str], float | None]:
+    """Returns (confidence | None, signals, z_score)."""
     if avg_volume_10d is None or avg_volume_10d < MIN_AVG_VOLUME:
-        return None
+        return None, [], None
     if not history or len(history) < 2:
-        return None
+        return None, [], None
     change_pct = (history[-1] / history[-2] - 1.0) * 100.0
     if change_pct <= 0:
-        return None
+        return None, [], None
 
-    signals = []
-    if change_pct > PRICE_MOVE_THRESHOLD_PCT:
-        signals.append("price_up")
+    # Primary gate: price moved up at all (close > prev close)
+    signals = ["above_yesterday_high"]
+
+    # Restored signal: change_pct is always reliable
+    if change_pct >= POSITIVE_CHANGE_PCT_MIN:
+        signals.append("positive_change_pct")
+
+    if change_pct >= BREAKOUT_STRONG_PCT:
+        signals.append("strong_breakout")
+
     if today_volume is not None and avg_volume_10d > 0:
         if today_volume / avg_volume_10d > VOLUME_RATIO_THRESHOLD:
             signals.append("volume_spike")
+
     sma20 = _sma(history, period=20)
     if sma20 is not None and history[-1] > sma20:
         signals.append("above_sma20")
 
-    return _signals_to_conf(signals)
+    z = _z_score(change_pct, history)
+    if z is None or z < MIN_Z_SCORE_BUYING:
+        return None, [], z
+    # Volume participation gate
+    if today_volume is None or avg_volume_10d is None or avg_volume_10d <= 0:
+        return None, [], z
+    if today_volume / avg_volume_10d < MIN_VOL_RATIO_BUYING_SELLING:
+        return None, [], z
+    return _signals_to_conf(signals), signals, z
 
 
 def _eval_active_selling(
@@ -256,48 +296,71 @@ def _eval_active_selling(
     history: list[float],
     avg_volume_10d: float | None,
     today_volume: int | None,
-) -> str | None:
+) -> tuple[str | None, list[str], float | None]:
+    """Returns (confidence | None, signals, z_score)."""
     if avg_volume_10d is None or avg_volume_10d < MIN_AVG_VOLUME:
-        return None
+        return None, [], None
     if not history or len(history) < 2:
-        return None
+        return None, [], None
     change_pct = (history[-1] / history[-2] - 1.0) * 100.0
     if change_pct >= 0:
-        return None
+        return None, [], None
 
-    signals = []
-    if change_pct < -PRICE_MOVE_THRESHOLD_PCT:
-        signals.append("price_down")
+    signals = ["below_yesterday_low"]
+
+    if change_pct <= -NEGATIVE_CHANGE_PCT_MIN:
+        signals.append("negative_change_pct")
+
+    if change_pct <= -BREAKOUT_STRONG_PCT:
+        signals.append("strong_breakdown")
+
     if today_volume is not None and avg_volume_10d > 0:
         if today_volume / avg_volume_10d > VOLUME_RATIO_THRESHOLD:
             signals.append("volume_spike")
+
     sma20 = _sma(history, period=20)
     if sma20 is not None and history[-1] < sma20:
         signals.append("below_sma20")
 
-    return _signals_to_conf(signals)
+    z = _z_score(change_pct, history)
+    if z is None or z > -MIN_Z_SCORE_SELLING:
+        return None, [], z
+    # Volume participation gate
+    if today_volume is None or avg_volume_10d is None or avg_volume_10d <= 0:
+        return None, [], z
+    if today_volume / avg_volume_10d < MIN_VOL_RATIO_BUYING_SELLING:
+        return None, [], z
+    return _signals_to_conf(signals), signals, z
 
 
 def _eval_range_chop(
     day: date,
     history: list[float],
     avg_volume_10d: float | None,
-    rsi: float | None,
+    today_volume: int | None,
 ) -> str | None:
     if avg_volume_10d is None or avg_volume_10d < MIN_AVG_VOLUME:
         return None
     if len(history) < RANGE_CHOP_MIN_DAYS:
         return None
-    if rsi is None or not (RANGE_CHOP_RSI_LOW <= rsi <= RANGE_CHOP_RSI_HIGH):
+
+    last3 = history[-3:]
+    low3 = min(last3)
+    if low3 <= 0:
+        return None
+    band_pct = (max(last3) - low3) / low3
+    if band_pct >= RANGE_CHOP_MAX_BAND_PCT:
         return None
 
-    last5 = history[-5:]
-    low5 = min(last5)
-    if low5 <= 0:
-        return None
-    range_pct = (max(last5) - low5) / low5
-    if range_pct >= RANGE_CHOP_MAX_BAND_PCT:
-        return None
+    # Low-volume gate: true consolidation has below-average volume
+    if today_volume is not None and avg_volume_10d > 0:
+        if today_volume / avg_volume_10d > RANGE_CHOP_MAX_VOLUME_RATIO:
+            return None
+
+    if band_pct < 0.002:
+        return "high"
+    if band_pct < 0.005:
+        return "medium"
     return "low"
 
 
@@ -307,22 +370,32 @@ def _eval_abnormal_price(
     high_52w: float | None,
     low_52w: float | None,
     avg_volume_10d: float | None,
-) -> tuple[str | None, list[str]]:
+) -> tuple[str | None, list[str], float | None]:
+    """Returns (confidence | None, reasons, z_score)."""
     if avg_volume_10d is None or avg_volume_10d < MIN_AVG_VOLUME:
-        return None, []
+        return None, [], None
     if len(history) < 2:
-        return None, []
+        return None, [], None
 
     change_pct = (history[-1] / history[-2] - 1.0) * 100.0
     reasons: list[str] = []
     confidence = "medium"
+    z: float | None = None
 
-    if high_52w is not None and history[-1] >= float(high_52w) * (1.0 - ABNORMAL_52W_TOLERANCE):
-        reasons.append("52w_high_break")
-        confidence = "high"
-    if low_52w is not None and history[-1] <= float(low_52w) * (1.0 + ABNORMAL_52W_TOLERANCE):
-        reasons.append("52w_low_break")
-        confidence = "high"
+    # 52w sanity checks (mirror behavioral.py fixes)
+    _52w_valid = (
+        high_52w is not None and low_52w is not None
+        and high_52w > 0 and low_52w > 0 and high_52w > low_52w
+    )
+    if _52w_valid and abs(change_pct) >= ABNORMAL_52W_MIN_CHANGE_PCT:
+        if (history[-1] >= high_52w * (1.0 - ABNORMAL_52W_TOLERANCE)
+                and history[-1] <= high_52w * HIGH_52W_SANITY_UPPER):
+            reasons.append("52w_high_break")
+            confidence = "high"
+        if (history[-1] <= low_52w * (1.0 + ABNORMAL_52W_TOLERANCE)
+                and history[-1] >= low_52w * LOW_52W_SANITY_LOWER):
+            reasons.append("52w_low_break")
+            confidence = "high"
 
     if len(history) >= ABNORMAL_MIN_STDDEV_DAYS + 1:
         returns = _daily_returns(history[-21:])
@@ -337,7 +410,7 @@ def _eval_abnormal_price(
                     if abs(z) >= 3.0:
                         confidence = "high"
 
-    return (confidence if reasons else None), reasons
+    return (confidence if reasons else None), reasons, z
 
 
 def _signals_to_conf(signals: list[str]) -> str | None:
@@ -346,6 +419,8 @@ def _signals_to_conf(signals: list[str]) -> str | None:
         return "high"
     if n >= 2:
         return "medium"
+    if n >= 1:
+        return "low"
     return None
 
 
@@ -476,39 +551,45 @@ async def run_backtest(
                 high_52w = max(all_highs) if all_highs else None
                 low_52w = min(all_lows) if all_lows else None
 
-                rsi = _rsi(closes) if closes else None
+                change_pct_today = round((closes[-1] / closes[-2] - 1) * 100, 4) if len(closes) >= 2 else None
+                vol_ratio_today = round(today_vol / avg_vol_10d, 2) if today_vol and avg_vol_10d else None
 
                 if "active_buying" in SORTERS_TO_RUN:
-                    conf = _eval_active_buying(eval_date, {}, closes, avg_vol_10d, today_vol, None)
+                    conf, sigs, z = _eval_active_buying(eval_date, {}, closes, avg_vol_10d, today_vol, None)
                     if conf:
                         result.add(eval_date, "active_buying", sec_id, sec_row.symbol, conf, {
-                            "change_pct": round((closes[-1] / closes[-2] - 1) * 100, 4) if len(closes) >= 2 else None,
-                            "vol_ratio": round(today_vol / avg_vol_10d, 2) if today_vol and avg_vol_10d else None,
+                            "signals": sigs,
+                            "change_pct": change_pct_today,
+                            "z_score": round(z, 2) if z is not None else None,
+                            "vol_ratio": vol_ratio_today,
                         })
 
                 if "active_selling" in SORTERS_TO_RUN:
-                    conf = _eval_active_selling(eval_date, closes, avg_vol_10d, today_vol)
+                    conf, sigs, z = _eval_active_selling(eval_date, closes, avg_vol_10d, today_vol)
                     if conf:
                         result.add(eval_date, "active_selling", sec_id, sec_row.symbol, conf, {
-                            "change_pct": round((closes[-1] / closes[-2] - 1) * 100, 4) if len(closes) >= 2 else None,
-                            "vol_ratio": round(today_vol / avg_vol_10d, 2) if today_vol and avg_vol_10d else None,
+                            "signals": sigs,
+                            "change_pct": change_pct_today,
+                            "z_score": round(z, 2) if z is not None else None,
+                            "vol_ratio": vol_ratio_today,
                         })
 
                 if "range_chop" in SORTERS_TO_RUN:
-                    conf = _eval_range_chop(eval_date, closes, avg_vol_10d, rsi)
+                    conf = _eval_range_chop(eval_date, closes, avg_vol_10d, today_vol)
                     if conf:
-                        last5 = closes[-5:] if len(closes) >= 5 else closes
+                        last3 = closes[-3:] if len(closes) >= 3 else closes
                         result.add(eval_date, "range_chop", sec_id, sec_row.symbol, conf, {
-                            "range_pct_5d": round((max(last5) - min(last5)) / min(last5) * 100, 4) if min(last5) > 0 else None,
-                            "rsi_14": round(rsi, 2) if rsi else None,
+                            "range_pct_3d": round((max(last3) - min(last3)) / min(last3) * 100, 4) if min(last3) > 0 else None,
+                            "vol_ratio": vol_ratio_today,
                         })
 
                 if "abnormal_price" in SORTERS_TO_RUN:
-                    conf, reasons = _eval_abnormal_price(eval_date, closes, high_52w, low_52w, avg_vol_10d)
+                    conf, reasons, z = _eval_abnormal_price(eval_date, closes, high_52w, low_52w, avg_vol_10d)
                     if conf:
                         result.add(eval_date, "abnormal_price", sec_id, sec_row.symbol, conf, {
                             "reasons": reasons,
-                            "change_pct": round((closes[-1] / closes[-2] - 1) * 100, 4) if len(closes) >= 2 else None,
+                            "change_pct": change_pct_today,
+                            "z_score": round(z, 2) if z is not None else None,
                         })
 
             # ---- Event-driven sorters ----

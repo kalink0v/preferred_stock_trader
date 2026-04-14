@@ -214,37 +214,54 @@ async def fetch_and_store_prices_for_universe(
 
         await session.commit()
 
-        # Write today's bid/ask snapshot into price_history (upsert on security_id + date).
-        # This enables avg_bid_ask_spread_5d computation going forward.
+        # Write today's OHLCV + bid/ask snapshot into price_history (upsert on security_id + date).
+        # high/low from quote.day_high / quote.day_low = today's intraday high/low so far.
+        # These become the previous day's high/low that behavioral sorters compare against
+        # (the row written today is read tomorrow as "yesterday's" data).
         today = date.today()
-        bid_ask_by_security_id: dict[int, tuple[float | None, float | None]] = {
-            symbol_to_id[quote.symbol]: (quote.bid, quote.ask)
+        quote_by_security_id: dict[int, FMPPriceQuote] = {
+            symbol_to_id[quote.symbol]: quote
             for quote in result.quotes
             if symbol_to_id.get(quote.symbol) is not None
-            and (quote.bid is not None or quote.ask is not None)
         }
-        if bid_ask_by_security_id:
+        if quote_by_security_id:
             existing_ph_rows = await session.execute(
                 select(PriceHistory).where(
-                    PriceHistory.security_id.in_(bid_ask_by_security_id.keys()),
+                    PriceHistory.security_id.in_(quote_by_security_id.keys()),
                     PriceHistory.price_date == today,
                 )
             )
             existing_ph_by_sec = {row.security_id: row for row in existing_ph_rows.scalars().all()}
-            for sec_id, (bid_val, ask_val) in bid_ask_by_security_id.items():
+            for sec_id, quote in quote_by_security_id.items():
                 ph = existing_ph_by_sec.get(sec_id)
                 if ph is not None:
-                    if bid_val is not None:
-                        ph.bid = bid_val
-                    if ask_val is not None:
-                        ph.ask = ask_val
+                    # Update any fields that arrived in this quote
+                    if quote.open is not None:
+                        ph.open = quote.open
+                    if quote.day_high is not None:
+                        ph.high = quote.day_high
+                    if quote.day_low is not None:
+                        ph.low = quote.day_low
+                    if quote.price is not None:
+                        ph.close = quote.price   # best available close during the day
+                    if quote.volume is not None:
+                        ph.volume = quote.volume
+                    if quote.bid is not None:
+                        ph.bid = quote.bid
+                    if quote.ask is not None:
+                        ph.ask = quote.ask
                 else:
                     session.add(
                         PriceHistory(
                             security_id=sec_id,
                             price_date=today,
-                            bid=bid_val,
-                            ask=ask_val,
+                            open=quote.open,
+                            high=quote.day_high,
+                            low=quote.day_low,
+                            close=quote.price,
+                            volume=quote.volume,
+                            bid=quote.bid,
+                            ask=quote.ask,
                             source="fmp_snapshot",
                             fetched_at=run_fetched_at,
                         )
