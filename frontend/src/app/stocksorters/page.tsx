@@ -898,12 +898,12 @@ function StocksortersContent() {
         </div>
       ) : sorterIds.length === 0 ? (
         <EmptyState
-          title={
+          heading={
             activeCategory === "all"
               ? "No active signals right now"
               : `No ${CATEGORIES.find((c) => c.id === activeCategory)?.name ?? activeCategory} signals right now`
           }
-          description={
+          message={
             activeCategory !== "all"
               ? "Try switching to 'All Signals' to see what's currently active."
               : "Signals update daily for new IPOs, and every 5 minutes during market hours for price and event categories."
