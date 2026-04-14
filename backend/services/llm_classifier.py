@@ -136,13 +136,21 @@ For this dividend suspension/deferral/omission, extract and state clearly:
 6. Trader action: sell if suspension is indefinite and non-cumulative; hold if cumulative and likely to resume.""",
 
     "redemption_notice": """\
-For this redemption notice, extract and state clearly:
-1. Which preferred series or baby bond is being redeemed
-2. Redemption price (typically $25.00 par or stated liquidation preference)
-3. Redemption date
-4. Full or partial redemption?
-5. If market data available: calculate gain/loss = (redemption_price + accrued_div - last_price) / last_price
-6. If price is above par, holders lose capital — flag this clearly as sell signal.""",
+CRITICAL: Extract EXACT dollar amounts from the article text — do NOT use par value from market context as a substitute for the stated redemption price. The actual redemption price may differ from par, and accumulated dividends may add to the per-share payout.
+
+Extract and state clearly:
+1. Which specific preferred series or baby bond is being redeemed (exact series name and ticker)
+2. Base Redemption Price per share — the exact dollar amount stated in the article (e.g. "$25.25 per share"), NOT the database par value
+3. Accumulated/Unpaid Dividends component — any stated per-share dividend amount added to the redemption price (e.g. "$2.27 per share through redemption date")
+4. Total Redemption Price per share — base + dividends (e.g. "$25.25 + $2.27 = $27.52 per share total"). If only one total is given, use that.
+5. Redemption Date (exact date stated)
+6. Full or partial redemption?
+7. Price impact — compare Total Redemption Price to last_price from market context:
+   - Total > last_price: price rises to Total Redemption Price → HOLD to collect (state the gain)
+   - Total < last_price: capital loss → SELL before redemption date (state the loss)
+   - Total ≈ last_price (within 1%): HOLD
+Use the exact stated dollar amounts in ai_summary and preferred_price_impact.
+In expected_price_move, show: e.g. "+2.3% to $27.52 total per share".""",
 
     "earnings_coverage": """\
 For this earnings release, extract and state clearly:
@@ -694,7 +702,7 @@ async def classify_article(
     Classify a news article using the configured LLM provider.
 
     Reads LLM_PROVIDER, LLM_API_KEY, LLM_MODEL from environment.
-    Pass ``article_content`` to include full article text (up to 4000 chars) in the
+    Pass ``article_content`` to include full article text (up to 8000 chars) in the
     prompt — improves summary quality significantly for press-release wire articles.
     Pass ``market_context`` to include factual price/dividend data from our DB so the
     LLM can compute precise price-move estimates (especially for redemptions).
@@ -718,9 +726,11 @@ async def classify_article(
             parse_error=True,
         )
 
-    # Prefer full article_content (up to 4000 chars for richer summaries); fall back to FMP summary snippet
+    # Prefer full article_content (up to 8000 chars for richer summaries); fall back to FMP summary snippet.
+    # 8000 chars is needed to capture redemption detail sections and financial tables
+    # that often appear 3000-6000 chars into a press release.
     if article_content and article_content.strip():
-        content_for_prompt = article_content.strip()[:4000]
+        content_for_prompt = article_content.strip()[:8000]
     else:
         content_for_prompt = (summary or "")[:500] or "(no content available)"
 
@@ -790,9 +800,9 @@ async def classify_sec_filing(
             parse_error=True,
         )
 
-    # Prefer full filing_content (up to 4000 chars for detailed summaries); fall back to description snippet
+    # Prefer full filing_content (up to 8000 chars for detailed summaries); fall back to description snippet
     if filing_content and filing_content.strip():
-        content_for_prompt = filing_content.strip()[:4000]
+        content_for_prompt = filing_content.strip()[:8000]
     else:
         content_for_prompt = (description or "")[:500] or "(no content available)"
 

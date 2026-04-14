@@ -28,6 +28,7 @@ from config import settings
 from database import job_session_maker
 from models.news_article import NewsArticle
 from models.security import Security
+from services.article_fetcher import fetch_article_content
 from services.llm_classifier import LLMTransientError, classify_article
 from services.security_market_context import get_market_context_for_symbols
 
@@ -57,6 +58,47 @@ async def _load_valid_symbols(*, session_maker: async_sessionmaker) -> set[str]:
         return {row[0].upper() for row in result.all() if row[0]}
 
 
+def _infer_hint_category(
+    headline: str,
+    summary: str | None,
+    matched_categories: list[str],
+) -> str | None:
+    """
+    Infer a hint_category from headline/summary text and keyword-matched categories.
+    Injected into classify_article so category-specific extraction instructions fire
+    even on the first LLM pass (before the LLM determines the category itself).
+    """
+    text = f"{headline} {summary or ''}".lower()
+    cats = set(matched_categories or [])
+
+    if "dividend_action" in cats or "tender_exchange" in cats:
+        if any(w in text for w in ("redeem", "redemption", "full redemption", "notice of redemption", "called for redemption")):
+            return "redemption_notice"
+        if any(w in text for w in ("tender offer", "exchange offer", "dutch auction")):
+            return "tender_offer_preferred"
+        if any(w in text for w in ("suspend", "defer", "deferr", "omit", "arrearage")):
+            return "dividend_suspension"
+        if any(w in text for w in ("delist", "delisting")):
+            return "preferred_delisting"
+        if any(w in text for w in ("convert", "conversion", "convertible preferred")):
+            return "preferred_conversion"
+
+    if "credit_event" in cats:
+        if any(w in text for w in ("bankrupt", "chapter 11", "chapter 7", "receivership")):
+            return "bankruptcy_receivership"
+        if any(w in text for w in ("default", "covenant breach", "missed payment")):
+            return "default_triggering_event"
+        if any(w in text for w in ("downgrad",)):
+            return "credit_downgrade"
+        if any(w in text for w in ("upgrad",)):
+            return "credit_upgrade"
+
+    if any(c in cats for c in ("merger_acquisition", "going_private")):
+        return "going_private_merger"
+
+    return None
+
+
 @dataclass
 class _ArticleOutcome:
     """Internal: holds the classification result (or error) for one article."""
@@ -64,6 +106,7 @@ class _ArticleOutcome:
     classification: object | None = None  # LLMClassificationResult when successful
     error_msg: str | None = None
     is_transient: bool = False
+    fetched_content: str | None = None  # non-None when content was fetched on-the-fly
 
 
 async def _classify_one(
@@ -73,11 +116,38 @@ async def _classify_one(
     matched_categories: list[str],
     article_content: str | None,
     market_context: str | None,
+    source_url: str | None,
+    source_name: str | None,
     *,
     sem: asyncio.Semaphore,
     http_client: httpx.AsyncClient,
 ) -> _ArticleOutcome:
-    """Classify a single article with semaphore-bounded concurrency."""
+    """
+    Classify a single article with semaphore-bounded concurrency.
+
+    If article_content is NULL (most articles — fetch_news does not populate it),
+    attempts to fetch the full press-release text on-the-fly so the LLM sees
+    complete article data rather than the 500-char FMP summary snippet.
+    Freshly fetched content is returned in `fetched_content` so the caller can
+    write it back to the DB for future re-runs.
+    """
+    fetched_content: str | None = None
+
+    # Fetch article content on-the-fly when it's missing — critical for redemption
+    # notices and other high-value categories where the key data (exact per-share
+    # redemption price, accrued dividends, total payout) is deep in the press release.
+    if not article_content and source_url:
+        fetched_content = await fetch_article_content(source_url, source_name)
+        if fetched_content:
+            article_content = fetched_content
+            logger.debug(
+                "classify_news: fetched %d chars for article id=%d",
+                len(fetched_content),
+                article_id,
+            )
+
+    hint_category = _infer_hint_category(headline, summary, matched_categories)
+
     async with sem:
         try:
             classification = await classify_article(
@@ -86,9 +156,14 @@ async def _classify_one(
                 matched_categories=matched_categories or [],
                 article_content=article_content,
                 market_context=market_context,
+                hint_category=hint_category,
                 client=http_client,
             )
-            return _ArticleOutcome(article_id=article_id, classification=classification)
+            return _ArticleOutcome(
+                article_id=article_id,
+                classification=classification,
+                fetched_content=fetched_content,
+            )
         except LLMTransientError as exc:
             return _ArticleOutcome(
                 article_id=article_id,
@@ -136,6 +211,8 @@ async def classify_unprocessed_news(
                 NewsArticle.matched_categories,
                 NewsArticle.article_content,
                 NewsArticle.tagged_symbols,
+                NewsArticle.source_url,
+                NewsArticle.source_name,
             )
             .where(
                 NewsArticle.keyword_score >= 3,
@@ -168,22 +245,27 @@ async def classify_unprocessed_news(
             # Build market context per article (one DB session per batch, not per article)
             batch_market_contexts: dict[int, str | None] = {}
             async with session_maker() as session:
-                for article_id, _headline, _summary, _cats, _content, tagged_symbols in batch:
+                for article_id, _headline, _summary, _cats, _content, tagged_symbols, _surl, _sname in batch:
                     ctx = await get_market_context_for_symbols(
                         tagged_symbols or [], session=session
                     )
                     batch_market_contexts[article_id] = ctx
 
-            # Fire LLM calls concurrently (bounded by semaphore)
+            # Fire LLM calls concurrently (bounded by semaphore).
+            # Article content is fetched on-the-fly here when missing — the
+            # fetch is intentionally outside the semaphore so wire fetches
+            # and LLM calls don't block each other.
             outcomes: list[_ArticleOutcome] = await asyncio.gather(*(
                 _classify_one(
                     article_id, headline, summary, matched_categories or [],
                     article_content,
                     batch_market_contexts.get(article_id),
+                    source_url,
+                    source_name,
                     sem=sem,
                     http_client=http_client,
                 )
-                for article_id, headline, summary, matched_categories, article_content, _tagged in batch
+                for article_id, headline, summary, matched_categories, article_content, _tagged, source_url, source_name in batch
             ))
 
             # Batch-write successful classifications in a single session
@@ -217,6 +299,8 @@ async def classify_unprocessed_news(
                     "preferred_price_impact": cls.preferred_price_impact or None,
                     "classified_at": now,
                     "classified_by": f"llm_{provider}",
+                    # Persist freshly-fetched content so future re-runs don't re-fetch
+                    "article_content": outcome.fetched_content,
                 })
 
                 result.articles_processed += 1
@@ -242,22 +326,25 @@ async def classify_unprocessed_news(
             if db_updates:
                 async with session_maker() as session:
                     for row in db_updates:
+                        values: dict = {
+                            "impact_level": row["impact_level"],
+                            "impact_category": row["impact_category"],
+                            "impact_reason": row["impact_reason"],
+                            "affected_preferred_tickers": row["affected_preferred_tickers"],
+                            "expected_price_move": row["expected_price_move"],
+                            "ai_summary": row["ai_summary"],
+                            "trader_action": row["trader_action"],
+                            "common_price_impact": row["common_price_impact"],
+                            "preferred_price_impact": row["preferred_price_impact"],
+                            "classified_at": row["classified_at"],
+                            "classified_by": row["classified_by"],
+                        }
+                        if row["article_content"]:
+                            values["article_content"] = row["article_content"]
                         await session.execute(
                             update(NewsArticle)
                             .where(NewsArticle.id == row["aid"])
-                            .values(
-                                impact_level=row["impact_level"],
-                                impact_category=row["impact_category"],
-                                impact_reason=row["impact_reason"],
-                                affected_preferred_tickers=row["affected_preferred_tickers"],
-                                expected_price_move=row["expected_price_move"],
-                                ai_summary=row["ai_summary"],
-                                trader_action=row["trader_action"],
-                                common_price_impact=row["common_price_impact"],
-                                preferred_price_impact=row["preferred_price_impact"],
-                                classified_at=row["classified_at"],
-                                classified_by=row["classified_by"],
-                            )
+                            .values(**values)
                         )
                     await session.commit()
 

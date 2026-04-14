@@ -5,8 +5,8 @@ Detects publicly-accessible press-release wire sources (BusinessWire,
 PRNewswire, GlobeNewswire, AccessWire, Cision/PRWeb) by source_name or URL
 domain, then fetches and strips the full article text.
 
-Returns first 3000 clean characters — enough for the enhanced LLM prompt
-without ballooning token cost.
+Returns first 8000 clean characters — sized to capture redemption detail
+sections and other key data that appears later in press releases.
 
 Usage:
     content = await fetch_article_content(source_url, source_name)
@@ -79,9 +79,9 @@ def is_press_release_wire(source_url: str | None, source_name: str | None) -> bo
 # HTTP fetch and HTML strip
 # ---------------------------------------------------------------------------
 
-_FETCH_TIMEOUT = 8.0   # seconds — wire sites are generally fast
-_MAX_CONTENT_CHARS = 3000
-_MAX_FETCH_BYTES = 150_000  # 150KB ceiling to avoid downloading huge pages
+_FETCH_TIMEOUT = 10.0  # seconds — wire sites are generally fast
+_MAX_CONTENT_CHARS = 8000  # large enough to capture redemption details buried in press releases
+_MAX_FETCH_BYTES = 250_000  # 250KB ceiling to avoid downloading huge pages
 
 
 _FETCH_HEADERS = {
@@ -120,7 +120,7 @@ async def fetch_article_content(
     """
     Fetch article content from a press-release wire URL.
 
-    Returns up to 3000 clean characters of article text, or None on:
+    Returns up to 8000 clean characters of article text, or None on:
     - Non-wire source (not fetched at all)
     - Network / timeout error
     - Non-200 HTTP status
