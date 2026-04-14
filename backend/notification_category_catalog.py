@@ -73,7 +73,13 @@ NEWS_CATEGORY_META: list[dict[str, str]] = [
         "key": "earnings_coverage",
         "label": "Earnings Coverage",
         "impact": "medium",
-        "description": "Fixed charge coverage, interest coverage, earnings reports",
+        "description": "Reported earnings results, transcripts, or stated coverage metrics — not mere earnings *date* or call-scheduling notices",
+    },
+    {
+        "key": "earnings_date_announcement",
+        "label": "Earnings Date / Call Scheduling",
+        "impact": "low",
+        "description": "Press releases that only announce when results will be reported or schedule a conference call (no financial data yet); keyword pre-filter may tag these without an LLM",
     },
     {
         "key": "regulatory",

@@ -18,6 +18,11 @@ Total score 0    -> impact_level='low' (no keywords)
 
 Noise blocklist: certain patterns are immediately tagged low without scoring,
 e.g. securities class action lawsuit notices and law firm advertisements.
+
+Earnings-date-announcement blocklist: press releases that only schedule an
+earnings call or announce when results will be released are always low-impact
+(zero price movement) and are short-circuited before keyword scoring to save
+LLM API spend. Matched articles get matched_categories=["earnings_date_announcement"].
 """
 
 from __future__ import annotations
@@ -64,6 +69,54 @@ def is_noise(headline: str, summary: str | None = None) -> bool:
     if summary:
         text = f"{headline} {summary}"
     return any(p.search(text) for p in _COMPILED_NOISE)
+
+
+# ---------------------------------------------------------------------------
+# Earnings-date-announcement blocklist
+# Press releases that only schedule or announce when earnings will be reported.
+# These have zero price impact and are routed directly to low without LLM.
+# ---------------------------------------------------------------------------
+
+_EARNINGS_DATE_PATTERNS: list[str] = [
+    # "will report Q1 / first quarter / full year earnings [on/in/date]"
+    r"\bto report\b.{0,40}\bearnings\b",
+    r"\bscheduled\b.{0,40}\bto report\b.{0,40}\bearnings\b",
+    r"\bwill report\b.{0,40}\b(first|second|third|fourth|q[1-4]|full.year)\b.{0,30}\b(earnings|results)\b",
+    # "announces / sets / schedules earnings call date"
+    r"\bannounces\b.{0,50}\bearnings (call|release|date|results)\b.{0,40}\b(date|scheduled|on)\b",
+    r"\bschedules\b.{0,50}\bearnings (call|release)\b",
+    r"\bsets\b.{0,50}\bearnings (call|release)\b",
+    # "will host / plans to host / to hold a conference call to discuss results"
+    r"\b(will host|plans to host|to host|will hold)\b.{0,60}\bconference call\b.{0,60}\b(results|earnings|quarter)\b",
+    # "to discuss [Q1/first quarter/full year] [earnings/results/financial results]"
+    r"\bconference call\b.{0,60}\bto discuss\b.{0,60}\b(earnings|results|financial results)\b",
+    r"\bwebcast\b.{0,60}\bto discuss\b.{0,60}\b(earnings|results)\b",
+    # "will release / will issue its [Q1 / first quarter] results on"
+    r"\b(will release|will issue|will publish)\b.{0,50}\b(earnings|results|financial results)\b.{0,40}\bon\b",
+    # headline pattern: "[Company] to Report [Quarter] [Year] Earnings"
+    r"\bto report\b.{0,30}\b(first|second|third|fourth|q[1-4])\b.{0,20}\b(quarter|20\d\d)\b",
+    # "earnings call to be held" / "earnings call scheduled for"
+    r"\bearnings call\b.{0,40}\b(to be held|scheduled for|will be held|on [a-z]+ \d{1,2})\b",
+    # "first quarter 2026 earnings and host conference call"
+    r"\bearnings and (host|hold)\b.{0,40}\bconference call\b",
+]
+
+_COMPILED_EARNINGS_DATE: list[re.Pattern[str]] = [
+    re.compile(p, re.IGNORECASE) for p in _EARNINGS_DATE_PATTERNS
+]
+
+
+def is_earnings_date_announcement(headline: str, summary: str | None = None) -> bool:
+    """
+    Return True if the article is only announcing WHEN earnings will be reported
+    or scheduling a future conference call — no actual financial results present.
+
+    These articles have zero price impact and are routed to low without LLM.
+    """
+    text = headline
+    if summary:
+        text = f"{headline} {summary[:300]}"
+    return any(p.search(text) for p in _COMPILED_EARNINGS_DATE)
 
 # ---------------------------------------------------------------------------
 # Keyword catalogue
@@ -247,6 +300,16 @@ def prefilter_article(
             "matched_keywords": [],
             "keyword_score": 0,
             "noise_blocked": True,
+        }
+
+    # Earnings date announcements are always low — no LLM needed
+    if is_earnings_date_announcement(headline, summary):
+        return {
+            "matched": False,
+            "matched_categories": ["earnings_date_announcement"],
+            "matched_keywords": [],
+            "keyword_score": 0,
+            "noise_blocked": False,
         }
 
     matched_categories: list[str] = []

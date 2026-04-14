@@ -14,6 +14,7 @@ import pytest
 
 from services.keyword_prefilter import (
     LLM_THRESHOLD,
+    is_earnings_date_announcement,
     prefilter_article,
 )
 
@@ -146,11 +147,12 @@ class TestStructure:
 
     def test_return_structure(self):
         r = prefilter_article("Some headline")
-        assert set(r.keys()) == {"matched", "matched_categories", "matched_keywords", "keyword_score"}
+        assert set(r.keys()) == {"matched", "matched_categories", "matched_keywords", "keyword_score", "noise_blocked"}
         assert isinstance(r["matched"], bool)
         assert isinstance(r["matched_categories"], list)
         assert isinstance(r["matched_keywords"], list)
         assert isinstance(r["keyword_score"], int)
+        assert isinstance(r["noise_blocked"], bool)
 
     def test_none_summary_ok(self):
         r = prefilter_article("Moody's Downgrades Preferred", None)
@@ -159,3 +161,117 @@ class TestStructure:
     def test_empty_summary_ok(self):
         r = prefilter_article("Moody's Downgrades Preferred", "")
         assert r["matched"]
+
+    def test_noise_blocked_key_present(self):
+        r = prefilter_article("Class Action Lawsuit Notice Against XYZ Corp")
+        assert "noise_blocked" in r
+        assert r["noise_blocked"] is True
+
+
+# ---------------------------------------------------------------------------
+# Earnings-date-announcement detection
+# ---------------------------------------------------------------------------
+
+class TestEarningsDateAnnouncement:
+    """Tests for is_earnings_date_announcement() and prefilter_article() early exit."""
+
+    # --- Positive matches (should be detected as date announcements) ---
+
+    def test_flagstar_style(self):
+        assert is_earnings_date_announcement(
+            "FLAGSTAR BANK, N.A. TO REPORT FIRST QUARTER 2026 EARNINGS AND HOST CONFERENCE CALL ON APRIL 24TH"
+        )
+
+    def test_chatham_style(self):
+        assert is_earnings_date_announcement(
+            "Chatham Lodging Trust Announces First Quarter 2026 Earnings Call to be Held on Thursday, May 7, 2026"
+        )
+
+    def test_aon_style(self):
+        assert is_earnings_date_announcement(
+            "Aon Announces First-Quarter 2026 Earnings Release and Conference Call Date"
+        )
+
+    def test_american_financial_style(self):
+        assert is_earnings_date_announcement(
+            "American Financial Group, Inc. Announces Its Conference Call and Webcast to Discuss 2026 First Quarter Results"
+        )
+
+    def test_will_host_conference_call(self):
+        assert is_earnings_date_announcement(
+            "XYZ Corp Will Host Conference Call to Discuss Q3 2025 Results"
+        )
+
+    def test_scheduled_to_report(self):
+        assert is_earnings_date_announcement(
+            "Arbor Realty Trust Scheduled to Report Second Quarter Earnings on July 30"
+        )
+
+    def test_will_release_results(self):
+        assert is_earnings_date_announcement(
+            "AGNC Investment Corp. Will Release Its First Quarter 2026 Financial Results on April 28"
+        )
+
+    def test_earnings_call_to_be_held(self):
+        assert is_earnings_date_announcement(
+            "Annaly Capital Management Earnings Call to Be Held on May 2, 2026"
+        )
+
+    def test_conference_call_to_discuss_quarter(self):
+        assert is_earnings_date_announcement(
+            "Ready Capital Announces Conference Call to Discuss Q1 2026 Earnings Results"
+        )
+
+    # --- Negative matches (actual earnings or other news, should NOT be detected) ---
+
+    def test_actual_earnings_results_not_flagged(self):
+        assert not is_earnings_date_announcement(
+            "AGNC Reports Q1 2026 Net Spread Income of $0.42 Per Share, Covers Dividend"
+        )
+
+    def test_dividend_suspension_not_flagged(self):
+        assert not is_earnings_date_announcement(
+            "Arbor Realty Suspends Preferred Dividend Amid Liquidity Concerns"
+        )
+
+    def test_earnings_miss_not_flagged(self):
+        assert not is_earnings_date_announcement(
+            "Saratoga Investment Reports EPS Miss for Q4, Coverage Ratio Falls to 0.9x"
+        )
+
+    def test_redemption_not_flagged(self):
+        assert not is_earnings_date_announcement(
+            "Ready Capital Announces Redemption of Series C Preferred Stock at $25.00"
+        )
+
+    def test_generic_news_not_flagged(self):
+        assert not is_earnings_date_announcement(
+            "Goldman Sachs Names New Chief Executive Officer"
+        )
+
+    # --- prefilter_article() integration ---
+
+    def test_prefilter_short_circuits_on_date_announcement(self):
+        r = prefilter_article(
+            "FLAGSTAR BANK, N.A. TO REPORT FIRST QUARTER 2026 EARNINGS AND HOST CONFERENCE CALL ON APRIL 24TH"
+        )
+        assert not r["matched"], "Date announcement should NOT be sent to LLM"
+        assert r["keyword_score"] == 0
+        assert "earnings_date_announcement" in r["matched_categories"]
+        assert r["noise_blocked"] is False
+
+    def test_prefilter_date_announcement_with_preferred_in_summary(self):
+        # Even if summary mentions preferred stock, a pure date announcement stays low
+        r = prefilter_article(
+            "Chatham Lodging Announces Q1 2026 Earnings Call Date",
+            "Chatham Lodging Trust, which has preferred stock series outstanding, will host a conference call.",
+        )
+        assert not r["matched"]
+        assert "earnings_date_announcement" in r["matched_categories"]
+
+    def test_prefilter_actual_earnings_still_pass_to_llm(self):
+        # Actual earnings with preferred stock mention scores earnings_coverage (2) + series_specific (1) = 3
+        _should_pass(
+            "AGNC Reports Q1 2026 Earnings: NII of $0.42, Preferred Stock Dividend Coverage at 1.05x",
+            "Company reports quarterly earnings results with preferred stock dividend coverage ratios.",
+        )

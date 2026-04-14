@@ -108,6 +108,7 @@ NEWS_CANONICAL_CATEGORIES: frozenset[str] = frozenset({
     "credit_upgrade",
     "new_issuance",
     "earnings_coverage",
+    "earnings_date_announcement",  # announcing WHEN earnings will be reported — always low
     "tender_offer",
     "restructuring",
     "regulatory",
@@ -222,6 +223,13 @@ For this credit rating upgrade, extract and state clearly:
 2. Does this strengthen dividend coverage confidence?
 3. Expected price move — credit upgrades are generally positive for preferred
 4. Are any call options more likely now that issuer creditworthiness improved?""",
+
+    "earnings_date_announcement": """\
+This article is ONLY announcing the date/time when earnings will be reported or scheduling a
+conference call. There is no financial data, no EPS, no dividend coverage information.
+Impact: always low. Price move: neutral. Trader action: hold.
+ai_summary: State the company name, the date earnings will be reported, and note that no
+financial results have been released yet.""",
 }
 
 # ---------------------------------------------------------------------------
@@ -265,24 +273,50 @@ Respond with JSON using exactly these fields:
   "reason": "<one sentence explaining why this matters to preferred/ETD holders>"
 }}
 
-Impact level definitions:
-- high: Directly affects dividend safety, redemption, or credit for preferred/ETD holders (dividend cut/suspension, redemption call, bankruptcy, credit downgrade)
-- medium: Indirectly affects preferred holders (earnings miss/beat, new issuance, regulatory action, management change at a financial issuer)
-- low: General market news with little direct impact on preferred/ETD income safety
+--- IMPACT LEVEL RULES ---
 
-Trader action definitions:
-- sell: Immediate income or capital risk (dividend cut, redemption below market, bankruptcy)
-- hold: Situation is monitored but no immediate action needed
-- watch: Developing situation — re-evaluate in 1-3 days when more information is available
-- buy: Overreaction creates an attractive entry point (price dropped more than fundamentals justify)
+HIGH — use ONLY when at least one of these is confirmed in the article:
+- Dividend explicitly suspended, cut, deferred, or omitted for a specific preferred series
+- Redemption / call notice issued for a specific preferred series or baby bond
+- Bankruptcy, Chapter 11, receivership, or liquidation filing
+- Credit downgrade crossing into non-investment-grade territory (fallen angel)
+- Confirmed missed payment or payment default on preferred dividends or debt
+- Tender offer for preferred stock at below-market price (forced loss of capital)
 
-ALWAYS classify as low:
-- Securities class action lawsuits / shareholder litigation notices (lawyer advertisements, not news)
-- Law firm press releases reminding investors of class action deadlines
-- Analyst ratings changes on common equity with no mention of preferred dividends
-- General company news unrelated to preferred/ETD income safety
+MEDIUM — use when HIGH does not apply but at least one of these is present:
+- Actual earnings results containing real financial data: EPS figures, net investment income, net interest income, dividend coverage ratios, or payout ratio — AND the issuer has preferred stock or baby bonds outstanding
+- Earnings call transcript with management commentary on dividend sustainability
+- New preferred stock or baby bond issuance announced (direct supply impact on existing series)
+- Credit rating change (upgrade or downgrade) that stays within investment grade
+- Regulatory enforcement action (consent order, cease-and-desist, capital requirement) affecting an issuer with preferred outstanding
+- Management departure at a financial institution with explicit connection to capital or dividend strategy
 
-Classify earnings call transcripts as earnings_coverage with medium impact if the issuer has preferred stock or baby bonds outstanding.
+LOW — use for everything else, including:
+- Earnings date / conference call announcements (just scheduling, no actual financial results)
+- Press releases announcing WHEN a company will report earnings
+- Invitations to attend a future conference call or webcast
+- Quarterly earnings date calendars
+- General corporate press releases without specific financial data
+- Analyst ratings changes on common equity only (no mention of preferred dividends)
+- Securities class action lawsuits, shareholder litigation notices, law firm advertisements
+- General market commentary with no issuer-specific preferred dividend implications
+- Management changes at non-financial companies with no capital structure impact
+
+--- CATEGORY DISPATCH RULES ---
+
+earnings_date_announcement (always low):
+  Use when the article ONLY announces the date/time that earnings will be reported or schedules
+  a conference call. These have zero price impact on preferred or common stock.
+  Trigger phrases: "will report Q[1-4] earnings", "scheduled to report earnings", "to host a conference
+  call to discuss results", "announces earnings call date", "will release its ... results on".
+
+earnings_coverage (medium only):
+  Use ONLY when the article contains actual reported financial results: EPS numbers, net income,
+  NII, coverage ratios, or management commentary on dividend safety. A full earnings call transcript
+  qualifies. A press release merely announcing a future call date does NOT.
+
+general (low):
+  Use when no other category fits and the article does not move preferred prices.
 """
 
 _SEC_SYSTEM_PROMPT = """\
@@ -333,6 +367,11 @@ Trader action definitions:
 - hold: Situation is monitored but no immediate action needed
 - watch: Developing situation — re-evaluate in 1-3 days when more information is available
 - buy: Overreaction creates an attractive entry point
+
+CRITICAL for 424B filings: If the prospectus supplement offers COMMON STOCK (look for "shares of
+common stock" or "at-the-market offering of common stock" in the offering title), classify as
+"common_equity_offering" (medium) — NOT "preferred_issuance" — even if the issuer also has
+preferred stock outstanding. The issuer having preferred stock does not make this a preferred_issuance.
 """
 
 # ---------------------------------------------------------------------------
@@ -359,6 +398,11 @@ _LLM_SYNONYMS_NEWS: dict[str, str] = {
     "dividend_omission": "dividend_suspension",
     "credit_rating_downgrade": "credit_downgrade",
     "credit_rating_upgrade": "credit_upgrade",
+    "earnings_announcement": "earnings_date_announcement",
+    "earnings_call_announcement": "earnings_date_announcement",
+    "earnings_date": "earnings_date_announcement",
+    "earnings_call_date": "earnings_date_announcement",
+    "conference_call_announcement": "earnings_date_announcement",
 }
 
 
@@ -626,6 +670,7 @@ def _build_category_instructions(category: str | None, *, domain: str) -> str:
             "credit_downgrade": "credit_downgrade",
             "credit_upgrade": "credit_upgrade",
             "earnings_coverage": "earnings_coverage",
+            "earnings_date_announcement": "earnings_date_announcement",
             "tender_offer": "tender_offer_preferred",
         }
         lookup_key = _news_to_sec_map.get(category, category)

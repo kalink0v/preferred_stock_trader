@@ -33,6 +33,7 @@ from config import settings as app_settings
 from services.llm_classifier import (
     LLMClassificationResult,
     LLMTransientError,
+    NEWS_CANONICAL_CATEGORIES,
     _normalize_impact_category,
     _parse_llm_response,
     classify_article,
@@ -197,10 +198,63 @@ class TestParseLLMResponse:
         result = _parse_llm_response(data, "m", 0, None, domain="news")
         assert result.impact_category == "general"
 
+    def test_earnings_date_announcement_category_parsed(self):
+        data = json.dumps({
+            "impact_level": "low",
+            "impact_category": "earnings_date_announcement",
+            "affected_tickers": [],
+            "expected_price_move": "neutral",
+            "reason": "Company announced it will report Q1 earnings on April 24.",
+            "ai_summary": "Flagstar Bank announced Q1 2026 earnings call on April 24. No financial results yet.",
+            "trader_action": "hold",
+            "common_price_impact": "No immediate impact.",
+            "preferred_price_impact": "No immediate impact on preferred prices.",
+        })
+        result = _parse_llm_response(data, "m", 0, None, domain="news")
+        assert result.impact_level == "low"
+        assert result.impact_category == "earnings_date_announcement"
+        assert result.parse_error is False
+
+    def test_earnings_announcement_synonym_parsed(self):
+        data = json.dumps({
+            "impact_level": "low",
+            "impact_category": "earnings_announcement",
+            "affected_tickers": [],
+            "expected_price_move": "neutral",
+            "reason": "r",
+        })
+        result = _parse_llm_response(data, "m", 0, None, domain="news")
+        assert result.impact_category == "earnings_date_announcement"
+
 
 class TestNormalizeImpactCategory:
     def test_hyphen_and_spaces(self):
         assert _normalize_impact_category("Regulatory Action", domain="news") == "regulatory"
+
+    def test_earnings_date_announcement_in_canonical_set(self):
+        assert "earnings_date_announcement" in NEWS_CANONICAL_CATEGORIES
+
+    def test_earnings_date_announcement_passthrough(self):
+        assert _normalize_impact_category("earnings_date_announcement", domain="news") == "earnings_date_announcement"
+
+    def test_synonym_earnings_announcement(self):
+        assert _normalize_impact_category("earnings_announcement", domain="news") == "earnings_date_announcement"
+
+    def test_synonym_earnings_call_announcement(self):
+        assert _normalize_impact_category("earnings_call_announcement", domain="news") == "earnings_date_announcement"
+
+    def test_synonym_earnings_date(self):
+        assert _normalize_impact_category("earnings_date", domain="news") == "earnings_date_announcement"
+
+    def test_synonym_conference_call_announcement(self):
+        assert _normalize_impact_category("conference_call_announcement", domain="news") == "earnings_date_announcement"
+
+    def test_earnings_date_announcement_not_in_sec_canonical(self):
+        from services.llm_classifier import SEC_CANONICAL_CATEGORIES
+        # earnings_date_announcement is a news-only category
+        # If the LLM returns it for SEC filings, it should fall through to "general"
+        result = _normalize_impact_category("earnings_date_announcement", domain="sec")
+        assert result == "general"
 
 
 # ---------------------------------------------------------------------------
