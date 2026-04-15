@@ -127,7 +127,7 @@ export default function ContactPage() {
             </p>
 
             <div className="flex flex-col gap-3 sm:flex-row">
-              <Button onClick={resetForm} variant="outline" className="flex-1">
+              <Button onClick={resetForm} variant="secondary" className="flex-1">
                 Send Another Message
               </Button>
               <Link href="/" className="flex-1">

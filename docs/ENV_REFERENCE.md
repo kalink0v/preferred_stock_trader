@@ -165,6 +165,12 @@ These are used by the production Docker Compose file and are typically set in a 
 | `BACKUP_KEEP_COUNT` | Maximum number of backups to keep | `30` |
 | `BACKUP_CRON_SCHEDULE` | Cron expression for backup timing | `0 3 * * *` |
 | `BACKUP_TIMEZONE` | Timezone for backup schedule | `UTC` |
+| `TWITTER_API_KEY` | OAuth1.0a consumer key (optional; see Backend Twitter section) | *(from Developer Portal)* |
+| `TWITTER_API_SECRET` | OAuth 1.0a consumer secret | *(from Developer Portal)* |
+| `TWITTER_ACCESS_TOKEN` | OAuth 1.0a access token (user context, Read+Write) | *(regenerate after enabling write)* |
+| `TWITTER_ACCESS_TOKEN_SECRET` | OAuth 1.0a access token secret | *(regenerate after enabling write)* |
+
+Set the four Twitter variables in **`.env.prod`** at the repo root; `docker-compose.prod.yml` passes them into the **backend** service. Omit all four to keep auto-posting disabled.
 
 ---
 

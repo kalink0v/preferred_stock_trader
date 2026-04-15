@@ -76,6 +76,10 @@ services:
       QOL_PASSWORD: ${QOL_PASSWORD:-}
       ISHARES_PROXY_URL: ${ISHARES_PROXY_URL:-}
       ISHARES_PROXY_MODE: ${ISHARES_PROXY_MODE:-off}
+      TWITTER_API_KEY: ${TWITTER_API_KEY:-}
+      TWITTER_API_SECRET: ${TWITTER_API_SECRET:-}
+      TWITTER_ACCESS_TOKEN: ${TWITTER_ACCESS_TOKEN:-}
+      TWITTER_ACCESS_TOKEN_SECRET: ${TWITTER_ACCESS_TOKEN_SECRET:-}
       PORT: 8000
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3); sys.exit(0)"]
