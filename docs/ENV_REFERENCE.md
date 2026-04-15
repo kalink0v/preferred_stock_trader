@@ -1,6 +1,6 @@
 # Environment Variable Reference
 
-> Last updated: April 2026 (JWT TTL notes; **`POST /api/auth/refresh`** returns **`subscription_tier`** / **`subscription_valid_until`** for NextAuth JWT sync; frontend refresh remains NextAuth-callback-only)
+> Last updated: April 2026 (Twitter/X optional vars for **`post_twitter_alerts`**; JWT TTL notes; **`POST /api/auth/refresh`** returns **`subscription_tier`** / **`subscription_valid_until`** for NextAuth JWT sync; frontend refresh remains NextAuth-callback-only)
 
 Every environment variable used by the backend and frontend, with descriptions, required/optional status, and example values.
 
@@ -43,6 +43,19 @@ When these are not set, the email system operates in log-only mode (emails are l
 | `APP_URL` | `http://localhost:3000` | Public app URL used in email links (unsubscribe, verify, reset) |
 
 **Contact form (`POST /api/contact`):** Uses the same **`EmailService`** / Resend configuration as auth and alert emails. Submissions are delivered to **`kalinko@preferredstocktrader.com`** with **`Reply-To`** set to the visitor (implemented in `backend/routers/contact.py`). The frontend **`/contact`** page calls this endpoint via **`NEXT_PUBLIC_API_URL`**. Ensure **`email-validator`** is installed (`pip install -r requirements.txt`); it is required for Pydantic **`EmailStr`** validation on the contact request body.
+
+### Optional -- Twitter / X (auto-posting)
+
+When **any** of these are missing or empty, the **`post_twitter_alerts`** scheduler job is **not registered** and no tweets are attempted. All four must be set for posting. Use a Twitter Developer app with **Read and Write** permissions; after changing app permissions, **regenerate** the access token and secret so they inherit the new scope.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `TWITTER_API_KEY` | *(none)* | OAuth1.0a consumer key (API Key) |
+| `TWITTER_API_SECRET` | *(none)* | OAuth 1.0a consumer secret (API Key Secret) |
+| `TWITTER_ACCESS_TOKEN` | *(none)* | OAuth 1.0a access token (user context) |
+| `TWITTER_ACCESS_TOKEN_SECRET` | *(none)* | OAuth 1.0a access token secret |
+
+**Runtime:** `backend/services/twitter_service.py` builds **`tweepy.Client`** from these values. High-impact classified news and SEC rows are deduplicated in **`twitter_post_log`** (unique **`event_type`** + **`event_id`**). See **`docs/JOBS_AND_SERVICES.md`** for schedule and tweet format.
 
 ### Optional -- Stripe Billing
 

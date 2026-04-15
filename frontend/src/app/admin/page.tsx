@@ -392,6 +392,7 @@ const SCHEDULER_JOB_TO_LOG_NAME: Record<string, string> = {
   freshness_monitor_hourly: "freshness_monitor",
   send_alert_emails_5min: "send_alert_emails",
   send_price_alerts_5min: "send_price_alerts",
+  post_twitter_alerts: "post_twitter_alerts",
 };
 
 const stringOrNull = (value: string): string | null => {
@@ -4124,15 +4125,22 @@ export default function AdminPage() {
             <option value="">All Jobs</option>
             <option value="price_fetch">price_fetch</option>
             <option value="dividend_fetch">dividend_fetch</option>
-            <option value="etf_holdings_fetch">etf_holdings_fetch</option>
             <option value="earnings_fetch">earnings_fetch</option>
+            <option value="etf_holdings_fetch">etf_holdings_fetch</option>
+            <option value="pff_holdings_dedupe">pff_holdings_dedupe</option>
             <option value="news_fetch">news_fetch</option>
             <option value="news_classify">news_classify</option>
             <option value="news_scout">news_scout</option>
             <option value="sec_filings_classify">sec_filings_classify</option>
             <option value="edgar_rss_poll">edgar_rss_poll</option>
             <option value="sync_cik_mappings">sync_cik_mappings</option>
-            <option value="purge_job_logs">purge_job_logs</option>
+            <option value="ipo_scrape">ipo_scrape</option>
+            <option value="run_stocksorters">run_stocksorters</option>
+            <option value="send_alert_emails">send_alert_emails</option>
+            <option value="send_price_alerts">send_price_alerts</option>
+            <option value="post_twitter_alerts">post_twitter_alerts</option>
+            <option value="freshness_monitor">freshness_monitor</option>
+            <option value="job_log_purge">job_log_purge</option>
           </select>
           <select
             value={jobLogFilterStatus}

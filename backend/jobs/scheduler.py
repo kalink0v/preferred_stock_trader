@@ -27,6 +27,7 @@ from jobs.classify_sec_filings import classify_recent_sec_filings
 from jobs.poll_edgar_rss import poll_edgar_rss
 from jobs.sync_cik_mappings import sync_cik_mappings
 from jobs.send_alert_emails import send_alert_emails
+from jobs.post_twitter_alerts import post_twitter_alerts
 from jobs.send_price_alerts import send_price_alerts
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
 from jobs.fetch_earnings import fetch_and_store_earnings
@@ -65,6 +66,7 @@ _JOB_TIMEOUTS: dict[str, float] = {
     "send_price_alerts": 300.0,
     "pff_holdings_dedupe": 120.0,
     "run_stocksorters": 180.0,  # Phase 2: behavioral + event-driven sorters add DB load
+    "post_twitter_alerts": 120.0,
 }
 
 
@@ -78,6 +80,15 @@ def _has_llm_api_key() -> bool:
 
 def _has_resend_api_key() -> bool:
     return bool((settings.resend_api_key or "").strip())
+
+
+def _has_twitter_credentials() -> bool:
+    return all([
+        (settings.twitter_api_key or "").strip(),
+        (settings.twitter_api_secret or "").strip(),
+        (settings.twitter_access_token or "").strip(),
+        (settings.twitter_access_token_secret or "").strip(),
+    ])
 
 
 def _has_qol_credentials() -> bool:
@@ -743,6 +754,45 @@ async def run_scheduled_send_price_alerts() -> None:
     )
 
 
+async def run_scheduled_post_twitter_alerts() -> None:
+    """Post high-impact news and SEC filing tweets via Twitter/X API v2."""
+    if not _has_twitter_credentials():
+        logger.debug("Skipping post_twitter_alerts: Twitter credentials not configured.")
+        return
+
+    t0 = _time.monotonic()
+    try:
+        result = await _with_timeout(post_twitter_alerts(), "post_twitter_alerts")
+    except asyncio.TimeoutError:
+        await job_log.record("post_twitter_alerts", "scheduled", "error", {}, error_message="Job timed out")
+        return
+    except Exception as exc:
+        await job_log.record("post_twitter_alerts", "scheduled", "error", {}, error_message=str(exc))
+        raise
+    duration_ms = int((_time.monotonic() - t0) * 1000)
+    logger.info(
+        "Scheduled post_twitter_alerts completed: news=%d sec=%d sent=%d dedup=%d failed=%d",
+        result.news_events,
+        result.sec_events,
+        result.tweets_sent,
+        result.tweets_skipped_dedup,
+        result.tweets_failed,
+    )
+    await job_log.record(
+        "post_twitter_alerts", "scheduled",
+        "error" if result.tweets_failed else "ok",
+        {
+            "news_events": result.news_events,
+            "sec_events": result.sec_events,
+            "tweets_sent": result.tweets_sent,
+            "dedup_skips": result.tweets_skipped_dedup,
+            "failed": result.tweets_failed,
+        },
+        duration_ms=duration_ms,
+        error_message=result.errors[0] if result.errors else None,
+    )
+
+
 async def run_scheduled_news_scout() -> None:
     if not _has_fmp_api_key():
         logger.warning("Skipping scheduled news scout: FMP_API_KEY is not configured.")
@@ -1205,6 +1255,18 @@ def start_scheduler() -> None:
             misfire_grace_time=120,
         )
 
+    # Twitter auto-posting: every hour at :07. Only runs when all 4 credentials are set.
+    if _has_twitter_credentials():
+        _scheduler.add_job(
+            run_scheduled_post_twitter_alerts,
+            trigger=CronTrigger(minute="7", timezone=EASTERN_TZ),
+            id="post_twitter_alerts",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=120,
+        )
+
     _scheduler.start()
     fmp_jobs = (
         "fetch_earnings_daily at 7:00 AM ET weekdays, "
@@ -1219,8 +1281,9 @@ def start_scheduler() -> None:
     llm_job = "classify_news_5min every 2 min (offset +1 min from news_fetch). " if _has_llm_api_key() else "(LLM classify disabled — no LLM_API_KEY) "
     qol_job = "scrape_ipo_listings_daily at 08:00 AM ET weekdays. " if has_qol else "(QOL IPO scraper disabled — no QOL credentials) "
     email_job = "send_alert_emails every 5 min at :05, send_price_alerts every 5 min at :02 (market hours). " if _has_resend_api_key() else "(Alert emails disabled — no RESEND_API_KEY) "
+    twitter_job = "post_twitter_alerts every hour at :07. " if _has_twitter_credentials() else "(Twitter posting disabled — no Twitter credentials) "
     logger.info(
-        "APScheduler started: %s%s%s%s(fetch_etf_holdings_daily at 09:00 AM ET weekdays, "
+        "APScheduler started: %s%s%s%s%s(fetch_etf_holdings_daily at 09:00 AM ET weekdays, "
         "dedupe_pff_etf_holdings_weekdays at 10:15 AM ET weekdays, "
         "purge_job_logs_daily at 02:00 AM, freshness_monitor_market every 15 min "
         "Mon-Fri 9AM-4PM ET, freshness_monitor_hourly at :00 hourly.)",
@@ -1228,6 +1291,7 @@ def start_scheduler() -> None:
         llm_job,
         qol_job,
         email_job,
+        twitter_job,
     )
 
 

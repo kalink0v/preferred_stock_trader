@@ -33,9 +33,10 @@ All PostgreSQL 16 database models defined in `backend/models/`. Each table is do
 17. [sec_filing_classifications](#sec_filing_classifications) -- Classified SEC filings
 18. [etf_holdings](#etf_holdings) -- Daily ETF constituent snapshots
 19. [job_logs](#job_logs) -- Scheduler job execution log
-20. [saved_screeners](#saved_screeners) -- User-saved screener configurations
-21. [scheduler_overrides](#scheduler_overrides) -- Admin job schedule overrides
-22. [sorter_results](#sorter_results) -- Stocksorter classifications (active + history)
+20. [twitter_post_log](#twitter_post_log) -- Twitter/X auto-post audit (dedupe)
+21. [saved_screeners](#saved_screeners) -- User-saved screener configurations
+22. [scheduler_overrides](#scheduler_overrides) -- Admin job schedule overrides
+23. [sorter_results](#sorter_results) -- Stocksorter classifications (active + history)
 
 ---
 
@@ -62,6 +63,7 @@ news_articles            (standalone)
 news_publisher_discoveries (standalone)
 sec_filing_classifications (standalone)
 job_logs                 (standalone)
+twitter_post_log         (standalone)
 scheduler_overrides      (standalone)
 ```
 
@@ -525,6 +527,25 @@ Scheduler job execution log. 30-day rolling window maintained by a daily purge j
 | timestamp | DateTime(tz) | no | `now()` | INDEX | Execution start time |
 | duration_ms | Integer | yes | | | Execution duration (ms) |
 | error_message | Text | yes | | | Error details (when status = `error`) |
+
+---
+
+## twitter_post_log
+
+Audit trail for **`post_twitter_alerts`**. One row per logical event (**news** or **sec** filing). **Unique** on **`(event_type, event_id)`** so the job never posts duplicate tweets for the same article or filing.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| event_type | String(10) | no | | | `news` or `sec` |
+| event_id | String(50) | no | | | e.g. `news_42`, `sec_7` (matches job’s string) |
+| tweet_id | String(30) | yes | | | X/Twitter tweet id when **`status='sent'`** |
+| tweet_text | Text | no | | | Full posted text (≤280 chars at post time) |
+| status | String(10) | no | | | `sent` or `failed` |
+| error_message | Text | yes | | | Provider / exception message when **`failed`** |
+| created_at | DateTime(tz) | no | `now()` | | Row creation time |
+
+**Unique constraint:** `(event_type, event_id)` as **`uq_twitter_post_log_event`**
 
 ---
 

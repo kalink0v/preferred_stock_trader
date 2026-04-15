@@ -37,7 +37,7 @@ alembic upgrade head
 uvicorn main:app --reload --port 8000
 ```
 
-`requirements.txt` includes **`email-validator`** (needed for Pydantic **`EmailStr`** on the public **`POST /api/contact`** handler). If Uvicorn exits on import with `email-validator is not installed`, reinstall dependencies (`pip install -r requirements.txt`). With **`RESEND_API_KEY`** set, contact submissions are delivered like other transactional mail; without it, **`EmailService`** logs only (see `docs/ENV_REFERENCE.md`).
+`requirements.txt` includes **`email-validator`** (needed for Pydantic **`EmailStr`** on the public **`POST /api/contact`** handler) and **`tweepy`** for optional X/Twitter posting. If Uvicorn exits on import with `email-validator is not installed`, reinstall dependencies (`pip install -r requirements.txt`). With **`RESEND_API_KEY`** set, contact submissions are delivered like other transactional mail; without it, **`EmailService`** logs only (see `docs/ENV_REFERENCE.md`). With all four **`TWITTER_*`** variables set (see **`ENV_REFERENCE.md`**), **`post_twitter_alerts`** registers on startup and writes **`twitter_post_log`**; run **`alembic upgrade head`** so that table exists.
 
 ### 3. Frontend
 

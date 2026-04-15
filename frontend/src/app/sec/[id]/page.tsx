@@ -330,27 +330,13 @@ export default async function SecFilingDetailPage({
           </div>
         )}
 
-        {/* Filing Excerpt — collapsible, only shown when we have cached content */}
-        {filing.filing_excerpt && (
-          <details className="mb-6 rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)]">
-            <summary className="cursor-pointer select-none px-5 py-3 text-sm font-medium text-[var(--ds-text-secondary)] hover:text-[var(--ds-text-primary)]">
-              Filing Excerpt
-            </summary>
-            <div className="border-t border-[var(--ds-border-muted)] px-5 py-4">
-              <pre className="overflow-x-auto whitespace-pre-wrap break-words font-mono text-xs leading-relaxed text-[var(--ds-text-secondary)]">
-                {filing.filing_excerpt}
-              </pre>
-            </div>
-          </details>
-        )}
-
         {/* View on SEC EDGAR */}
         <div className="mb-8">
           <a
             href={filing.filing_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ds-border-strong)] bg-[var(--ds-bg-card)] px-4 py-2 text-sm font-medium text-[var(--ds-text-primary)] hover:bg-[var(--ds-bg-card-elevated)] transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ds-text-accent)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity"
           >
             View on SEC EDGAR
             <svg

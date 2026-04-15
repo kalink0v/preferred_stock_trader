@@ -797,7 +797,7 @@ All endpoints require admin role. Organized by functional area.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| GET | `/api/admin/job-log` | Paginated job execution log. `job_name`, `status`, `from_date`, `to_date`, `limit`, `offset` params. |
+| GET | `/api/admin/job-log` | Paginated job execution log. `job_name`, `status`, `from_date`, `to_date`, `limit`, `offset` params. **`job_name`** examples include **`post_twitter_alerts`** (X auto-post wrapper), **`send_alert_emails`**, **`edgar_rss_poll`** — see **`JOBS_AND_SERVICES.md`**. |
 | GET | `/api/admin/job-log/stats` | Aggregated job statistics. `from_date`, `to_date` params. |
 | DELETE | `/api/admin/job-log` | Purge job log entries. `before_date` param. |
 
@@ -809,7 +809,7 @@ All endpoints require admin role. Organized by functional area.
 | GET | `/api/admin/scheduler/jobs` | List all registered scheduler jobs with next run times. |
 | POST | `/api/admin/scheduler/jobs/{job_id}/pause` | Pause a scheduled job. |
 | POST | `/api/admin/scheduler/jobs/{job_id}/resume` | Resume a paused job. |
-| POST | `/api/admin/scheduler/jobs/{job_id}/trigger` | Immediately trigger a job. |
+| POST | `/api/admin/scheduler/jobs/{job_id}/trigger` | Immediately trigger a job. **`job_id`** must match APScheduler registration (e.g. **`post_twitter_alerts`**, **`send_alert_emails_5min`**). Jobs gated by missing credentials are absent from **`GET /scheduler/jobs`** until env is fixed and the process restarts. |
 
 ### Scheduler Reschedule (1 endpoint)
 

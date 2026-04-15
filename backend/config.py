@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     ishares_proxy_mode: str = Field(default="off", alias="ISHARES_PROXY_MODE")
 
     resend_api_key: str | None = Field(default=None, alias="RESEND_API_KEY")
+
+    twitter_api_key: str | None = Field(default=None, alias="TWITTER_API_KEY")
+    twitter_api_secret: str | None = Field(default=None, alias="TWITTER_API_SECRET")
+    twitter_access_token: str | None = Field(default=None, alias="TWITTER_ACCESS_TOKEN")
+    twitter_access_token_secret: str | None = Field(default=None, alias="TWITTER_ACCESS_TOKEN_SECRET")
     email_from_address: str = Field(
         default="alerts@preferredstocktrader.com", alias="EMAIL_FROM_ADDRESS"
     )

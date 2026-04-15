@@ -201,12 +201,9 @@ export default async function NewsDetailPage({
             </>
           )}
           {article.source_name && (
-            <>
-              <span className="text-[var(--ds-text-muted)]">·</span>
-              <span className="text-sm text-[var(--ds-text-muted)]">
-                {article.source_name}
-              </span>
-            </>
+            <span className="inline-flex items-center rounded-full border border-[var(--ds-border-default)] bg-[var(--ds-bg-card-elevated)] px-2 py-0.5 text-xs font-semibold text-[var(--ds-text-secondary)]">
+              {article.source_name}
+            </span>
           )}
           {article.classified_by && (
             <>
@@ -315,32 +312,13 @@ export default async function NewsDetailPage({
           </div>
         )}
 
-        {/* Article Content — collapsible, shown for press releases where content was fetched */}
-        {article.article_content && (
-          <details className="mb-6 rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)]">
-            <summary className="cursor-pointer select-none px-5 py-3 text-sm font-medium text-[var(--ds-text-secondary)] hover:text-[var(--ds-text-primary)]">
-              Press Release Content
-            </summary>
-            <div className="border-t border-[var(--ds-border-muted)] px-5 py-4">
-              <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-[var(--ds-text-secondary)]">
-                {article.article_content.slice(0, 3000)}
-                {article.article_content.length > 3000 && (
-                  <span className="text-[var(--ds-text-muted)]">
-                    {" "}… (truncated — read full article via link below)
-                  </span>
-                )}
-              </p>
-            </div>
-          </details>
-        )}
-
         {/* Original article link */}
         <div className="mb-8">
           <a
             href={article.source_url}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ds-border-strong)] bg-[var(--ds-bg-card)] px-4 py-2 text-sm font-medium text-[var(--ds-text-primary)] hover:bg-[var(--ds-bg-card-elevated)] transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--ds-text-accent)] px-4 py-2 text-sm font-semibold text-white hover:opacity-90 transition-opacity"
           >
             Read original article
             <svg

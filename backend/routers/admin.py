@@ -2816,6 +2816,12 @@ _SCHEDULER_JOB_TO_LOG_NAME: dict[str, str] = {
     "classify_news_5min": "news_classify",
     "classify_sec_filings_30min": "sec_filings_classify",
     "purge_job_logs_daily": "job_log_purge",
+    "send_alert_emails_5min": "send_alert_emails",
+    "send_price_alerts_5min": "send_price_alerts",
+    "scrape_ipo_listings_daily": "ipo_scrape",
+    "run_stocksorters_daily": "run_stocksorters",
+    "run_stocksorters_market_hours": "run_stocksorters",
+    "post_twitter_alerts": "post_twitter_alerts",
 }
 
 _CRITICAL_JOB_NAMES = {"price_fetch", "dividend_fetch"}
