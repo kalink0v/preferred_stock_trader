@@ -1,6 +1,6 @@
 # Billing and Tiers
 
-> Last updated: April 2026 (**Calendars** `/calendar` is available to everyone, including unauthenticated visitors; calendar API routes remain no-auth. **Stocksorters** `/stocksorters` and **`GET /api/stocksorters*`** are Pro-only. Billing: Stripe period-end handling, confirm-checkout JWT; cross-ref browser session refresh)
+> Last updated: April 2026 (**Calendars** `/calendar` is available to everyone, including unauthenticated visitors; calendar API routes remain no-auth. **Stocksorters** `/stocksorters` and **`GET /api/stocksorters*`** are Pro-only. **Billing:** Stripe webhook deserialises `data.object` to a plain dict (stripe-python 5+ `StripeObject` has no `.get()`); sub-handler failures are logged (Sentry) and the HTTP response is still **200** so Stripe stops retrying. **`POST /api/auth/refresh`** returns **`subscription_tier`** and **`subscription_valid_until`** so NextAuth can sync Pro/Free UI on each token rotation. Confirm-checkout JWT flow unchanged.)
 
 How the subscription system works, including the tier hierarchy, Stripe integration, access control, grace period logic, and session refresh pattern.
 
@@ -147,6 +147,8 @@ The webhook endpoint (`POST /api/billing/webhook`) validates the `stripe-signatu
 
 All other event types are logged at debug level and ignored.
 
+**Handler implementation:** After signature verification, the webhook converts `event["data"]["object"]` to a Python **`dict`** (`json.loads(str(...))`) before calling sub-handlers. That avoids **`AttributeError: get`** on **`StripeObject`** instances returned by **`stripe.Webhook.construct_event`** in stripe-python 5+. Each sub-handler invocation is wrapped so unexpected errors are **`logger.exception`**’d (and appear in Sentry) while the HTTP response remains **`{"status":"ok"}`** with status **200** — Stripe treats the delivery as successful and does not spin on retries. For `checkout.session.completed`, subscription retrieval from Stripe runs in **`asyncio.to_thread`** so the sync HTTP client does not block the FastAPI event loop.
+
 ### Subscription period end (`current_period_end` vs `trial_end`)
 
 Stripe subscription objects do not always include `current_period_end` when the subscription is **trialing** or when the Python Stripe SDK returns a **minimal** object (missing keys raise `AttributeError` on access). The backend therefore:
@@ -213,7 +215,7 @@ After a successful Stripe Checkout, the user's session needs to reflect their ne
 
 This avoids requiring a full page reload or re-login after purchase.
 
-**Ongoing browser sessions (not Stripe):** Day-to-day access-token and refresh-token renewal for logged-in users is described in **`docs/ARCHITECTURE.md`** (Authentication Flow) and **`docs/ENV_REFERENCE.md`** (`JWT_*` variables). That flow is separate from the checkout confirm step above.
+**Ongoing browser sessions (not Stripe):** Day-to-day access-token and refresh-token renewal for logged-in users is described in **`docs/ARCHITECTURE.md`** (Authentication Flow) and **`docs/ENV_REFERENCE.md`** (`JWT_*` variables). On each successful **`POST /api/auth/refresh`**, the backend returns **`subscription_tier`** (effective tier, including grace period) and **`subscription_valid_until`**; the NextAuth JWT callback in **`frontend/src/auth.ts`** writes those into the encrypted session cookie so **`useSubscription()`** and paywalls stay aligned with the database even if the user never hits **`confirm-checkout-session`** (e.g. webhook-only upgrade) or **`session.update`** missed a race. Users can still sign out and back in to force a full resync immediately.
 
 The `confirm-checkout-session` endpoint validates ownership by checking the Stripe Customer's `metadata.user_id` field. This prevents one user from confirming another user's checkout session. If the user already has a `stripe_customer_id`, it must match the session's customer directly.
 

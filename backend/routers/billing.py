@@ -9,6 +9,8 @@ Track 7: Stripe integration endpoints.
 
 from __future__ import annotations
 
+import asyncio
+import json as _json
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -311,29 +313,43 @@ async def stripe_webhook(
         ) from exc
 
     event_type: str = event["type"]
-    data_object = event["data"]["object"]
+    # Normalize StripeObject → plain dict so all handlers can safely use .get().
+    # In stripe-python 5+, construct_event returns typed StripeObject instances
+    # that do not expose a .get() method; StripeObject.__str__ serialises to JSON.
+    data_object: dict = _json.loads(str(event["data"]["object"]))
 
-    if event_type == "checkout.session.completed":
-        await _handle_checkout_completed(db, data_object)
+    try:
+        if event_type == "checkout.session.completed":
+            await _handle_checkout_completed(db, data_object)
 
-    elif event_type == "customer.subscription.updated":
-        await _handle_subscription_updated(db, data_object)
+        elif event_type == "customer.subscription.updated":
+            await _handle_subscription_updated(db, data_object)
 
-    elif event_type == "invoice.paid":
-        await _handle_invoice_paid(db, data_object)
+        elif event_type == "invoice.paid":
+            await _handle_invoice_paid(db, data_object)
 
-    elif event_type == "customer.subscription.deleted":
-        await _handle_subscription_deleted(db, data_object)
+        elif event_type == "customer.subscription.deleted":
+            await _handle_subscription_deleted(db, data_object)
 
-    elif event_type == "invoice.payment_failed":
-        # Do NOT downgrade — grace period handled by effective_tier property.
-        logger.info(
-            "invoice.payment_failed for customer %s — grace period in effect",
-            data_object.get("customer"),
+        elif event_type == "invoice.payment_failed":
+            # Do NOT downgrade — grace period handled by effective_tier property.
+            logger.info(
+                "invoice.payment_failed for customer %s — grace period in effect",
+                data_object.get("customer"),
+            )
+
+        else:
+            logger.debug("Unhandled Stripe event type: %s", event_type)
+
+    except Exception as exc:
+        # Log the full traceback but still return 200 so Stripe stops retrying.
+        # The error is captured by Sentry and visible in structured logs.
+        logger.exception(
+            "Webhook sub-handler error for event_type=%s event_id=%s: %s",
+            event_type,
+            event.get("id"),
+            exc,
         )
-
-    else:
-        logger.debug("Unhandled Stripe event type: %s", event_type)
 
     return {"status": "ok"}
 
@@ -364,12 +380,13 @@ async def _handle_checkout_completed(db: AsyncSession, session_obj: dict) -> Non
         return
 
     # Retrieve the subscription to get current_period_end.
+    # Use asyncio.to_thread to avoid blocking the event loop with a sync HTTP call.
     valid_until: datetime | None = None
     if subscription_id:
         secret_key = settings.stripe_secret_key or ""
         sc = stripe.StripeClient(secret_key)
         try:
-            sub = sc.subscriptions.retrieve(subscription_id)
+            sub = await asyncio.to_thread(sc.subscriptions.retrieve, subscription_id)
             period_ts = _stripe_subscription_period_end_ts(sub)
             valid_until = _ts_to_datetime(period_ts)
         except Exception as exc:

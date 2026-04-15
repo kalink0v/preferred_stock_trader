@@ -201,6 +201,8 @@ In the Stripe Dashboard, create a webhook endpoint:
 
 Copy the webhook signing secret to `STRIPE_WEBHOOK_SECRET` in `.env.prod` and redeploy.
 
+**Operational note:** The webhook returns **HTTP 200** after successful signature verification even if a sub-handler throws — errors are logged (and should appear in **Sentry**). That stops Stripe from retrying the same broken delivery forever while you fix data or code. Use logs / Sentry to detect handler failures; do not rely on Stripe’s delivery status alone for “business success.”
+
 ---
 
 ## TLS Bootstrap Flow
@@ -371,6 +373,7 @@ docker compose -f docker-compose.prod.yml --env-file .env.prod restart nginx
 | Migration fails | deploy logs (alembic error) | Bad migration, schema drift | Rollback to last good SHA; fix migration; redeploy |
 | Frontend 500 | frontend container logs | Build-time env vars stale | Rebuild frontend with correct `NEXT_PUBLIC_API_URL` |
 | Checkout succeeds but “could not sync” / confirm 500 | backend logs for `confirm-checkout-session`, Stripe | Stale backend image, or Stripe subscription missing `current_period_end` on trialing subs | `docker compose ... up -d --build backend`; ensure latest billing code (safe period-end + `trial_end` fallback) is deployed |
+| Admin / DB shows **Pro** but user still sees **paywall** | `GET /api/auth/me` vs NextAuth session; backend logs | Stale **NextAuth** cookie (tier from login); webhook may have failed earlier | User **sign out and sign in**, or wait for the next **`POST /api/auth/refresh`** (returns `subscription_tier` for JWT sync). Deploy latest billing webhook if Sentry shows `StripeObject` / `.get` errors. |
 
 ---
 

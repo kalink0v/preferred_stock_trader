@@ -2,6 +2,8 @@
 
 > Last updated: April 2026 (**SEC latency / EDGAR RSS:** `POST /api/admin/sync-cik-mappings` backfills `securities.cik` from SEC `company_tickers.json` for EDGAR RSS filtering; scheduled jobs `poll_edgar_rss_2min` + `sync_cik_mappings_daily` log as `edgar_rss_poll` / `sync_cik_mappings`. **News impact:** **`keyword_prefilter`** may set **`impact_level=low`** with **`matched_categories`** containing **`earnings_date_announcement`** for wire copy that only schedules an earnings release or call (no LLM); LLM-classified press releases use the same canonical **`impact_category`** with stricter **high/medium** (plausible price move on common and/or preferreds). **Stocksorters (Pro):** `GET /api/stocksorters`, `/families`, `/summary`, `/symbol/{symbol}` — persisted `sorter_results`; sorters include **`new_ipo`**, **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). Engine applies **mutual exclusion:** securities in **`range_chop`** do not retain **`active_buying`**, **`active_selling`**, or **`abnormal_price`** in `sorter_results` (those matches are removed before upsert). Behavioral gates use **prior `price_history` OHLC** (fed by **`fetch_prices`**); **`active_buying`** / **`active_selling`** additionally require **z-score** of today’s move vs **20-day** return distribution (**≥ +1.5σ** buy, **≤ −1.5σ** sell) and **volume / avg_volume_10d ≥ 0.7**; metadata exposes **`z_score`** and **`volume_ratio`**. Jobs: `run_stocksorters_daily` Mon–Fri 8:15 AM ET; `run_stocksorters_market_hours` Mon–Fri when FMP is configured. **SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content` (wire body up to ~8k chars; usually populated when **`classify_news`** fetches the wire page—**`fetch_news`** leaves **`article_content` null**); admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; **admin securities:** `PUT /api/admin/securities/{symbol}` supports ticker rename (mixed-case preserved), duplicate symbol **409**; `DELETE /api/admin/securities/{symbol}` removes a security (child rows cascade); admin **50** routes; total **124** API routes: 121 router + 3 utility; dashboard router has 11 routes)
 
+> **Billing / auth:** `POST /api/billing/webhook` normalises Stripe event payloads to plain dicts (stripe-python 5+ `StripeObject`); handler errors log and the route still returns **200**. `POST /api/auth/refresh` includes **`subscription_tier`** and **`subscription_valid_until`** for NextAuth JWT sync.
+
 All backend endpoints are served by FastAPI under the `/api` prefix. This document lists every endpoint grouped by router with auth requirements, tier restrictions, parameters, and response models.
 
 **Auth legend:**
@@ -126,7 +128,7 @@ Router prefix: `/api/auth` | Tag: `auth` | File: `backend/routers/auth.py`
 |--------|------|------|-------------|
 | POST | `/api/auth/register` | None | Create a new account. Rate limited: 5/min. |
 | POST | `/api/auth/login` | None | Authenticate with email/password. Rate limited: 5/min. Returns access JWT, **opaque refresh token**, and `expires_in` (seconds). |
-| POST | `/api/auth/refresh` | None | Exchange a valid refresh token for a **new** access JWT and **rotated** refresh token. Rate limited: 30/min. Returns 401 if unknown, expired, or **already rotated** (presenting a revoked refresh token does **not** revoke other active refresh tokens for that user; mass revocation is only on password change/reset). |
+| POST | `/api/auth/refresh` | None | Exchange a valid refresh token for a **new** access JWT and **rotated** refresh token. Response also includes **`subscription_tier`** and **`subscription_valid_until`** (from `User.effective_tier` / DB) so the NextAuth JWT callback can sync paywall state on each rotation without re-login. Rate limited: 30/min. Returns 401 if unknown, expired, or **already rotated** (presenting a revoked refresh token does **not** revoke other active refresh tokens for that user; mass revocation is only on password change/reset). |
 | GET | `/api/auth/me` | Auth | Return the current user's profile. |
 | PUT | `/api/auth/password` | Auth | Change the current user's password. |
 | PUT | `/api/auth/notifications` | Auth | Update notification preferences. |
@@ -154,7 +156,7 @@ Router prefix: `/api/auth` | Tag: `auth` | File: `backend/routers/auth.py`
 { "refresh_token": "<opaque string from login or previous refresh>" }
 ```
 
-**200 response** — `{ "access_token", "refresh_token", "token_type", "expires_in" }`. The previous refresh token is invalidated (rotation); clients must store the new `refresh_token`.
+**200 response** — `{ "access_token", "refresh_token", "token_type", "expires_in", "subscription_tier", "subscription_valid_until" }`. `subscription_tier` is the **effective** tier (`free` or `pro`, including grace-period logic). `subscription_valid_until` is an ISO 8601 datetime or `null`. The previous refresh token is invalidated (rotation); clients must store the new `refresh_token`.
 
 **401** — `{ "detail": "Invalid or expired refresh token." }` (unknown hash, expired row, or presentation of an **already-rotated** refresh token). Other sessions for the same user are unaffected.
 
@@ -208,7 +210,7 @@ Router prefix: `/api/billing` | Tag: `billing` | File: `backend/routers/billing.
 | POST | `/api/billing/create-checkout-session` | Auth | Start Stripe Checkout for Pro subscription. Returns `{ checkout_url }`. |
 | GET | `/api/billing/portal-session` | Auth | Generate Stripe Customer Portal URL. Returns `{ portal_url }`. |
 | POST | `/api/billing/confirm-checkout-session` | Auth | Confirm a completed checkout: updates DB, returns tier + validity + **new access JWT** + `expires_in` for immediate Pro API access. |
-| POST | `/api/billing/webhook` | None* | Stripe webhook receiver. Validates `stripe-signature` header. |
+| POST | `/api/billing/webhook` | None* | Stripe webhook receiver. Validates `stripe-signature` header. Always returns **HTTP 200** with `{"status":"ok"}` after signature verification; sub-handler failures are logged (e.g. Sentry) but do not return 5xx so Stripe does not retry indefinitely. |
 
 *The webhook endpoint does not use JWT auth; it authenticates via the Stripe signature header.
 
@@ -238,6 +240,8 @@ Router prefix: `/api/billing` | Tag: `billing` | File: `backend/routers/billing.
 - `invoice.paid` -- extend subscription validity
 - `customer.subscription.deleted` -- downgrade to free
 - `invoice.payment_failed` -- logged (grace period, no immediate downgrade)
+
+**Implementation notes (`backend/routers/billing.py`):** After `stripe.Webhook.construct_event`, the event’s `data.object` is converted to a plain Python **`dict`** via `json.loads(str(...))`. In **stripe-python 5+**, that payload is a **`StripeObject`**, which does not support **`.get()`**; normalising once avoids handler crashes. Subscription retrieval inside `checkout.session.completed` uses **`asyncio.to_thread`** so the sync Stripe client does not block the async event loop.
 
 ---
 

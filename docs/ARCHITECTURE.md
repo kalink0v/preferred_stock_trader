@@ -4,6 +4,8 @@
 
 Preferred Stock Trader is a full-stack web application for screening, analyzing, and tracking preferred stocks and baby bonds. This document describes how the system is built and how the pieces fit together.
 
+> **Stripe / session sync:** The billing webhook normalises Stripe **`StripeObject`** payloads to plain dicts before handlers (see `docs/BILLING_AND_TIERS.md`). **`POST /api/auth/refresh`** returns effective **`subscription_tier`** and **`subscription_valid_until`** so the NextAuth JWT callback can refresh paywall state without a full re-login.
+
 ---
 
 ## Tech Stack
@@ -351,7 +353,7 @@ sequenceDiagram
 **Key points:**
 - Login returns a **short-lived access JWT** and an **opaque refresh token**; both are stored in the NextAuth JWT session cookie (encrypted/signed by NextAuth).
 - The access JWT includes `typ: "access"`; email-verification JWTs and other non-access payloads are rejected when sent as `Authorization: Bearer` on API routes.
-- **Refresh (single code path):** Only the **NextAuth JWT callback** (`frontend/src/auth.ts`) calls `POST /api/auth/refresh`. `SessionProvider` uses **`refetchInterval`** (every 5 minutes) so tokens are renewed before expiry while the tab is open; window focus also refetches the session. On **401**, **`apiClient`** does **not** call the backend refresh endpoint directly — it triggers `getSession()` (single-flight), which runs the JWT callback and then retries the request with the new access token. This avoids two clients racing with the same rotating refresh token. Refresh tokens rotate on each use and are stored hashed in PostgreSQL (`refresh_tokens` table). Presenting an already-revoked refresh token returns **401** without revoking other sessions (mass-revocation is reserved for **password change** / **password reset**).
+- **Refresh (single code path):** Only the **NextAuth JWT callback** (`frontend/src/auth.ts`) calls `POST /api/auth/refresh`. The refresh response includes **`subscription_tier`** and **`subscription_valid_until`** (from `User.effective_tier` / DB) so the encrypted session cookie stays in sync with Stripe-driven DB changes on every rotation — not only after checkout **`session.update`**. `SessionProvider` uses **`refetchInterval`** (every 5 minutes) so tokens are renewed before expiry while the tab is open; window focus also refetches the session. On **401**, **`apiClient`** does **not** call the backend refresh endpoint directly — it triggers `getSession()` (single-flight), which runs the JWT callback and then retries the request with the new access token. This avoids two clients racing with the same rotating refresh token. Refresh tokens rotate on each use and are stored hashed in PostgreSQL (`refresh_tokens` table). Presenting an already-revoked refresh token returns **401** without revoking other sessions (mass-revocation is reserved for **password change** / **password reset**).
 - The JWT callback allows several consecutive refresh failures before surfacing `RefreshAccessTokenError` (transient errors are less likely to strand users).
 - Edge middleware enforces authentication for protected routes (redirects to `/login`).
 - The backend `get_current_user` dependency decodes the access JWT and loads the `User` from PostgreSQL.
@@ -387,7 +389,7 @@ sequenceDiagram
 
 **Key points:**
 - Checkout creates a Stripe session with a 7-day trial and returns the hosted checkout URL.
-- The webhook handler (`checkout.session.completed`, `customer.subscription.updated`, `invoice.paid`, `customer.subscription.deleted`) keeps the DB in sync with Stripe.
+- The webhook handler (`checkout.session.completed`, `customer.subscription.updated`, `invoice.paid`, `customer.subscription.deleted`) keeps the DB in sync with Stripe. Incoming event **`data.object`** values are converted to plain **`dict`** before handlers (stripe-python 5+ **`StripeObject`** is not dict-like). Sub-handler failures are logged (e.g. Sentry) but the route still returns **HTTP 200** so Stripe does not retry forever.
 - After redirect, the frontend calls `confirm-checkout-session`; the backend returns a **fresh access JWT** (`access_token`), **`expires_in`**, and subscription fields so API calls immediately use Pro tier without re-login.
 - Subscription period end is read safely from Stripe (`current_period_end` with `trial_end` fallback); see `docs/BILLING_AND_TIERS.md`.
 - A 3-day grace period prevents instant downgrade on payment failures (`effective_tier` property on `User` model + `useSubscription` hook).

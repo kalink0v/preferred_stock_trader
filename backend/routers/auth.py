@@ -155,6 +155,8 @@ class RefreshResponse(BaseModel):
     refresh_token: str
     token_type: str = "bearer"
     expires_in: int
+    subscription_tier: str
+    subscription_valid_until: datetime | None = None
 
 
 class NotificationCategoryMeta(BaseModel):
@@ -513,6 +515,8 @@ async def refresh_session(
         access_token=access_token,
         refresh_token=new_refresh,
         expires_in=expires_in,
+        subscription_tier=user.effective_tier,
+        subscription_valid_until=user.subscription_valid_until,
     )
 
 

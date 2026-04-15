@@ -15,6 +15,7 @@ Day-to-day commands for operating **Preferred Stock Trader** on the production V
 | **App root** | `/opt/pst` — Git repo, `docker-compose.prod.yml`, `.env.prod` |
 | **Compose project** | Default project name prefixes containers (e.g. `pst-postgres-1`, `pst-backend-1`) |
 | **Stack** | PostgreSQL 16, Redis 7, FastAPI backend, Next.js frontend, Nginx + Certbot (TLS profile) |
+| **PostgreSQL role (this VPS)** | **`pst_prod`** — value of `POSTGRES_USER` in `.env.prod`. Use `psql -U pst_prod`; the default image superuser name `postgres` is **not** the app role here. |
 | **Config** | Never commit `.env.prod`; paths are relative to **current working directory** |
 | **Compose env file** | Production uses **`--env-file .env.prod`** at the repo root (same default as `scripts/deploy.sh` → `APP_ENV_FILE`) |
 
@@ -159,20 +160,22 @@ If the host shows the expected code but the container still shows old lines, the
 
 ### Interactive `psql`
 
-Database name and role are defined in `.env.prod` (`POSTGRES_DB`, `POSTGRES_USER`). Example session (adjust `-U` and database name to match your `.env.prod`):
+Database name is `POSTGRES_DB` in `.env.prod` (often `pst_db`). On **this** production VPS, **`POSTGRES_USER` is `pst_prod`** — always pass `-U pst_prod` (not `postgres`).
 
 ```bash
 cd /opt/pst
-docker compose --env-file .env.prod -f docker-compose.prod.yml exec postgres psql -U <POSTGRES_USER> -d <POSTGRES_DB>
+docker compose --env-file .env.prod -f docker-compose.prod.yml exec postgres psql -U pst_prod -d pst_db
 ```
+
+If your `POSTGRES_DB` differs, substitute the name from `.env.prod` for `pst_db`.
 
 ### One-shot SQL from the host
 
-Pass the **same** user/database you use interactively. Do **not** rely on host-shell defaults like `${POSTGRES_USER:-postgres}` unless that matches the actual role created in Postgres (a role named `postgres` will not exist if you only created a custom user).
+Use **`pst_prod`** and the database name from `.env.prod`. Do **not** use `-U postgres` here unless you have explicitly created that role.
 
 ```bash
 docker compose --env-file .env.prod -f docker-compose.prod.yml exec -T postgres \
-  psql -U <POSTGRES_USER> -d <POSTGRES_DB> -c "SELECT 1;"
+  psql -U pst_prod -d pst_db -c "SELECT 1;"
 ```
 
 ### `psql` gotchas (common mistakes)
@@ -268,12 +271,13 @@ Deleting users has cascading effects; prefer Stripe Customer Portal or admin flo
 | `couldn't find env file: .../.env.prod` | Not in `/opt/pst`, or file missing |
 | `fatal: not a git repository` | Current directory is not `/opt/pst` |
 | `Permission denied (publickey)` | Wrong SSH key or user |
-| `role "postgres" does not exist` | Using `-U postgres` when the DB was created with a custom `POSTGRES_USER` |
+| `role "postgres" does not exist` | Using `-U postgres`; on this VPS use **`-U pst_prod`** (and `-d` from `POSTGRES_DB` in `.env.prod`) |
 | `syntax error at or near "docker"` or `"SELECT"` inside `psql` | Pasted shell/SQL without `;`, or pasted a second statement before closing the first |
 | Backend still runs old code after `git pull` | Did not **rebuild** the backend image (`build --no-cache backend` then `up -d --force-recreate backend`). Confirm with [Verify backend code inside the container](#verify-backend-code-inside-the-container-matches-git). |
 | Many `WARN ... variable is not set` when running `docker compose` | Omitted `--env-file .env.prod` or not in `/opt/pst` |
 | API returns **401** on protected routes after idle time; refresh fails in logs | Migrations not applied (`refresh_tokens` missing), refresh token **expired** (past `JWT_REFRESH_TOKEN_EXPIRES_SECONDS`), or user must sign in again after **password change/reset** (all refresh tokens revoked). Stale frontend image can also cause issues — rebuild `frontend` so `apiClient` uses `getSession()`-only refresh (see `docs/ARCHITECTURE.md`). |
 | Users see **Session expired** with `RefreshAccessTokenError` | Refresh failed repeatedly (e.g. invalid/expired refresh token, or backend unreachable). Sign in again. Revoked-token **reuse** alone no longer revokes other devices; check logs and `JWT_*` TTLs in `.env.prod`. |
+| DB / admin says **Pro** but UI still shows Free paywall | Compare **`GET /api/auth/me`** (Bearer) to the tier in the browser session | NextAuth cookie not updated after Stripe upgrade | Sign out and sign in, or wait for the periodic session refetch / access-token refresh (refresh response includes **`subscription_tier`**). If webhooks error in Sentry, redeploy backend with current `billing.py` (see `docs/BILLING_AND_TIERS.md`). |
 
 ---
 

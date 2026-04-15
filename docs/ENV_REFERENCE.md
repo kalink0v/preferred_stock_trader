@@ -1,6 +1,6 @@
 # Environment Variable Reference
 
-> Last updated: April 2026 (JWT TTL notes; frontend refresh documents NextAuth-only path)
+> Last updated: April 2026 (JWT TTL notes; **`POST /api/auth/refresh`** returns **`subscription_tier`** / **`subscription_valid_until`** for NextAuth JWT sync; frontend refresh remains NextAuth-callback-only)
 
 Every environment variable used by the backend and frontend, with descriptions, required/optional status, and example values.
 
@@ -119,7 +119,7 @@ These are read by Next.js at build time (prefixed `NEXT_PUBLIC_`) or server-side
 |----------|---------|-------------|
 | `NEXT_PUBLIC_API_URL` | `http://localhost:8000` | Backend API base URL. Used by `auth.ts` and `apiClient.ts` for all API calls. |
 
-The frontend uses NextAuth JWT session fields for `accessToken`, `refreshToken`, and `accessTokenExpires`. **`POST /api/auth/refresh` is only invoked from the NextAuth JWT callback** (`frontend/src/auth.ts`). `SessionProvider` uses a **refetch interval** so the callback runs periodically; on **401**, `apiClient` triggers `getSession()` (not a direct backend refresh) so the same path renews tokens. No extra `NEXT_PUBLIC_*` env vars are required for refresh.
+The frontend uses NextAuth JWT session fields for `accessToken`, `refreshToken`, and `accessTokenExpires`, plus **`subscriptionTier`** / **`subscriptionValidUntil`** copied from the login response and refreshed from **`POST /api/auth/refresh`** on each rotation. **`POST /api/auth/refresh` is only invoked from the NextAuth JWT callback** (`frontend/src/auth.ts`). `SessionProvider` uses a **refetch interval** so the callback runs periodically; on **401**, `apiClient` triggers `getSession()` (not a direct backend refresh) so the same path renews tokens. No extra `NEXT_PUBLIC_*` env vars are required for refresh.
 
 ### Optional -- Sentry
 

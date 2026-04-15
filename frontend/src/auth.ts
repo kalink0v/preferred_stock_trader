@@ -21,6 +21,8 @@ type BackendRefreshResponse = {
   refresh_token: string;
   token_type: string;
   expires_in: number;
+  subscription_tier: string;
+  subscription_valid_until: string | null;
 };
 
 const getBackendBaseUrl = (): string =>
@@ -170,6 +172,10 @@ export const authOptions: NextAuthOptions = {
           token.accessToken = refreshed.access_token;
           token.refreshToken = refreshed.refresh_token;
           token.accessTokenExpires = now + refreshed.expires_in;
+          // Sync subscription status from DB on every token rotation so tier
+          // changes (upgrades / cancellations) propagate without a re-login.
+          token.subscriptionTier = refreshed.subscription_tier ?? token.subscriptionTier;
+          token.subscriptionValidUntil = refreshed.subscription_valid_until ?? null;
           token.refreshError = undefined;
           token.refreshFailures = 0;
         } else {
