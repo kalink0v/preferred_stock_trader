@@ -22,7 +22,7 @@ import logging
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import case, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -192,6 +192,16 @@ async def fetch_and_store_news(
                 "source_name": stmt.excluded.source_name,
                 "tagged_symbols": stmt.excluded.tagged_symbols,
                 "fetched_at": stmt.excluded.fetched_at,
+                # When FMP omits a wire time we fall back to fetched_at for the insert;
+                # on re-fetch those values are equal — keep the original published_at.
+                # When FMP supplies a wire time, excluded.published_at != excluded.fetched_at.
+                "published_at": case(
+                    (
+                        stmt.excluded.published_at == stmt.excluded.fetched_at,
+                        NewsArticle.published_at,
+                    ),
+                    else_=stmt.excluded.published_at,
+                ),
                 # Update keyword fields unconditionally (cheap, idempotent)
                 "keyword_score": stmt.excluded.keyword_score,
                 "matched_categories": stmt.excluded.matched_categories,

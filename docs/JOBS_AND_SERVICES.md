@@ -164,6 +164,7 @@ Fetches upcoming earnings calendar, matches entries to parent common stocks in t
 | **Data flow** | FMP stock news → `news_articles` table (publisher section + keyword pre-filter / low-impact assignment) |
 
 Fetches latest news for all DB symbols, deduplicates by `source_url`, classifies publisher sections, and upserts articles.
+**`published_at`:** `FMPService` parses stock-news `publishedDate` (and aliases) into UTC. Values **without** a timezone offset are treated as **US/Eastern** wall time (FMP wire convention); naive UTC parsing previously skewed relative times by several hours. When FMP omits a wire time, ingest sets `published_at` to **`fetched_at`**. The upsert keeps the **existing** `published_at` on later fetches when the payload still has no real time (`excluded.published_at == excluded.fetched_at`), so “time ago” does not creep forward every poll; when FMP later supplies a distinct wire timestamp, the row updates normally.
 Each row runs **`keyword_prefilter.prefilter_article`** first: noise hits get `keyword_score=0` and `matched_categories=['noise_blocked']`; **earnings date / call scheduling** hits get `keyword_score=0` and `matched_categories` including **`earnings_date_announcement`** (immediate **`impact_level='low'`**, **`classified_by='keyword_only'`**, no LLM queue). Otherwise scoring applies; **`keyword_score >= 3`** leaves **`impact_level` / `classified_by` null** for the classify job.
 Symbol list: distinct `common_stock_symbol` when set, otherwise the preferred `symbol` (preferred-only issuers).
 Scheduled every **2 minutes** (job id remains `fetch_news_5min` for backward compatibility with overrides and job logs).
@@ -329,7 +330,7 @@ All service modules live in `backend/services/`. They are used by both scheduled
 
 | Service | File | External API | Purpose |
 |---------|------|-------------|---------|
-| **FMPService** | `fmp_service.py` | FMP Cloud (`financialmodelingprep.com`) | Prices, dividends, earnings, news, SEC filings, economic calendar, company profiles. **Not used for ETF holdings** (those come from iShares / Invesco / First Trust scrapers in `fetch_etf_holdings.py`). News requests normalize tickers via `_primary_fmp_symbol` (e.g. `PRIFpJ` → `PRIF-PJ`). SEC filing search by symbol uses the same normalization. |
+| **FMPService** | `fmp_service.py` | FMP Cloud (`financialmodelingprep.com`) | Prices, dividends, earnings, news, SEC filings, economic calendar, company profiles. **Not used for ETF holdings** (those come from iShares / Invesco / First Trust scrapers in `fetch_etf_holdings.py`). News requests normalize tickers via `_primary_fmp_symbol` (e.g. `PRIFpJ` → `PRIF-PJ`). SEC filing search by symbol uses the same normalization. **Stock news** `publishedDate` strings without an offset are parsed as **America/New_York** then stored UTC; numeric epochs use UTC. |
 | **FredService** | `fred_service.py` | FRED (`api.stlouisfed.org`) | Benchmark rates: SOFR, SOFR3M, Treasury 5Y/10Y, 3-month T-bill |
 | **YahooFinanceService** | `yahoo_service.py` | Yahoo Finance (via `yahooquery`) | Fallback price provider for symbols missing from FMP |
 

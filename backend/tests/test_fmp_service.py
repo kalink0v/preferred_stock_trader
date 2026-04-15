@@ -559,6 +559,46 @@ def test_fetch_news_latest() -> None:
     assert articles[0].published_at == datetime(2026, 3, 2, 14, 30, tzinfo=timezone.utc)
 
 
+def test_fetch_news_naive_published_date_is_us_eastern_winter() -> None:
+    """FMP often omits offset; naive wall time is America/New_York (EST before DST)."""
+    service = FMPService(api_key="test_key")
+    payload = [
+        {
+            "title": "Winter wire",
+            "url": "https://example.com/news/1",
+            "site": "PR",
+            "publishedDate": "2026-03-02T14:30:00",
+            "symbol": "FHN",
+        }
+    ]
+
+    with patch.object(service, "_request_json", return_value=payload):
+        articles = service.fetch_news(symbols=["FHN"], limit=10)
+
+    assert len(articles) == 1
+    assert articles[0].published_at == datetime(2026, 3, 2, 19, 30, tzinfo=timezone.utc)
+
+
+def test_fetch_news_naive_published_date_is_us_eastern_summer() -> None:
+    """After US DST starts, naive times are interpreted as EDT."""
+    service = FMPService(api_key="test_key")
+    payload = [
+        {
+            "title": "Summer wire",
+            "url": "https://example.com/news/2",
+            "site": "PR",
+            "publishedDate": "2026-04-15T10:00:00",
+            "symbol": "FHN",
+        }
+    ]
+
+    with patch.object(service, "_request_json", return_value=payload):
+        articles = service.fetch_news(symbols=["FHN"], limit=10)
+
+    assert len(articles) == 1
+    assert articles[0].published_at == datetime(2026, 4, 15, 14, 0, tzinfo=timezone.utc)
+
+
 def test_fetch_economic_calendar_parses_extended_fields() -> None:
     service = FMPService(api_key="test_key")
     payload = [

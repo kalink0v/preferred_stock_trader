@@ -15,6 +15,7 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import urlopen
+from zoneinfo import ZoneInfo
 
 try:
     import redis  # type: ignore
@@ -23,6 +24,10 @@ except Exception:  # pragma: no cover - optional dependency in some environments
 
 from config import settings
 from services.retry import TransientAPIError as RetryTransientAPIError
+
+# FMP stock-news payloads often send `publishedDate` without a timezone offset.
+# That timestamp is US/Eastern wall time; treating it as UTC skews "time ago" by ~4–5h.
+_FMP_NEWS_NAIVE_TZ = ZoneInfo("America/New_York")
 
 
 class FMPServiceError(RuntimeError):
@@ -802,7 +807,7 @@ class FMPService:
                     text=self._to_str_or_none(row.get("text")),
                     url=self._to_str_or_none(row.get("url")),
                     source=self._to_str_or_none(row.get("site") or row.get("source")),
-                    published_at=self._to_datetime(
+                    published_at=self._to_datetime_fmp_news_published(
                         row.get("publishedDate") or row.get("date") or row.get("timestamp")
                     ),
                     symbols=parsed_symbols,
@@ -1202,3 +1207,41 @@ class FMPService:
             return parsed.astimezone(timezone.utc)
         except ValueError:
             return None
+
+    @staticmethod
+    def _to_datetime_fmp_news_published(value: object) -> datetime | None:
+        """
+        Parse FMP stock news publish time.
+
+        Offset-bearing values are converted to UTC. Naive strings are interpreted
+        as America/New_York (FMP wire timestamps) then converted to UTC.
+        Integer/float epoch values are treated as UTC (FMP convention).
+        """
+        if value in (None, "", "None", "null", "NULL"):
+            return None
+
+        if isinstance(value, (int, float)):
+            try:
+                return datetime.fromtimestamp(float(value), tz=timezone.utc)
+            except (TypeError, ValueError, OSError):
+                return None
+
+        text = str(value).strip()
+        if not text:
+            return None
+
+        if text.isdigit():
+            try:
+                return datetime.fromtimestamp(float(text), tz=timezone.utc)
+            except (TypeError, ValueError, OSError):
+                return None
+
+        normalized = text.replace("Z", "+00:00")
+        try:
+            parsed = datetime.fromisoformat(normalized)
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=_FMP_NEWS_NAIVE_TZ)
+            return parsed.astimezone(timezone.utc)
+        except ValueError:
+            return None
+
