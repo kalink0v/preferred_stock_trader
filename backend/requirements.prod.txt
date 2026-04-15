@@ -150,3 +150,19 @@ stripe>=8.0.0
 resend>=2.0.0
 jinja2>=3.1.0
 yahooquery
+tweepy==4.16.0
+    # via -r requirements.txt
+oauthlib==3.3.1
+    # via
+    #   requests-oauthlib
+    #   tweepy
+requests==2.32.5
+    # via
+    #   requests-oauthlib
+    #   tweepy
+requests-oauthlib==2.0.0
+    # via tweepy
+charset-normalizer==3.4.5
+    # via requests
+urllib3==2.6.3
+    # via requests
