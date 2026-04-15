@@ -225,7 +225,7 @@ export default function ContactPage() {
               </Button>
 
               <Link href="/" className="flex-1 sm:hidden">
-                <Button variant="outline" className="w-full" type="button">
+                <Button variant="secondary" className="w-full" type="button">
                   Cancel
                 </Button>
               </Link>
