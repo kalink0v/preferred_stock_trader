@@ -29,6 +29,7 @@ from routers import (
     billing,
     calculations,
     comments,
+    contact,
     dashboard,
     edgar,
     etf_holdings,
@@ -178,6 +179,7 @@ app.add_middleware(RequestIDMiddleware)
 app.include_router(dashboard.router)   # must come before securities to avoid {symbol} wildcard swallowing static paths
 app.include_router(auth.router)
 app.include_router(billing.router)
+app.include_router(contact.router)
 app.include_router(securities.router)
 app.include_router(comments.router)
 app.include_router(calculations.router)

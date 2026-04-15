@@ -23,6 +23,12 @@ export default function Footer() {
             >
               Privacy Policy
             </Link>
+            <Link
+              href="/contact"
+              className="transition-colors hover:text-[var(--ds-text-primary)]"
+            >
+              Contact
+            </Link>
           </div>
         </div>
       </div>

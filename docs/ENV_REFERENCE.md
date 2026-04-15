@@ -42,6 +42,8 @@ When these are not set, the email system operates in log-only mode (emails are l
 | `EMAIL_FROM_NAME` | `Preferred Stock Trader` | Sender display name |
 | `APP_URL` | `http://localhost:3000` | Public app URL used in email links (unsubscribe, verify, reset) |
 
+**Contact form (`POST /api/contact`):** Uses the same **`EmailService`** / Resend configuration as auth and alert emails. Submissions are delivered to **`kalinko@preferredstocktrader.com`** with **`Reply-To`** set to the visitor (implemented in `backend/routers/contact.py`). The frontend **`/contact`** page calls this endpoint via **`NEXT_PUBLIC_API_URL`**. Ensure **`email-validator`** is installed (`pip install -r requirements.txt`); it is required for Pydantic **`EmailStr`** validation on the contact request body.
+
 ### Optional -- Stripe Billing
 
 When these are not set, the billing system is disabled and all authenticated users are treated as Pro tier (convenient for local development without Stripe).

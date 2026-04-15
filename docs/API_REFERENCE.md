@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: April 2026 (**SEC latency / EDGAR RSS:** `POST /api/admin/sync-cik-mappings` backfills `securities.cik` from SEC `company_tickers.json` for EDGAR RSS filtering; scheduled jobs `poll_edgar_rss_2min` + `sync_cik_mappings_daily` log as `edgar_rss_poll` / `sync_cik_mappings`. **News impact:** **`keyword_prefilter`** may set **`impact_level=low`** with **`matched_categories`** containing **`earnings_date_announcement`** for wire copy that only schedules an earnings release or call (no LLM); LLM-classified press releases use the same canonical **`impact_category`** with stricter **high/medium** (plausible price move on common and/or preferreds). **Stocksorters (Pro):** `GET /api/stocksorters`, `/families`, `/summary`, `/symbol/{symbol}` — persisted `sorter_results`; sorters include **`new_ipo`**, **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). Engine applies **mutual exclusion:** securities in **`range_chop`** do not retain **`active_buying`**, **`active_selling`**, or **`abnormal_price`** in `sorter_results` (those matches are removed before upsert). Behavioral gates use **prior `price_history` OHLC** (fed by **`fetch_prices`**); **`active_buying`** / **`active_selling`** additionally require **z-score** of today’s move vs **20-day** return distribution (**≥ +1.5σ** buy, **≤ −1.5σ** sell) and **volume / avg_volume_10d ≥ 0.7**; metadata exposes **`z_score`** and **`volume_ratio`**. Jobs: `run_stocksorters_daily` Mon–Fri 8:15 AM ET; `run_stocksorters_market_hours` Mon–Fri when FMP is configured. **SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content` (wire body up to ~8k chars; usually populated when **`classify_news`** fetches the wire page—**`fetch_news`** leaves **`article_content` null**); admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; **admin securities:** `PUT /api/admin/securities/{symbol}` supports ticker rename (mixed-case preserved), duplicate symbol **409**; `DELETE /api/admin/securities/{symbol}` removes a security (child rows cascade); admin **50** routes; total **124** API routes: 121 router + 3 utility; dashboard router has 11 routes)
+> Last updated: April 2026 (**SEC latency / EDGAR RSS:** `POST /api/admin/sync-cik-mappings` backfills `securities.cik` from SEC `company_tickers.json` for EDGAR RSS filtering; scheduled jobs `poll_edgar_rss_2min` + `sync_cik_mappings_daily` log as `edgar_rss_poll` / `sync_cik_mappings`. **News impact:** **`keyword_prefilter`** may set **`impact_level=low`** with **`matched_categories`** containing **`earnings_date_announcement`** for wire copy that only schedules an earnings release or call (no LLM); LLM-classified press releases use the same canonical **`impact_category`** with stricter **high/medium** (plausible price move on common and/or preferreds). **Stocksorters (Pro):** `GET /api/stocksorters`, `/families`, `/summary`, `/symbol/{symbol}` — persisted `sorter_results`; sorters include **`new_ipo`**, **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). Engine applies **mutual exclusion:** securities in **`range_chop`** do not retain **`active_buying`**, **`active_selling`**, or **`abnormal_price`** in `sorter_results` (those matches are removed before upsert). Behavioral gates use **prior `price_history` OHLC** (fed by **`fetch_prices`**); **`active_buying`** / **`active_selling`** additionally require **z-score** of today’s move vs **20-day** return distribution (**≥ +1.5σ** buy, **≤ −1.5σ** sell) and **volume / avg_volume_10d ≥ 0.7**; metadata exposes **`z_score`** and **`volume_ratio`**. Jobs: `run_stocksorters_daily` Mon–Fri 8:15 AM ET; `run_stocksorters_market_hours` Mon–Fri when FMP is configured. **SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content` (wire body up to ~8k chars; usually populated when **`classify_news`** fetches the wire page—**`fetch_news`** leaves **`article_content` null**); admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; **admin securities:** `PUT /api/admin/securities/{symbol}` supports ticker rename (mixed-case preserved), duplicate symbol **409**; `DELETE /api/admin/securities/{symbol}` removes a security (child rows cascade); admin **50** routes; **`POST /api/contact`** (public contact form → Resend); total **125** API routes: 122 router + 3 utility; dashboard router has 11 routes)
 
 > **Billing / auth:** `POST /api/billing/webhook` normalises Stripe event payloads to plain dicts (stripe-python 5+ `StripeObject`); handler errors log and the route still returns **200**. `POST /api/auth/refresh` includes **`subscription_tier`** and **`subscription_valid_until`** for NextAuth JWT sync.
 
@@ -21,22 +21,23 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 1. [Dashboard (11 endpoints)](#dashboard)
 2. [Auth (13 endpoints)](#auth)
 3. [Billing (4 endpoints)](#billing)
-4. [Securities (6 endpoints)](#securities)
-5. [Comments (4 endpoints)](#comments)
-6. [Calculations (1 endpoint)](#calculations)
-7. [ETF Holdings (6 endpoints)](#etf-holdings)
-8. [Portfolios (8 endpoints)](#portfolios)
-9. [Price Alerts (4 endpoints)](#price-alerts)
-10. [News (4 endpoints)](#news)
-11. [EDGAR / SEC Filings (3 endpoints)](#edgar)
-12. [Stocksorters (4 endpoints)](#stocksorters)
-13. [Yield Calculator (1 endpoint)](#yield-calculator)
-14. [Maps (1 endpoint)](#maps)
-15. [Groups (1 endpoint)](#groups)
-16. [Admin (50 endpoints)](#admin)
-17. [Utility (3 endpoints)](#utility)
+4. [Contact (1 endpoint)](#contact)
+5. [Securities (6 endpoints)](#securities)
+6. [Comments (4 endpoints)](#comments)
+7. [Calculations (1 endpoint)](#calculations)
+8. [ETF Holdings (6 endpoints)](#etf-holdings)
+9. [Portfolios (8 endpoints)](#portfolios)
+10. [Price Alerts (4 endpoints)](#price-alerts)
+11. [News (4 endpoints)](#news)
+12. [EDGAR / SEC Filings (3 endpoints)](#edgar)
+13. [Stocksorters (4 endpoints)](#stocksorters)
+14. [Yield Calculator (1 endpoint)](#yield-calculator)
+15. [Maps (1 endpoint)](#maps)
+16. [Groups (1 endpoint)](#groups)
+17. [Admin (50 endpoints)](#admin)
+18. [Utility (3 endpoints)](#utility)
 
-**Total: 124 endpoints** (121 router + 3 utility)
+**Total: 125 endpoints** (122 router + 3 utility)
 
 ---
 
@@ -242,6 +243,44 @@ Router prefix: `/api/billing` | Tag: `billing` | File: `backend/routers/billing.
 - `invoice.payment_failed` -- logged (grace period, no immediate downgrade)
 
 **Implementation notes (`backend/routers/billing.py`):** After `stripe.Webhook.construct_event`, the event’s `data.object` is converted to a plain Python **`dict`** via `json.loads(str(...))`. In **stripe-python 5+**, that payload is a **`StripeObject`**, which does not support **`.get()`**; normalising once avoids handler crashes. Subscription retrieval inside `checkout.session.completed` uses **`asyncio.to_thread`** so the sync Stripe client does not block the async event loop.
+
+---
+
+## Contact
+
+Router prefix: `/api/contact` | Tag: `contact` | File: `backend/routers/contact.py`
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| POST | `/api/contact` | None | Submit the public contact form. Sends an email to the business inbox via **`EmailService`** (Resend). Subject to global rate limiting (SlowAPI). |
+
+### Request body
+
+**POST /api/contact**
+
+```json
+{
+  "name": "Jane Doe",
+  "email": "jane@example.com",
+  "subject": "General Inquiry",
+  "message": "Message text (10–3000 characters)."
+}
+```
+
+| Field | Constraints |
+|-------|-------------|
+| `name` | 1–100 characters |
+| `email` | Valid email (`EmailStr`; requires **`email-validator`** in the backend environment — see `requirements.txt`) |
+| `subject` | 1–150 characters |
+| `message` | 10–3000 characters |
+
+**200 response** — `{ "status": "success", "message": "Thank you. Your message has been received." }`
+
+**422** — Pydantic validation errors (invalid email, message too short, etc.).
+
+**500** — Email send failure (logged); body includes a user-safe `detail` string.
+
+**Behaviour:** The outbound message is addressed to **`kalinko@preferredstocktrader.com`** with **`Reply-To`** set to the submitter’s name and email. When **`RESEND_API_KEY`** is unset, **`EmailService`** logs only (same pattern as other transactional email) — useful for local dev without delivery.
 
 ---
 

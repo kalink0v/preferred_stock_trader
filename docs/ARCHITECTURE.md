@@ -44,7 +44,7 @@ graph TB
     end
 
     subgraph "Backend (FastAPI)"
-        API[FastAPI Routers<br/>17 modules — see API_REFERENCE.md]
+        API[FastAPI Routers<br/>18 modules — see API_REFERENCE.md]
         Auth[JWT Verification<br/>+ Tier Gating]
         Scheduler[APScheduler<br/>~19 cron jobs]
         Services[25+ Service Modules]
@@ -137,6 +137,7 @@ graph TB
 │   │   ├── dashboard.py            # 11 endpoints: charts, breadth, top movers, benchmarks, calendars, ETF flows summary
 │   │   ├── auth.py                 # 13 endpoints: login, refresh, register, profile, password, verify, forgot/reset, unsubscribe
 │   │   ├── billing.py              # 4 endpoints: checkout, portal, confirm, webhook
+│   │   ├── contact.py              # 1 endpoint: public contact form (Resend → business inbox)
 │   │   ├── securities.py           # 6 endpoints: list, detail, search, prices, ex-dividend-dates
 │   │   ├── comments.py             # 4 endpoints: CRUD + voting
 │   │   ├── calculations.py         # 1 endpoint: batch recalculation trigger
@@ -257,6 +258,7 @@ graph TB
 │   │   │   ├── reset-password/page.tsx
 │   │   │   ├── yield-calculator/page.tsx
 │   │   │   ├── admin/page.tsx
+│   │   │   ├── contact/page.tsx    # Public contact form (client); layout.tsx sets page metadata
 │   │   │   ├── privacy/page.tsx
 │   │   │   └── terms/page.tsx
 │   │   │
@@ -548,13 +550,14 @@ TLS bootstrap uses a two-phase approach: `nginx_bootstrap` (HTTP-only profile) s
 
 ## API Organization
 
-The backend exposes router endpoints across **17** routers, all under the `/api` prefix (see `docs/API_REFERENCE.md` for the exact count and paths; current total **124** including utility routes):
+The backend exposes router endpoints across **18** routers, all under the `/api` prefix (see `docs/API_REFERENCE.md` for the exact count and paths; current total **125** including utility routes):
 
 | Router | Endpoints | Auth | Tier | Purpose |
 |--------|-----------|------|------|---------|
 | `dashboard` | 11 | Mixed | Free | Charts, breadth, top movers, benchmarks, calendars, ETF flows summary |
 | `auth` | 13 | None/Auth | -- | Login, refresh, register, profile, password, notifications, verify, forgot/reset, unsubscribe |
 | `billing` | 4 | Auth | -- | Stripe checkout, portal, webhook |
+| `contact` | 1 | None | -- | Public contact form; forwards to business email via Resend (`EmailService`) |
 | `securities` | 6 | Auth | Free | Security list, detail, search, chart, ex-dividend dates, dividends |
 | `comments` | 4 | Auth | Free | CRUD + voting on security comments |
 | `calculations` | 1 | Admin | -- | Trigger batch recalculation |
@@ -570,4 +573,4 @@ The backend exposes router endpoints across **17** routers, all under the `/api`
 | `price_alerts` | 4 | Auth | Pro | Price alert CRUD |
 | `admin` | 49 | Admin | -- | Full admin CRUD (incl. security rename/delete), job control, overrides |
 
-Plus 3 utility endpoints on the app root: `/health`, `/api/test`, `/api/db-check`. The authoritative per-route list is `docs/API_REFERENCE.md` (**124** total).
+Plus 3 utility endpoints on the app root: `/health`, `/api/test`, `/api/db-check`. The authoritative per-route list is `docs/API_REFERENCE.md` (**125** total).

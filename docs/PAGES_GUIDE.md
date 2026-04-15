@@ -31,6 +31,7 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 | `/profile` | -- | RequireAuth | Free | -- |
 | `/privacy` | -- | -- | Public | -- |
 | `/terms` | -- | -- | Public | -- |
+| `/contact` | -- | -- | Public | -- |
 | `/screener` | -- | -- | **Public** | 50-row limit + `ScreenerPaywallBanner` for unauthenticated/Free |
 | `/security/[symbol]` | -- | -- | **Public** | News/SEC sub-sections Pro-only (paywall/login CTA shown) |
 | `/stock/[symbol]` | Yes | -- | Free | News/SEC sections Pro-only |
@@ -57,7 +58,8 @@ The global `Header` component (`frontend/src/components/Header.tsx`) renders on 
 - **Primary nav** — Desktop link list with tier-locked items (including **Stocksorters** after **SEC Filings** for Pro); sub-menus via `NavDropdown`
 - **Global search** — `GlobalSearch` component (desktop only; also in mobile drawer)
 - **Account dropdown** — For authenticated users: Profile, **Light/Dark Mode toggle**, and Logout. Admin users also see an Admin link. The theme toggle is located in this dropdown only; it is not available to logged-out users on desktop (they can use the mobile menu theme control).
-- **Mobile hamburger** — Opens `MobileMenu` drawer which includes nav links, search, a standalone theme toggle, and auth controls.
+- **Mobile hamburger** — Opens `MobileMenu` drawer which includes nav links, search, a standalone theme toggle, **Contact Us** (links to `/contact`), and auth controls.
+- **Footer** — Copyright plus **Terms of Service**, **Privacy Policy**, and **Contact** (all public routes).
 
 ## Page Details
 
@@ -588,9 +590,9 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 |---|---|
 | **File** | `frontend/src/app/privacy/page.tsx` |
 | **Tier** | Public |
-| **Purpose** | Static privacy policy page. Server component (no client-side JS). |
+| **Purpose** | Privacy policy. Server component. Third-party section describes providers generically (no vendor names in the public legal copy). Contact / data-deletion instructions link to **`/contact`**. |
 
-**Key components:** `PageShell`, `PageHeader`, `Card`
+**Key components:** `PageShell`, `PageHeader`, `next/link` for in-policy contact links
 
 **Backend endpoints:** None
 
@@ -602,8 +604,24 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 |---|---|
 | **File** | `frontend/src/app/terms/page.tsx` |
 | **Tier** | Public |
-| **Purpose** | Static terms of service page. Server component (no client-side JS). |
+| **Purpose** | Terms of service. Server component. Contact section links to **`/contact`**. |
 
-**Key components:** `PageShell`, `PageHeader`, `Card`
+**Key components:** `PageShell`, `PageHeader`, `next/link` for in-policy contact link
 
 **Backend endpoints:** None
+
+---
+
+### `/contact` -- Contact Us
+
+| | |
+|---|---|
+| **Files** | `frontend/src/app/contact/page.tsx` (client form) · `frontend/src/app/contact/layout.tsx` (exports document `metadata` — do not export `metadata` from a `"use client"` page) |
+| **Tier** | Public |
+| **Purpose** | Contact form: name, email, subject (select), message. Submits to the backend; success shows a confirmation state. Direct **`mailto:`** fallback to **`kalinko@preferredstocktrader.com`** is shown in the UI. |
+
+**Key components:** `PageShell`, `PageHeader`, `Card`, `FormField`, `Input`, `Select`, `Textarea`, `Button`; `apiPost` from `@/lib/apiClient`
+
+**Backend endpoints:**
+
+- `POST /api/contact`

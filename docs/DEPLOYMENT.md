@@ -37,6 +37,8 @@ alembic upgrade head
 uvicorn main:app --reload --port 8000
 ```
 
+`requirements.txt` includes **`email-validator`** (needed for Pydantic **`EmailStr`** on the public **`POST /api/contact`** handler). If Uvicorn exits on import with `email-validator is not installed`, reinstall dependencies (`pip install -r requirements.txt`). With **`RESEND_API_KEY`** set, contact submissions are delivered like other transactional mail; without it, **`EmailService`** logs only (see `docs/ENV_REFERENCE.md`).
+
 ### 3. Frontend
 
 ```bash

@@ -1,4 +1,5 @@
-import { PageShell, PageHeader, Card } from "@/components/ui";
+import { PageShell, PageHeader } from "@/components/ui";
+import Link from "next/link";
 
 export const metadata = {
   title: "Privacy Policy — Preferred Stock Trader",
@@ -12,12 +13,6 @@ export default function PrivacyPage() {
           title="Privacy Policy"
           subtitle="Last updated: March 2026"
         />
-
-        <Card variant="elevated" className="mb-8 px-4 py-3 border border-amber-500/40 bg-amber-950/20">
-          <p className="text-sm text-amber-300 font-medium">
-            Draft — for review. This document is a placeholder template. The project owner must review and customize this text before public launch.
-          </p>
-        </Card>
 
         <div className="prose prose-invert max-w-none space-y-8 text-sm text-[var(--ds-text-secondary)] leading-relaxed">
 
@@ -38,12 +33,12 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="text-base font-semibold text-[var(--ds-text-primary)] mb-3">4. Third-Party Services</h2>
-            <p>We use the following third-party services: Sentry (error monitoring — may receive error events including page URLs and stack traces); financial data providers (FMP, FRED) for market data; AI providers for news classification (article text sent for classification, not linked to your account). None of these services receive your email address or personal information unless explicitly stated.</p>
+            <p>We use the following third-party services: Sentry (error monitoring — may receive error events including page URLs and stack traces); financial data providers for market data; AI providers for news classification (article text sent for classification, not linked to your account). None of these services receive your email address or personal information unless explicitly stated.</p>
           </section>
 
           <section>
             <h2 className="text-base font-semibold text-[var(--ds-text-primary)] mb-3">5. Data Retention</h2>
-            <p>Your account data is retained as long as your account is active. Portfolio and screener data is retained indefinitely unless you delete it. You may request account deletion by contacting us through the platform.</p>
+            <p>Your account data is retained as long as your account is active. Portfolio and screener data is retained indefinitely unless you delete it. You may request account deletion by <Link href="/contact" className="text-[var(--ds-text-primary)] hover:underline">contacting us</Link>.</p>
           </section>
 
           <section>
@@ -53,7 +48,7 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="text-base font-semibold text-[var(--ds-text-primary)] mb-3">7. Your Rights</h2>
-            <p>You may access, update, or delete your account information through the Profile page. If you wish to request full data deletion, contact us through the platform.</p>
+            <p>You may access, update, or delete your account information through the Profile page. If you wish to request full data deletion, please <Link href="/contact" className="text-[var(--ds-text-primary)] hover:underline">contact us</Link>.</p>
           </section>
 
           <section>
@@ -63,7 +58,7 @@ export default function PrivacyPage() {
 
           <section>
             <h2 className="text-base font-semibold text-[var(--ds-text-primary)] mb-3">9. Contact</h2>
-            <p>If you have questions about this Privacy Policy, please contact us through the platform.</p>
+            <p>If you have questions about this Privacy Policy, please <Link href="/contact" className="text-[var(--ds-text-primary)] hover:underline">contact us</Link>.</p>
           </section>
 
         </div>

@@ -345,7 +345,7 @@ All service modules live in `backend/services/`. They are used by both scheduled
 | **circuit_breaker** | `circuit_breaker.py` | Circuit breaker pattern for external API calls. States: closed → open (after N failures) → half_open (after cooldown). Prevents cascading failures. |
 | **retry** | `retry.py` | Generic async retry with configurable backoff delays and retryable exception types. Used by scheduler job wrappers. |
 | **alert_sender** | `alert_sender.py` | Sends operational alerts via webhook (`ALERT_WEBHOOK_URL`). Used by freshness monitor and job failure handlers. |
-| **email_service** | `email_service.py` | Provider-abstracted email sender (Resend). Graceful degradation to log-only mode when `RESEND_API_KEY` absent. Injects RFC 8058 `List-Unsubscribe` headers. |
+| **email_service** | `email_service.py` | Provider-abstracted email sender (Resend). Graceful degradation to log-only mode when `RESEND_API_KEY` absent. Injects RFC 8058 `List-Unsubscribe` headers. Used by auth/alert jobs and the public **`POST /api/contact`** handler (contact form → business inbox). |
 | **email_templates** | `email_templates.py` | Jinja2-based HTML email template rendering with automatic plain-text fallback. Templates in `backend/templates/emails/`. |
 | **data_freshness** | `data_freshness.py` | Checks staleness of prices, dividends, benchmarks, and other data sources against configurable thresholds. Market-hours aware. |
 | **health** | `health.py` | Aggregated health check: tests PostgreSQL and Redis connectivity. Returns status for the `/health` endpoint. |

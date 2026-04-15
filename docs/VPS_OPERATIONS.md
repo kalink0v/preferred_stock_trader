@@ -133,6 +133,18 @@ docker compose --env-file .env.prod --profile tls -f docker-compose.prod.yml up 
 
 **Note:** `git pull` alone does not change running containers until images are rebuilt and services recreated. Alembic runs on backend startup via `backend/scripts/start.sh` ([DEPLOYMENT.md](./DEPLOYMENT.md)).
 
+### Contact form / Resend (smoke test)
+
+After a backend deploy, optional check from any machine (replace host and JSON as needed):
+
+```bash
+curl -sS -X POST "https://<your-domain>/api/contact" \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Smoke Test","email":"you@example.com","subject":"General Inquiry","message":"Deployment verification message."}'
+```
+
+Expect **HTTP 200** and JSON `{"status":"success",...}`. Ensure **`.env.prod`** supplies **`RESEND_API_KEY`** and a verified **`EMAIL_FROM_ADDRESS`** domain in Resend; inbound copy goes to **`kalinko@preferredstocktrader.com`** (see `docs/API_REFERENCE.md` § Contact). If the backend container fails to start with **`email-validator is not installed`**, the image was built from an outdated **`requirements.txt`** — rebuild the backend image so **`pip install`** includes **`email-validator`**.
+
 ### Verify backend code inside the container matches Git
 
 Paths differ: repo layout uses `backend/`, the container working dir is `/app` (so `jobs/` not `backend/jobs/`).

@@ -1,4 +1,5 @@
-import { PageShell, PageHeader, Card } from "@/components/ui";
+import { PageShell, PageHeader } from "@/components/ui";
+import Link from "next/link";
 
 export const metadata = {
   title: "Terms of Service — Preferred Stock Trader",
@@ -12,12 +13,6 @@ export default function TermsPage() {
           title="Terms of Service"
           subtitle="Last updated: March 2026"
         />
-
-        <Card variant="elevated" className="mb-8 px-4 py-3 border border-amber-500/40 bg-amber-950/20">
-          <p className="text-sm text-amber-300 font-medium">
-            Draft — for review. This document is a placeholder template. The project owner must review and customize this text before public launch.
-          </p>
-        </Card>
 
         <div className="prose prose-invert max-w-none space-y-8 text-sm text-[var(--ds-text-secondary)] leading-relaxed">
 
@@ -59,7 +54,7 @@ export default function TermsPage() {
 
           <section>
             <h2 className="text-base font-semibold text-[var(--ds-text-primary)] mb-3">8. Contact</h2>
-            <p>If you have any questions about these Terms, please contact us through the platform.</p>
+            <p>If you have any questions about these Terms, please <Link href="/contact" className="text-[var(--ds-text-primary)] hover:underline">contact us</Link>.</p>
           </section>
 
         </div>

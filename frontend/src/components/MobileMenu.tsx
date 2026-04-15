@@ -137,6 +137,17 @@ export default function MobileMenu({ isOpen, onClose }: MobileMenuProps) {
           <ThemeToggle />
         </div>
 
+        {/* Utility links */}
+        <div className="px-4 py-3">
+          <Link
+            href="/contact"
+            onClick={onClose}
+            className="flex min-h-[44px] items-center rounded-lg px-3 text-sm text-[var(--ds-text-secondary)] hover:bg-[var(--ds-bg-card-elevated)] hover:text-[var(--ds-text-primary)]"
+          >
+            Contact Us
+          </Link>
+        </div>
+
         {/* Divider */}
         <div className="border-t border-[var(--ds-border-muted)]" />
 
