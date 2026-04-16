@@ -1,6 +1,6 @@
 # Data Dictionary
 
-> Last updated: April 2026 (**`pre_market_reports`:** daily pre-market job output — **`report_date`** (unique), **`slug`**, **`report_data`** (JSONB sections: ex-div today/tomorrow, earnings today/tomorrow + optional FMP timing, unusual volume, US high-impact economic events, high-impact news/SEC), **`markdown_content`**, **`is_published`**. **`blog_posts`:** manual posts for future **`/blog`** UI (**`author_id`** → **`users.id`**, **`tags`** `ARRAY(String)`). **`news_articles.published_at`:** FMP **`publishedDate`** parsed to UTC; naive timestamps = **US/Eastern**; upsert preserves first placeholder when FMP still omits wire time — see **`fetch_news`** / **`FMPService._to_datetime_fmp_news_published`**. **`securities.cik`:** populated from SEC [`company_tickers.json`](https://www.sec.gov/files/company_tickers.json) via `sync_cik_mappings` job / `POST /api/admin/sync-cik-mappings`, matching `common_stock_symbol` to SEC tickers; required for **`poll_edgar_rss`** to filter EDGAR Atom filings by issuer. **`sorter_results`:** Stocksorter output — one logical active match per (`security_id`, `sorter_id`) with history kept via `is_active`; jobs evaluate **`new_ipo`**, **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). **`active_buying`** / **`active_selling`** metadata includes **`z_score`** (±1.5σ vs 20-day returns) and **`volume_ratio`** (≥ 0.7 gate). After each run, **`range_chop`** is **mutually exclusive** with **`active_buying`**, **`active_selling`**, and **`abnormal_price`** (engine drops the latter three when a name is range-bound). **`price_history`:** each scheduled or admin **`fetch_prices`** run **upserts today’s row** with **`open` / `high` / `low` / `close` / `volume`** from the live quote (plus optional **`bid`** / **`ask`**) — behavioral sorters read **prior days’** OHLC for yesterday high/low and for the **3-day** `range_chop` band; spread averages still use bid/ask when present. **`calculated_metrics`:** **`avg_bid_ask_spread_5d`**, **`change_pct_stddev_20d`**, plus populated RSI/SMA/spread fields from **`run_technical_metrics_batch`** after price updates. `sec_filing_classifications.classified_by` may include composite values such as `content_rule+llm_groq`, `8k_rule+content_escalation+llm_groq`, or `…+summary_llm` after post-rule summary backfill; `news_articles.classified_by` may end with `+enriched` after admin **Enrich News Summaries**. **`news_articles.matched_categories`** may include **`earnings_date_announcement`** when **`keyword_prefilter`** detects a wire item that only schedules an earnings release or call (no results yet); those rows are **`impact_level='low'`**, **`classified_by='keyword_only'`**, and typically **`impact_category` IS NULL** until a manual reclassify or LLM pass. etf_holdings: 5 scrapers-only — PFF, PGX, FPE, PGF, VRP. **Enhanced LLM summaries**: `ai_summary`, `trader_action`, price-impact fields, `article_content` (wire text up to ~8k chars; **`fetch_news`** leaves this **NULL**—**`classify_news`** fills it via **`article_fetcher`** on the first LLM pass for wire URLs) / `filing_content_cache`; **`filing_content_cache`** is built after resolving EDGAR **index** URLs to the primary document and stripping XBRL preamble (see `sec_filing_classifications.filing_url` column); public APIs expose `GET /api/sec-filings/{id}.filing_excerpt` and `GET /api/news/{id}.classified_by`. **`securities.symbol`:** stores the canonical UI/API ticker **with original casing** (uniqueness is case-insensitive); admins may rename via `PUT /api/admin/securities/{symbol}` or remove a row via `DELETE /api/admin/securities/{symbol}`.)
+> Last updated: April 2026 (**`discord_post_log`:** audit trail for **`post_discord_alerts`** / **`schedule_discord_dispatch`** — **`event_type`** (`news` / `sec`), **`event_id`** (e.g. `news_42`), **`status`** (`sent` / `failed`), **`error_message`**; unique **`(event_type, event_id)`**. **`pre_market_reports`:** daily pre-market job output — **`report_date`** (unique), **`slug`**, **`report_data`** (JSONB sections: ex-div today/tomorrow; earnings today/tomorrow + optional FMP **BMO/AMC** timing; unusual volume vs avg volume; US **HIGH** economic events with forecast/previous/actual; single combined **high-impact news & SEC** list when items exist), **`markdown_content`** (same sections only), **`is_published`**. **`blog_posts`:** manual posts exposed via **`GET /api/blog`**, **`GET /api/blog/{slug}`**, and admin **`POST` / `PUT` / `DELETE /api/admin/blog`** (**`author_id`** → **`users.id`**, **`tags`** `ARRAY(String)`); Phase 7 Next.js **`/blog`** UI consumes the same APIs.) **`news_articles.published_at`:** FMP **`publishedDate`** parsed to UTC; naive timestamps = **US/Eastern**; upsert preserves first placeholder when FMP still omits wire time — see **`fetch_news`** / **`FMPService._to_datetime_fmp_news_published`**. **`securities.cik`:** populated from SEC [`company_tickers.json`](https://www.sec.gov/files/company_tickers.json) via `sync_cik_mappings` job / `POST /api/admin/sync-cik-mappings`, matching `common_stock_symbol` to SEC tickers; required for **`poll_edgar_rss`** to filter EDGAR Atom filings by issuer. **`sorter_results`:** Stocksorter output — one logical active match per (`security_id`, `sorter_id`) with history kept via `is_active`; jobs evaluate **`new_ipo`**, **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). **`active_buying`** / **`active_selling`** use a **hybrid gate** (intraday position in today’s range **or** signed **`z_score`** ~**±1σ** vs ~20-day returns) and **`volume_ratio`** ≥ **0.7**; metadata includes **`gate`**, **`intraday_pos`**, **`z_score`**, etc. **`abnormal_price`** uses **ex-div-adjusted** moves, **self-derived prior-day** 52w levels, and can expose **`our_52w_*`** / ex-div fields in **`metadata_json`**. After each run, **`range_chop`** is **mutually exclusive** with the other price-activity sorters (engine drops **`active_buying`**, **`active_selling`**, **`abnormal_price`** when a name is range-bound); **`abnormal_price`** is also dropped when directional sorters matched **unless** **`reasons`** include a **52w** break. **`price_history`:** each scheduled or admin **`fetch_prices`** run **upserts today’s row** with **`open` / `high` / `low` / `close` / `volume`** from the live quote (plus optional **`bid`** / **`ask`**) — behavioral sorters use **today’s** intraday OHLC for buying/selling / `range_chop`, and **prior-day** closes for return baselines / self-derived 52w (today’s row is excluded where noted in code); spread averages still use bid/ask when present. **`calculated_metrics`:** **`avg_bid_ask_spread_5d`**, **`change_pct_stddev_20d`**, plus populated RSI/SMA/spread fields from **`run_technical_metrics_batch`** after price updates. `sec_filing_classifications.classified_by` may include composite values such as `content_rule+llm_groq`, `8k_rule+content_escalation+llm_groq`, or `…+summary_llm` after post-rule summary backfill; `news_articles.classified_by` may end with `+enriched` after admin **Enrich News Summaries**. **`news_articles.matched_categories`** may include **`earnings_date_announcement`** when **`keyword_prefilter`** detects a wire item that only schedules an earnings release or call (no results yet); those rows are **`impact_level='low'`**, **`classified_by='keyword_only'`**, and typically **`impact_category` IS NULL** until a manual reclassify or LLM pass. etf_holdings: 5 scrapers-only — PFF, PGX, FPE, PGF, VRP. **Enhanced LLM summaries**: `ai_summary`, `trader_action`, price-impact fields, `article_content` (wire text up to ~8k chars; **`fetch_news`** leaves this **NULL**—**`classify_news`** fills it via **`article_fetcher`** on the first LLM pass for wire URLs) / `filing_content_cache`; **`filing_content_cache`** is built after resolving EDGAR **index** URLs to the primary document and stripping XBRL preamble (see `sec_filing_classifications.filing_url` column); public APIs expose `GET /api/sec-filings/{id}.filing_excerpt` and `GET /api/news/{id}.classified_by`. **`securities.symbol`:** stores the canonical UI/API ticker **with original casing** (uniqueness is case-insensitive); admins may rename via `PUT /api/admin/securities/{symbol}` or remove a row via `DELETE /api/admin/securities/{symbol}`.)
 
 All PostgreSQL 16 database models defined in `backend/models/`. Each table is documented with column name, SQL type, nullability, default value, constraints, and description.
 
@@ -34,11 +34,12 @@ All PostgreSQL 16 database models defined in `backend/models/`. Each table is do
 18. [etf_holdings](#etf_holdings) -- Daily ETF constituent snapshots
 19. [job_logs](#job_logs) -- Scheduler job execution log
 20. [twitter_post_log](#twitter_post_log) -- Twitter/X auto-post audit (dedupe)
-21. [saved_screeners](#saved_screeners) -- User-saved screener configurations
-22. [scheduler_overrides](#scheduler_overrides) -- Admin job schedule overrides
-23. [sorter_results](#sorter_results) -- Stocksorter classifications (active + history)
-24. [pre_market_reports](#pre_market_reports) -- Daily pre-market report (JSON + markdown)
-25. [blog_posts](#blog_posts) -- Manual blog posts (future public /blog)
+21. [discord_post_log](#discord_post_log) -- Discord high-impact alert webhook audit (dedupe)
+22. [saved_screeners](#saved_screeners) -- User-saved screener configurations
+23. [scheduler_overrides](#scheduler_overrides) -- Admin job schedule overrides
+24. [sorter_results](#sorter_results) -- Stocksorter classifications (active + history)
+25. [pre_market_reports](#pre_market_reports) -- Daily pre-market report (JSON + markdown)
+26. [blog_posts](#blog_posts) -- Manual blog posts (API + Phase 7 `/blog` UI)
 
 ---
 
@@ -553,6 +554,23 @@ Audit trail for **`post_twitter_alerts`**. One row per logical event (**news** o
 
 ---
 
+## discord_post_log
+
+Audit trail for **`post_discord_alerts`** and in-process **`schedule_discord_dispatch`**. One row per logical event (**news** or **sec** filing). **Unique** on **`(event_type, event_id)`** so Discord never double-posts the same article or filing. Unlike **`twitter_post_log`**, there is no tweet id or body column — embed payload is built at send time from the live ORM row.
+
+| Column | Type | Null | Default | Constraints | Description |
+|--------|------|------|---------|-------------|-------------|
+| id | Integer | no | auto | PK | |
+| event_type | String(10) | no | | | `news` or `sec` |
+| event_id | String(50) | no | | | e.g. `news_42`, `sec_7` |
+| status | String(10) | no | | | `sent` or `failed` |
+| error_message | Text | yes | | | Discord / exception message when **`failed`** |
+| created_at | DateTime(tz) | no | `now()` | | Row creation time |
+
+**Unique constraint:** `(event_type, event_id)` as **`uq_discord_post_log_event`**
+
+---
+
 ## saved_screeners
 
 User-saved screener configurations (filters, columns, sort order).
@@ -596,7 +614,7 @@ Stocksorter engine output: which securities currently match each registered sort
 | sorter_id | String(50) | no | | INDEX | e.g. `new_ipo`, `active_buying`, `unusual_vol_news` |
 | sorter_family | String(50) | no | | INDEX | `lifecycle`, `behavioral`, `event_driven`, `relative_value`, `preferred_specific` |
 | confidence | String(10) | no | `medium` | INDEX | `high`, `medium`, `low` |
-| metadata_json | JSONB | yes | | | Sorter-specific fields (e.g. IPO: `days_since_ipo`, `par`, …; **buying/selling:** `yesterday_high` / `yesterday_low`, `breakout_pct` / `breakdown_pct`, `change_pct`, **`z_score`**, **`volume_ratio`**, `signals`, spread/SMA fields; **`range_chop`:** `high_3d`, `low_3d`, `range_pct_3d`, `volume_ratio`, …; **`abnormal_price`:** `reasons`, `z_score`, 52w fields) |
+| metadata_json | JSONB | yes | | | Sorter-specific fields (e.g. IPO: `days_since_ipo`, `par`, …; **buying/selling:** `gate`, `intraday_pos`, `day_high` / `day_low`, `change_pct`, **`z_score`**, **`volume_ratio`**, `signals`, spread/SMA fields; **`range_chop`:** `high_3d`, `low_3d`, `range_pct_3d`, `volume_ratio`, …; **`abnormal_price`:** `reasons` (`statistical_outlier`, `52w_high_break`, `52w_low_break`), `z_score`, `change_pct`, `last`, **`our_52w_high` / `our_52w_low`**, `history_days`, optional `fmp_high_52w` / `fmp_low_52w`, and when ex-div applies: `ex_div_adjusted`, `ex_date`, `div_amount`, `div_yield_pct`, `adjusted_change_pct`) |
 | detected_at | DateTime(tz) | no | `now()` | INDEX | When this row was computed |
 | expires_at | DateTime(tz) | yes | | INDEX | Optional stale time; API excludes expired actives |
 | is_active | Boolean | no | `true` | INDEX | `false` = superseded history |
@@ -607,15 +625,15 @@ Stocksorter engine output: which securities currently match each registered sort
 
 ## pre_market_reports
 
-One row per **report calendar date** (trading-day snapshot in Eastern time). Written by **`generate_pre_market_report`** (`ON CONFLICT (report_date) DO UPDATE`). Public HTTP APIs for list/detail are **Phase 6**; data is consumed today by admin DB inspection, optional Discord embed, and future **`/blog/[slug]`** rendering.
+One row per **report calendar date** (trading-day snapshot in Eastern time). Written by **`generate_pre_market_report`** (`ON CONFLICT (report_date) DO UPDATE`). Consumed by public **`GET /api/reports`**, **`/api/reports/latest`**, **`/api/reports/{slug}`**, and the unified **`GET /api/blog`** / **`GET /api/blog/{slug}`** (see **`docs/API_REFERENCE.md`**); optional Discord report embed, optional X **`post_morning_report_tweet`** (link uses **`APP_URL`**), and Phase 7 **`/blog`** UI.
 
 | Column | Type | Null | Default | Constraints | Description |
 |--------|------|------|---------|-------------|-------------|
 | id | Integer | no | auto | PK | |
 | report_date | Date | no | | UNIQUE (`uq_pre_market_reports_date`), INDEX | Calendar date of the report (ET “today” when the job runs) |
 | slug | Text | no | | UNIQUE (`uq_pre_market_reports_slug`), INDEX | URL slug — conventionally the ISO **`report_date`** string |
-| report_data | JSONB | yes | | | Structured payload (ex-div, earnings, unusual volume, economic events, news, SEC, etc.) |
-| markdown_content | Text | yes | | | Rendered markdown body for blog-style display |
+| report_data | JSONB | yes | | | Structured payload (ex-div today/tomorrow; earnings today/tomorrow + timing; unusual volume; US high-impact econ; combined high-impact news & SEC when non-empty) |
+| markdown_content | Text | yes | | | Rendered markdown mirroring the same sections as **`report_data`** |
 | is_published | Boolean | no | `false` | INDEX | Job sets **`true`** on successful upsert |
 | created_at | DateTime(tz) | no | `now()` | INDEX | Insert time |
 
@@ -623,7 +641,7 @@ One row per **report calendar date** (trading-day snapshot in Eastern time). Wri
 
 ## blog_posts
 
-Manually authored content for a future public **`/blog`** listing and detail (Phase 7). Distinct from **`pre_market_reports`** rows, which are system-generated.
+Manually authored content merged into **`GET /api/blog`** with system-generated **`pre_market_reports`**. Admin CRUD: **`POST` / `PUT` / `DELETE /api/admin/blog`** (`backend/routers/reports.py`). Phase 7 Next.js **`/blog`** routes consume the same public APIs.
 
 | Column | Type | Null | Default | Constraints | Description |
 |--------|------|------|---------|-------------|-------------|

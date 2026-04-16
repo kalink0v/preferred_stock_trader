@@ -413,22 +413,19 @@ def _render_markdown(data: dict) -> str:
             )
         lines.append("")
 
-    # High-impact news
+    # High-impact news + SEC — combined, only rendered when at least one item exists
     news = data.get("high_impact_news", [])
-    if news:
-        lines.append("## High-Impact News (Last 24h)")
+    sec = data.get("high_impact_sec", [])
+    if news or sec:
+        lines.append("## High-Impact News & SEC Filings (Last 24h)")
         for item in news[:10]:
             tickers = " ".join(f"${t}" for t in (item.get("affected_tickers") or [])[:5])
             ticker_str = f" — {tickers}" if tickers else ""
             lines.append(f"- {item['headline']}{ticker_str}")
-        lines.append("")
-
-    # High-impact SEC
-    sec = data.get("high_impact_sec", [])
-    if sec:
-        lines.append("## High-Impact SEC Filings (Last 24h)")
         for item in sec[:10]:
-            lines.append(f"- **{item['symbol']}** ({item.get('form_type', '')}) — {item['headline']}")
+            lines.append(
+                f"- 📄 **{item['symbol']}** ({item.get('form_type', '')}) — {item['headline']}"
+            )
         lines.append("")
 
     return "\n".join(lines)

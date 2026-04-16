@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: April 2026 (**Pre-market report:** rows live in **`pre_market_reports`** (job **`generate_pre_market_report`**); public **`/api/reports/*`** routes are **Phase 6** — not in this reference yet. **SEC latency / EDGAR RSS:** `POST /api/admin/sync-cik-mappings` backfills `securities.cik` from SEC `company_tickers.json` for EDGAR RSS filtering; scheduled jobs `poll_edgar_rss_2min` + `sync_cik_mappings_daily` log as `edgar_rss_poll` / `sync_cik_mappings`. **News impact:** **`keyword_prefilter`** may set **`impact_level=low`** with **`matched_categories`** containing **`earnings_date_announcement`** for wire copy that only schedules an earnings release or call (no LLM); LLM-classified press releases use the same canonical **`impact_category`** with stricter **high/medium** (plausible price move on common and/or preferreds). **Stocksorters (Pro):** `GET /api/stocksorters`, `/families`, `/summary`, `/symbol/{symbol}` — persisted `sorter_results`; sorters include **`new_ipo`**, **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). Engine applies **mutual exclusion:** securities in **`range_chop`** do not retain **`active_buying`**, **`active_selling`**, or **`abnormal_price`** in `sorter_results` (those matches are removed before upsert). Behavioral gates use **prior `price_history` OHLC** (fed by **`fetch_prices`**); **`active_buying`** / **`active_selling`** additionally require **z-score** of today’s move vs **20-day** return distribution (**≥ +1.5σ** buy, **≤ −1.5σ** sell) and **volume / avg_volume_10d ≥ 0.7**; metadata exposes **`z_score`** and **`volume_ratio`**. Jobs: `run_stocksorters_daily` Mon–Fri 8:15 AM ET; `run_stocksorters_market_hours` Mon–Fri when FMP is configured. **SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content` (wire body up to ~8k chars; usually populated when **`classify_news`** fetches the wire page—**`fetch_news`** leaves **`article_content` null**); admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; **admin securities:** `PUT /api/admin/securities/{symbol}` supports ticker rename (mixed-case preserved), duplicate symbol **409**; `DELETE /api/admin/securities/{symbol}` removes a security (child rows cascade); admin **50** routes; **`POST /api/contact`** (public contact form → Resend); total **125** API routes: 122 router + 3 utility; dashboard router has 11 routes)
+> Last updated: April 2026 (**Pre-market report & blog API:** job **`generate_pre_market_report`** upserts **`pre_market_reports`**; public **`GET /api/reports`**, **`/api/reports/latest`**, **`/api/reports/{slug}`**, **`GET /api/blog`**, **`GET /api/blog/{slug}`**; admin manual posts **`POST` / `PUT` / `DELETE /api/admin/blog`** (implemented in **`backend/routers/reports.py`**, not `admin.py`). **SEC latency / EDGAR RSS:** `POST /api/admin/sync-cik-mappings` backfills `securities.cik` from SEC `company_tickers.json` for EDGAR RSS filtering; scheduled jobs `poll_edgar_rss_2min` + `sync_cik_mappings_daily` log as `edgar_rss_poll` / `sync_cik_mappings`. **News impact:** **`keyword_prefilter`** may set **`impact_level=low`** with **`matched_categories`** containing **`earnings_date_announcement`** for wire copy that only schedules an earnings release or call (no LLM); LLM-classified press releases use the same canonical **`impact_category`** with stricter **high/medium** (plausible price move on common and/or preferreds). **Stocksorters (Pro):** `GET /api/stocksorters`, `/families`, `/summary`, `/symbol/{symbol}` — persisted `sorter_results`; sorters include **`new_ipo`**, **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). Engine applies **mutual exclusion:** securities in **`range_chop`** do not retain **`active_buying`**, **`active_selling`**, or **`abnormal_price`** in `sorter_results` (those matches are removed before upsert); **`abnormal_price`** is also removed when **`active_buying`** / **`active_selling`** matched **unless** **`reasons`** include a **52w** break. **`active_buying`** / **`active_selling`** use **`fetch_prices`**-fed **`price_history`** OHLC: **hybrid gate** = intraday position **or** signed **z-score** (**≥ +1σ** buy, **≤ −1σ** sell) vs ~**20-day** returns, plus **volume / avg_volume_10d ≥ 0.7** and **ex-div** dollar adjustment to **`last`** when applicable. **`abnormal_price`** uses **ex-div-adjusted** **`change_pct`**, **≥ 3σ** outliers, and **self-derived** prior-day **52w** breaks (see Stocksorters section below). Jobs: `run_stocksorters_daily` Mon–Fri 8:15 AM ET; `run_stocksorters_market_hours` Mon–Fri when FMP is configured. **SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content` (wire body up to ~8k chars; usually populated when **`classify_news`** fetches the wire page—**`fetch_news`** leaves **`article_content` null**); admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; **admin securities:** `PUT /api/admin/securities/{symbol}` supports ticker rename (mixed-case preserved), duplicate symbol **409**; `DELETE /api/admin/securities/{symbol}` removes a security (child rows cascade); admin **50** routes; **`POST /api/contact`** (public contact form → Resend); total **133** API routes: 130 router + 3 utility; dashboard router has 11 routes; **reports** router has 8 routes)
 
 > **Billing / auth:** `POST /api/billing/webhook` normalises Stripe event payloads to plain dicts (stripe-python 5+ `StripeObject`); handler errors log and the route still returns **200**. `POST /api/auth/refresh` includes **`subscription_tier`** and **`subscription_valid_until`** for NextAuth JWT sync.
 
@@ -34,10 +34,11 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 14. [Yield Calculator (1 endpoint)](#yield-calculator)
 15. [Maps (1 endpoint)](#maps)
 16. [Groups (1 endpoint)](#groups)
-17. [Admin (50 endpoints)](#admin)
-18. [Utility (3 endpoints)](#utility)
+17. [Reports & Blog (8 endpoints)](#reports--blog)
+18. [Admin (50 endpoints)](#admin)
+19. [Utility (3 endpoints)](#utility)
 
-**Total: 125 endpoints** (122 router + 3 utility)
+**Total: 133 endpoints** (130 router + 3 utility)
 
 ---
 
@@ -606,7 +607,7 @@ The impact feed is served entirely from the `sec_filing_classifications` table a
 
 Router prefix: `/api/stocksorters` | Tag: `stocksorters` | File: `backend/routers/stocksorters.py`
 
-All endpoints require **Pro** tier (`require_tier("pro")`). Data is read from the `sorter_results` table (active rows: `is_active = true`). **Evaluated sorters (current):** **`new_ipo`** (30-day `ipo_date` window); **behavioral** — `active_buying`, `active_selling`, `range_chop`, `abnormal_price`. **Buying / selling** require a **break above prior session high** or **below prior session low** (from `price_history`), **ex-div dollar adjustment** when ex-date is today or within the prior **3** calendar days, plus **z-score** gates (**±1.5σ** vs 20-day returns) and **volume ratio ≥ 0.7**. **`metadata`** for those sorters includes **`z_score`**, **`volume_ratio`**, **`signals`**, **`change_pct`**, and breakout fields. **`range_chop`** uses a **≤ 0.75%** 3-day intraday band and **volume ≤ 1.2×** average (see `metadata_json`); the engine **does not persist** `active_buying`, `active_selling`, or `abnormal_price` for the same security when `range_chop` matched that run. **Event-driven** — `unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`. **`GET /api/stocksorters/families`** returns the full catalog (including planned Phase 3+ sorters as documentation-only entries where applicable).
+All endpoints require **Pro** tier (`require_tier("pro")`). Data is read from the `sorter_results` table (active rows: `is_active = true`). **Evaluated sorters (current):** **`new_ipo`** (30-day `ipo_date` window); **behavioral** — `active_buying`, `active_selling`, `range_chop`, `abnormal_price`. **Buying / selling** use a **hybrid gate**: direction from FMP **`change_pct`**, **volume / avg_volume_10d ≥ 0.7**, and **either** **intraday position** in today’s dayHigh–dayLow from `price_history` **or** a **signed z-score** vs ~20-day daily returns (**≥ +1σ** buy, **≤ −1σ** sell), with **ex-div dollar adjustment** to **`last`** when ex-date is today or within the prior **3** calendar days. **`metadata`** includes **`gate`**, **`intraday_pos`**, day range fields, **`z_score`**, **`volume_ratio`**, **`signals`**, **`change_pct`**. **`abnormal_price`** metadata may include **`reasons`** (`statistical_outlier`, `52w_high_break`, `52w_low_break`), **`z_score`**, **`our_52w_high` / `our_52w_low`**, optional FMP 52w mirrors, and when applicable **`ex_div_adjusted`**, **`adjusted_change_pct`**, **`div_yield_pct`**. **`range_chop`** uses a **≤ 0.75%** 3-day intraday band and **volume ≤ 1.2×** average (see `metadata_json`); the engine **does not persist** `active_buying`, `active_selling`, or `abnormal_price` for the same security when `range_chop` matched that run, and **drops redundant `abnormal_price`** when `active_buying` / `active_selling` matched **unless** the abnormal match is a **52w** break. **Event-driven** — `unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`. **`GET /api/stocksorters/families`** returns the full catalog (including planned Phase 3+ sorters as documentation-only entries where applicable).
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
@@ -702,11 +703,58 @@ Router prefix: `/api/groups` | Tag: `groups` | File: `backend/routers/groups.py`
 
 ---
 
+## Reports & Blog
+
+Router tags: `reports` | File: `backend/routers/reports.py`
+
+Public endpoints surface published rows from **`pre_market_reports`** and **`blog_posts`**. The unified blog list merges both sources by publication date (ISO date string sort). **`GET /api/blog/{slug}`** resolves **`pre_market_reports`** first (date slugs such as `2026-04-16`), then **`blog_posts`**.
+
+Manual blog CRUD uses paths under **`/api/admin/blog`** but is implemented in this router (same **`require_admin`** pattern as `admin.py`: Bearer JWT + **`users.is_admin`**).
+
+### Public — Pre-market reports
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/reports` | None | Paginated list of published reports (`total`, `limit`, `offset`, `reports[]`: `slug`, `report_date`, `title`, `excerpt`, `created_at`). Ordered by **`report_date`** descending. |
+| GET | `/api/reports/latest` | None | Most recent published report: full **`report_data`** (JSON) + **`markdown_content`**, `slug`, `report_date`, `title`, `created_at`. **404** if none published. |
+| GET | `/api/reports/{slug}` | None | Single published report by slug (typically `YYYY-MM-DD`). **404** if missing or unpublished. |
+
+**Query parameters — GET /api/reports**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `limit` | int | `20` | 1–100 |
+| `offset` | int | `0` | ≥ 0 |
+
+### Public — Unified blog listing & detail
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| GET | `/api/blog` | None | Paginated union of published reports + published manual posts (`total`, `limit`, `offset`, `posts[]` with `type` **`report`** \| **`post`**, `slug`, `title`, `excerpt`, `published_at`, optional `tags` on manual posts). |
+| GET | `/api/blog/{slug}` | None | Single item: for **`type=report`**, body includes **`report_data`** and markdown in **`content`**; for **`type=post`**, **`content`** is the markdown body and **`meta_description`** / **`tags`** may be set. **404** if not found or unpublished. |
+
+**Query parameters — GET /api/blog**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `limit` | int | `20` | 1–100 |
+| `offset` | int | `0` | ≥ 0 |
+
+### Admin — Manual blog posts
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| POST | `/api/admin/blog` | Admin | Create **`blog_posts`** row. Body: `title` (required), optional `slug` (auto-derived from title if omitted), `content`, `excerpt`, `meta_description`, `tags`, `is_published`, `published_at`. **409** if slug already exists. **201** + `BlogPostResponse`. |
+| PUT | `/api/admin/blog/{post_id}` | Admin | Partial update. **404** if id missing. **409** if new slug conflicts. |
+| DELETE | `/api/admin/blog/{post_id}` | Admin | **204** — hard delete. **404** if missing. |
+
+---
+
 ## Admin
 
 Router prefix: `/api/admin` | Tag: `admin` | File: `backend/routers/admin.py`
 
-All endpoints require admin role. Organized by functional area.
+All endpoints in **this file** require admin role. Manual blog post CRUD lives under **`/api/admin/blog`** in **`backend/routers/reports.py`** (see [Reports & Blog](#reports--blog)). Organized by functional area.
 
 ### Securities Management (5 endpoints)
 

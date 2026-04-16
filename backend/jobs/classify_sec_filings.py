@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from config import settings
 from database import job_session_maker
 from jobs.fmp_parent_symbols import load_fmp_query_symbols
+from jobs.post_discord_alerts import schedule_discord_dispatch
 from jobs.post_twitter_alerts import schedule_dispatch
 from models.sec_filing_classification import SecFilingClassification
 from services.fmp_service import FMPService, FMPServiceError
@@ -332,6 +333,7 @@ async def classify_recent_sec_filings(
                     result.high += 1
                     if inserted_id is not None:
                         schedule_dispatch("sec", int(inserted_id))
+                        schedule_discord_dispatch("sec", int(inserted_id))
                 elif cls.impact_level == "medium":
                     result.medium += 1
                 else:

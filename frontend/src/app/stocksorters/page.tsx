@@ -108,10 +108,10 @@ const CATEGORIES: CategoryDef[] = [
 
 // Per-sorter plain-English descriptions shown in the card header
 const SORTER_DESCRIPTIONS: Record<string, string> = {
-  active_buying: "Price up + volume spike. Signals: price direction, vol ratio, spread narrowing, SMA-20. Ex-div adjusted.",
-  active_selling: "Price down + volume spike. Signals: price direction, vol ratio, spread widening, SMA-20. Ex-div adjusted.",
+  active_buying: "Price up with conviction: near today's high OR move ≥ +1σ for this stock. Confirmed by volume, spread narrowing, SMA-20. Ex-div adjusted.",
+  active_selling: "Price down with conviction: near today's low OR move ≤ -1σ for this stock. Confirmed by volume, spread widening, SMA-20. Ex-div adjusted.",
   range_chop: "Today's price is inside the 3-day intraday high-low band (≤2%). Stock is consolidating — excluded from all other Price Activity sorters.",
-  abnormal_price: "Price moved >2.5σ from its 20-day mean, or hit a 52-week high or low. Something unusual happened.",
+  abnormal_price: "Move >3σ from the stock's 20-day mean, or a fresh 52-week high/low break. 52w is self-derived from our own price history (not FMP's rolling value) so stale or phantom extremes don't trigger false signals. Ex-div mechanical drops are backed out before measuring abnormality.",
   new_ipo: "Securities with an IPO date within the last 30 calendar days.",
   unusual_vol_news: "Volume >3× average AND a high/medium impact news article appeared within the last 24 hours.",
   unusual_vol_no_news: "Volume >3× average BUT no classified news in the last 48 hours. The unexplained move.",
@@ -244,16 +244,22 @@ function ConfidenceBadge({ confidence }: { confidence: string }) {
 // ---------------------------------------------------------------------------
 
 const SIGNAL_LABELS: Record<string, string> = {
-  above_yesterday_high: "↑ prev high",
-  below_yesterday_low: "↓ prev low",
-  strong_breakout: "strong break",
-  strong_breakdown: "strong break",
+  // current (hybrid-gate) signals
+  meaningful_change_pct: "≥0.25% move",
+  unusual_z_score: "≥1.5σ",
   volume_spike: "vol spike",
+  extreme_intraday_pos: "at extreme",
   spread_narrowing: "spread ↓",
   spread_widening: "spread ↑",
   above_sma20: ">SMA20",
   below_sma20: "<SMA20",
-  // legacy labels
+  // legacy labels (still decoded if older rows are present)
+  above_yesterday_high: "↑ prev high",
+  below_yesterday_low: "↓ prev low",
+  strong_breakout: "strong break",
+  strong_breakdown: "strong break",
+  positive_change_pct: "↑ price",
+  negative_change_pct: "↓ price",
   price_up: "↑ price",
   price_down: "↓ price",
   post_exdiv_buying: "ex-div adj",
@@ -286,30 +292,31 @@ function BuyingSellingRow({ item }: { item: SorterResultItem }) {
   const changePct = item.change_pct_today ?? (typeof m.change_pct === "number" ? m.change_pct : null);
   const volRatio = typeof m.volume_ratio === "number" ? m.volume_ratio : null;
 
-  // Breakout/breakdown strength — how far price has moved beyond yesterday's range
-  const breakoutPct: number | null =
-    typeof m.breakout_pct === "number" ? m.breakout_pct :
-    typeof m.breakdown_pct === "number" ? m.breakdown_pct : null;
-  const yesterdayRef: number | null =
-    isBuying
-      ? (typeof m.yesterday_high === "number" ? m.yesterday_high : null)
-      : (typeof m.yesterday_low === "number" ? m.yesterday_low : null);
+  // Primary strength indicator from the hybrid gate: intraday position within today's
+  // dayHigh-dayLow range (0 = day low, 1 = day high) or the signed z-score of today's move.
+  const intradayPos = typeof m.intraday_pos === "number" ? m.intraday_pos : null;
+  const zScore = typeof m.z_score === "number" ? m.z_score : null;
+  const dayHigh = typeof m.day_high === "number" ? m.day_high : null;
+  const dayLow = typeof m.day_low === "number" ? m.day_low : null;
   const strengthColor = isBuying ? "text-[var(--ds-status-success)]" : "text-[var(--ds-status-error)]";
 
   return (
     <tr className="border-b border-[var(--ds-border-card)] hover:bg-[var(--ds-bg-card-hover)] transition-colors">
       <TickerCell symbol={item.symbol} />
       <PriceCell lastPrice={lastPrice} changePct={changePct} />
-      {/* Breakout strength: how far beyond yesterday's range */}
+      {/* Primary strength: intraday position and/or signed z-score */}
       <td className="py-2 pr-3 whitespace-nowrap">
-        {breakoutPct !== null ? (
+        {intradayPos !== null ? (
           <div className={`text-sm font-semibold tabular-nums ${strengthColor}`}>
-            {isBuying ? "+" : "-"}{breakoutPct.toFixed(2)}%
+            {(intradayPos * 100).toFixed(0)}% of day
           </div>
         ) : null}
-        {yesterdayRef !== null ? (
+        {zScore !== null ? (
           <div className="text-[10px] text-[var(--ds-text-secondary)] tabular-nums">
-            vs {isBuying ? "ph" : "pl"} ${yesterdayRef.toFixed(2)}
+            z={zScore.toFixed(1)}σ
+            {dayHigh !== null && dayLow !== null
+              ? ` · ${dayLow.toFixed(2)}–${dayHigh.toFixed(2)}`
+              : ""}
           </div>
         ) : null}
       </td>
@@ -330,7 +337,7 @@ function BuyingSellingHeader({ isBuying }: { isBuying: boolean }) {
   return (
     <thead>
       <tr className="text-left">
-        {["Ticker", "Price", isBuying ? "Above Prev High" : "Below Prev Low", "Vol", "Signals", "Signal"].map((h) => (
+        {["Ticker", "Price", isBuying ? "Day Position" : "Day Position", "Vol", "Signals", "Signal"].map((h) => (
           <th key={h} className="pb-2 pr-3 text-xs font-medium text-[var(--ds-text-secondary)] uppercase tracking-wide whitespace-nowrap">
             {h}
           </th>
@@ -348,6 +355,9 @@ function AbnormalTrigger({ item }: { item: SorterResultItem }) {
   const m = item.metadata ?? {};
   const reasons = Array.isArray(m.reasons) ? (m.reasons as string[]) : [];
   const zScore = typeof m.z_score === "number" ? m.z_score : null;
+  const exDivAdjusted = m.ex_div_adjusted === true;
+  const divAmount = typeof m.div_amount === "number" ? m.div_amount : null;
+  const divYieldPct = typeof m.div_yield_pct === "number" ? m.div_yield_pct : null;
 
   const pills: React.ReactNode[] = [];
 
@@ -375,6 +385,22 @@ function AbnormalTrigger({ item }: { item: SorterResultItem }) {
     pills.push(
       <span key="z2" className="rounded px-2 py-0.5 text-xs font-bold bg-[color-mix(in_srgb,var(--ds-status-warning)_15%,transparent)] text-[var(--ds-status-warning)] whitespace-nowrap">
         Outlier
+      </span>
+    );
+  }
+
+  if (exDivAdjusted) {
+    const tooltip =
+      divAmount !== null && divYieldPct !== null
+        ? `Ex-dividend drop of $${divAmount.toFixed(4)} (${divYieldPct.toFixed(2)}%) backed out of today's move before measuring abnormality`
+        : "Ex-dividend mechanical drop backed out before measuring abnormality";
+    pills.push(
+      <span
+        key="exdiv"
+        title={tooltip}
+        className="rounded px-2 py-0.5 text-xs font-medium bg-[var(--ds-bg-elevated)] text-[var(--ds-text-secondary)] border border-[var(--ds-border-card)] whitespace-nowrap"
+      >
+        ex-div adj
       </span>
     );
   }

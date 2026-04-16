@@ -1,6 +1,6 @@
 # Architecture
 
-> Last updated: April 2026 (**Pre-market report:** **`generate_pre_market_report`** (APScheduler Mon–Fri **9:01 AM** ET) upserts **`pre_market_reports`** and optional Discord webhook via **`DiscordService`**; **`blog_posts`** table exists for future manual posts / blog UI (Phase 7). **SEC filing latency:** EDGAR Atom **`poll_edgar_rss`** (every 2 min weekdays) is the primary classifier path for new 8-K / 424B5 / 6-K / **S-3** filings; **`sync_cik_mappings`** fills `securities.cik` from SEC `company_tickers.json`. FMP-based **`classify_sec_filings`** remains a 30 min catch-up. News fetch + LLM classify run every **2 min** (staggered); FMP stock-news **`publishedDate`** without a timezone is parsed as **US/Eastern** → UTC, and **`fetch_news`** upsert keeps a stable **`published_at`** when the API only has fetch-time placeholders. **`keyword_prefilter`** short-circuits **earnings date / call scheduling** wire copy to **`impact_level=low`** with **`earnings_date_announcement`** (no LLM). **`classify_sec_filings`** uses semaphore LLM concurrency (3). **AI classification pipeline:** `sec_filing_classifier` resolves EDGAR **index** URLs to the **primary `.htm` document** before text extraction, then strips XBRL boilerplate using form-specific anchors (424B prospectus, S-3, 20-F, plus 8-K/6-K/10-Q); high-impact regex hits are LLM-confirmed; `llm_classifier` enforces canonical `impact_category` sets for SEC and news (news includes **`earnings_date_announcement`** vs **`earnings_coverage`** with stricter **high/medium** = plausible price move), optional category-specific summary prompts (`hint_category`), and up to **8k** chars of article/filing text in prompts; **`classify_news`** fetches wire **`article_content`** via **`article_fetcher`** when the column is **NULL**, persists it, and passes an inferred **`hint_category`** (e.g. **`redemption_notice`**) so stated redemption prices (base + accrued + total) are extracted from the body—not par alone from market context; post-rule summary LLM for high/medium rule-only SEC rows. ETF holdings: 5 scrapers-only PFF PGX FPE PGF VRP. **Stocksorters (Pro):** `sorter_results` + **`sorter_engine`** runs **`new_ipo`** (lifecycle), **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). **`run_stocksorters_daily`** Mon–Fri **8:15 AM** ET (after QOL IPO scrape); **`run_stocksorters_market_hours`** Mon–Fri **9:32–16:02** ET when `FMP_API_KEY` is set (+2 min vs `fetch_prices`). **`fetch_prices`** upserts **`price_history`** for **today** with **OHLCV** from the batch quote (plus bid/ask when present) and calls **`run_technical_metrics_batch`** (RSI-14, SMA-20/200, spreads, `avg_bid_ask_spread_5d`, `change_pct_stddev_20d`). Behavioral buying/selling **break out or down vs prior session high/low** from `price_history` (with fallbacks when data is stale), with **ex-div dollar adjustment** from `dividends.ex_date` / `amount` (today and prior 3 calendar days), **`positive_change_pct` / `negative_change_pct`** signals from FMP **`change_pct`**, **z-score** gates (**±1.5σ** vs 20-day returns), and **volume / avg_volume_10d ≥ 0.7**. **`range_chop`** uses a **3-day** intraday band (**≤ 0.75%** wide) with **volume ≤ 1.2×** average; **`sorter_engine`** then **drops** `active_buying`, `active_selling`, and `abnormal_price` for securities that matched **`range_chop`**. API `GET /api/stocksorters*`. Frontend `/stocksorters`: `RequireAuth` + Pro `PaywallOverlay` (cards sort by confidence; **`unusual_vol_no_news`** hidden in UI). Auth: single-flight refresh via NextAuth JWT callback, SessionProvider `refetchInterval`. **Enhanced LLM summaries:** `article_fetcher` + `security_market_context`, `ai_summary` / trader-action / price-impact fields on news and SEC tables, alert email templates. Public detail pages: prominent **Read original article** / **View on SEC EDGAR** CTAs, news **source** pill, classification method badges (`article_content` / `filing_excerpt` still feed the classifier; not always rendered as on-page accordions). Optional **`post_twitter_alerts`** job (hourly :07 ET, all **`TWITTER_*`** env vars) posts **high**-impact items to X with dedupe in **`twitter_post_log`**. **Admin:** `POST /api/admin/sync-cik-mappings`; securities rename via `PUT /api/admin/securities/{symbol}` with mixed-case preserved; `DELETE /api/admin/securities/{symbol}`; duplicate ticker **409**.)
+> Last updated: April 2026 (**Pre-market report:** **`generate_pre_market_report`** (APScheduler Mon–Fri **9:01 AM** ET) upserts **`pre_market_reports`** with markdown sections (ex-div today/tomorrow; earnings today/tomorrow + FMP **BMO/AMC** timing when present; unusual volume vs **`avg_volume_10d`**; US **HIGH** economic events; combined high-impact news & SEC when rows exist). Optional **`DiscordService.post_report_embed`** when **`DISCORD_WEBHOOK_REPORTS`** is set; optional **`TwitterService.post_morning_report_tweet`** when all **`TWITTER_*`** credentials are set (link uses **`APP_URL`** + `/blog/{slug}`). Public API: **`GET /api/reports`**, **`/api/reports/latest`**, **`/api/reports/{slug}`**, **`GET /api/blog`**, **`GET /api/blog/{slug}`** (`backend/routers/reports.py`); admin **`POST` / `PUT` / `DELETE /api/admin/blog`** for **`blog_posts`**. **Frontend** `/blog` listing + `/blog/[slug]` detail (Phase 7) consume these endpoints. **SEC filing latency:** EDGAR Atom **`poll_edgar_rss`** (every 2 min weekdays) is the primary classifier path for new 8-K / 424B5 / 6-K / **S-3** filings; **`sync_cik_mappings`** fills `securities.cik` from SEC `company_tickers.json`. FMP-based **`classify_sec_filings`** remains a 30 min catch-up. News fetch + LLM classify run every **2 min** (staggered); FMP stock-news **`publishedDate`** without a timezone is parsed as **US/Eastern** → UTC, and **`fetch_news`** upsert keeps a stable **`published_at`** when the API only has fetch-time placeholders. **`keyword_prefilter`** short-circuits **earnings date / call scheduling** wire copy to **`impact_level=low`** with **`earnings_date_announcement`** (no LLM). **`classify_sec_filings`** uses semaphore LLM concurrency (3). **AI classification pipeline:** `sec_filing_classifier` resolves EDGAR **index** URLs to the **primary `.htm` document** before text extraction, then strips XBRL boilerplate using form-specific anchors (424B prospectus, S-3, 20-F, plus 8-K/6-K/10-Q); high-impact regex hits are LLM-confirmed; `llm_classifier` enforces canonical `impact_category` sets for SEC and news (news includes **`earnings_date_announcement`** vs **`earnings_coverage`** with stricter **high/medium** = plausible price move), optional category-specific summary prompts (`hint_category`), and up to **8k** chars of article/filing text in prompts; **`classify_news`** fetches wire **`article_content`** via **`article_fetcher`** when the column is **NULL**, persists it, and passes an inferred **`hint_category`** (e.g. **`redemption_notice`**) so stated redemption prices (base + accrued + total) are extracted from the body—not par alone from market context; post-rule summary LLM for high/medium rule-only SEC rows. ETF holdings: 5 scrapers-only PFF PGX FPE PGF VRP. **Stocksorters (Pro):** `sorter_results` + **`sorter_engine`** runs **`new_ipo`** (lifecycle), **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). **`run_stocksorters_daily`** Mon–Fri **8:15 AM** ET (after QOL IPO scrape); **`run_stocksorters_market_hours`** Mon–Fri **9:32–16:02** ET when `FMP_API_KEY` is set (+2 min vs `fetch_prices`). **`fetch_prices`** upserts **`price_history`** for **today** with **OHLCV** from the batch quote (plus bid/ask when present) and calls **`run_technical_metrics_batch`** (RSI-14, SMA-20/200, spreads, `avg_bid_ask_spread_5d`, `change_pct_stddev_20d`). Behavioral **active_buying** / **active_selling** use a **hybrid gate**: FMP **`change_pct`** must agree with direction, **volume ≥ 0.7×** `avg_volume_10d`, and the name must pass **either** intraday **position** in today’s dayHigh–dayLow from **`price_history`** (buying: upper **≥ ~70%** of range; selling: lower **≤ ~30%**) **or** a **signed z-score** of today’s **`change_pct`** vs ~**20-day** daily returns (**≥ +1σ** buy, **≤ −1σ** sell). **Ex-div** adds dividend **dollars** back to **`last`** when ex-date is today or within **3** calendar days. Confidence stacks secondary signals (meaningful move, volume spike, spread vs 5d average, SMA-20, extreme intraday placement). **`range_chop`** — last inside a **3-day** intraday band (**≤ 0.75%**), **volume ≤ 1.2×** average, **≥ 2** recent days with **high > low**. **`abnormal_price`** — **≥ 3σ** outlier on **ex-div-adjusted** `change_pct` (prior-day closes only in the return window so today’s intraday snapshot row does not contaminate the baseline); **52w high/low** breaks use **self-derived** max/min of **prior-day** `price_history.close` (≥ **200** trading days required; FMP yearHigh/yearLow is metadata-only), with **signed** move and **min ~0.25%** on break days; **ex-div** yield added back for z-score and 52w-low price compare. **`sorter_engine`** **drops** `active_buying`, `active_selling`, and `abnormal_price` when **`range_chop`** matched; **also** drops **`abnormal_price`** when **`active_buying`** or **`active_selling`** matched **unless** metadata **`reasons`** include **`52w_high_break`** or **`52w_low_break`**. API `GET /api/stocksorters*`. Frontend `/stocksorters`: `RequireAuth` + Pro `PaywallOverlay` (cards sort by confidence; **`unusual_vol_no_news`** hidden in UI). Auth: single-flight refresh via NextAuth JWT callback, SessionProvider `refetchInterval`. **Enhanced LLM summaries:** `article_fetcher` + `security_market_context`, `ai_summary` / trader-action / price-impact fields on news and SEC tables, alert email templates. Public detail pages: prominent **Read original article** / **View on SEC EDGAR** CTAs, news **source** pill, classification method badges (`article_content` / `filing_excerpt` still feed the classifier; not always rendered as on-page accordions). Optional **`post_twitter_alerts`** job (cron **`TWITTER_POST_CRON_MINUTE`**, default **`*/10`** ET; all **`TWITTER_*`** env vars) posts **high**-impact items to X with dedupe in **`twitter_post_log`**. Optional **`post_discord_alerts`** (cron **`DISCORD_ALERT_CRON_MINUTE`**, default **`*/5`** ET; **`DISCORD_WEBHOOK_ALERTS`**) posts **high**-impact news/SEC embeds with dedupe in **`discord_post_log`**; classifiers also fire **`schedule_discord_dispatch`**. **Admin:** `POST /api/admin/sync-cik-mappings`; securities rename via `PUT /api/admin/securities/{symbol}` with mixed-case preserved; `DELETE /api/admin/securities/{symbol}`; duplicate ticker **409**.)
 
 Preferred Stock Trader is a full-stack web application for screening, analyzing, and tracking preferred stocks and baby bonds. This document describes how the system is built and how the pieces fit together.
 
@@ -51,7 +51,7 @@ graph TB
     end
 
     subgraph "Data Stores"
-        PG[(PostgreSQL 16<br/>26+ tables)]
+        PG[(PostgreSQL 16<br/>27+ tables)]
         Redis[(Redis 7<br/>API cache)]
     end
 
@@ -106,7 +106,7 @@ graph TB
 │   ├── requirements.prod.txt       # Pip-compile lockfile
 │   ├── Dockerfile                  # Production container
 │   │
-│   ├── models/                     # SQLAlchemy ORM models (26+ tables)
+│   ├── models/                     # SQLAlchemy ORM models (27+ tables)
 │   │   ├── user.py                 # User, subscription fields, Stripe IDs
 │   │   ├── security.py             # Security (preferred stock / baby bond)
 │   │   ├── price.py                # Live price snapshot
@@ -133,7 +133,8 @@ graph TB
 │   │   ├── scheduler_override.py   # Admin job pause/cron overrides
 │   │   ├── sorter_result.py        # Stocksorter classifications (active + history)
 │   │   ├── pre_market_report.py    # Daily pre-market report (JSONB + markdown)
-│   │   └── blog_post.py            # Manual blog posts (future /blog UI)
+│   │   ├── blog_post.py            # Manual blog posts (API + future /blog UI)
+│   │   └── discord_post_log.py     # Discord alert webhook dedupe audit
 │   │
 │   ├── routers/                    # API route modules
 │   │   ├── dashboard.py            # 11 endpoints: charts, breadth, top movers, benchmarks, calendars, ETF flows summary
@@ -153,6 +154,7 @@ graph TB
 │   │   ├── maps.py                 # 1 endpoint: treemap data (no auth)
 │   │   ├── groups.py               # 1 endpoint: grouping data (no auth)
 │   │   ├── price_alerts.py         # 4 endpoints: CRUD price alerts (Pro)
+│   │   ├── reports.py              # 8 endpoints: pre-market reports + public blog union + admin blog CRUD
 │   │   └── admin.py                # 50 endpoints: full admin CRUD + job control + email log + CIK sync
 │   │
 │   ├── services/                   # Business logic + external API clients
@@ -185,7 +187,7 @@ graph TB
 │   │   ├── sorter_engine.py        # Stocksorter registry + run_all_sorters
 │   │   └── sorters/                # Per-family sorter implementations
 │   │       ├── lifecycle.py        # new_ipo
-│   │       ├── behavioral.py       # active_buying/selling, range_chop, abnormal_price (+ ex-div adjust)
+│   │       ├── behavioral.py       # hybrid buy/sell gate, range_chop, abnormal_price (ex-div + self-derived 52w)
 │   │       └── event_driven.py     # unusual_vol_news/no_news, sec_filing_reaction
 │   │
 │   ├── jobs/                       # Scheduled background tasks
@@ -198,7 +200,7 @@ graph TB
 │   │   ├── poll_edgar_rss.py       # EDGAR Atom RSS poll (2 min weekdays; primary SEC classifier path)
 │   │   ├── sync_cik_mappings.py    # SEC company_tickers.json → securities.cik (daily + manual)
 │   │   ├── fetch_etf_holdings.py   # Daily 9:00 AM ET (weekdays)
-│   │   ├── generate_pre_market_report.py # Daily 9:01 AM ET (weekdays) — pre_market_reports + optional Discord
+│   │   ├── generate_pre_market_report.py # Daily 9:01 AM ET (weekdays) — pre_market_reports + optional Discord + optional morning X post
 │   │   ├── dedupe_pff_etf_holdings.py # PFF duplicate rows per snapshot (weekdays, after holdings fetch)
 │   │   ├── fetch_benchmarks.py     # Rates from FRED
 │   │   ├── classify_news.py        # Every 2 min (LLM classification)
@@ -209,7 +211,8 @@ graph TB
 │   │   ├── run_stocksorters.py     # Daily 8:15 AM ET + market-hours (Phase 2: all registered sorters)
 │   │   ├── send_alert_emails.py   # Every 5 min at :05 (news/SEC alerts; high/medium rows only, category match vs user prefs)
 │   │   ├── send_price_alerts.py   # Every 5 min at :02 (price alerts, market hours)
-│   │   ├── post_twitter_alerts.py # Hourly :07 ET — high-impact news + SEC tweets (all TWITTER_* set)
+│   │   ├── post_twitter_alerts.py # Safety-net X posts (TWITTER_* + TWITTER_POST_CRON_MINUTE)
+│   │   ├── post_discord_alerts.py # Safety-net Discord alerts (DISCORD_WEBHOOK_ALERTS + cron */5 default)
 │   │   ├── backfill_dividends.py   # On-demand backfill
 │   │   ├── backfill_price_history.py
 │   │   └── monitor_data_freshness.py# Every 15 min (market hours)
@@ -556,7 +559,7 @@ TLS bootstrap uses a two-phase approach: `nginx_bootstrap` (HTTP-only profile) s
 
 ## API Organization
 
-The backend exposes router endpoints across **18** routers, all under the `/api` prefix (see `docs/API_REFERENCE.md` for the exact count and paths; current total **125** including utility routes):
+The backend exposes router endpoints across **19** routers, all under the `/api` prefix (see `docs/API_REFERENCE.md` for the exact count and paths; current total **133** including utility routes):
 
 | Router | Endpoints | Auth | Tier | Purpose |
 |--------|-----------|------|------|---------|
@@ -577,6 +580,7 @@ The backend exposes router endpoints across **18** routers, all under the `/api`
 | `maps` | 1 | None | -- | Treemap visualization data |
 | `groups` | 1 | None | -- | Security grouping data |
 | `price_alerts` | 4 | Auth | Pro | Price alert CRUD |
-| `admin` | 49 | Admin | -- | Full admin CRUD (incl. security rename/delete), job control, overrides |
+| `reports` | 8 | Mixed | -- | Pre-market report list/detail, public blog union + detail, admin manual **`blog_posts`** CRUD (`/api/admin/blog`) |
+| `admin` | 50 | Admin | -- | Full admin CRUD (incl. security rename/delete), job control, overrides |
 
-Plus 3 utility endpoints on the app root: `/health`, `/api/test`, `/api/db-check`. The authoritative per-route list is `docs/API_REFERENCE.md` (**125** total).
+Plus 3 utility endpoints on the app root: `/health`, `/api/test`, `/api/db-check`. The authoritative per-route list is `docs/API_REFERENCE.md` (**133** total).

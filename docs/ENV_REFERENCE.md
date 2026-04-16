@@ -1,6 +1,6 @@
 # Environment Variable Reference
 
-> Last updated: April 2026 (optional **Discord** webhooks for **`generate_pre_market_report`** daily embed + future alert channel; Twitter/X optional vars for **`post_twitter_alerts`**; JWT TTL notes; **`POST /api/auth/refresh`** returns **`subscription_tier`** / **`subscription_valid_until`** for NextAuth JWT sync; frontend refresh remains NextAuth-callback-only)
+> Last updated: April 2026 (**Discord:** **`DISCORD_WEBHOOK_REPORTS`** for daily **`generate_pre_market_report`** embed; **`DISCORD_WEBHOOK_ALERTS`** + **`post_discord_alerts`** for high-impact news/SEC (hybrid trigger + 5‑min safety-net; **`discord_post_log`** dedupe); Twitter/X optional vars for **`post_twitter_alerts`**; JWT TTL notes; **`POST /api/auth/refresh`** returns **`subscription_tier`** / **`subscription_valid_until`** for NextAuth JWT sync; frontend refresh remains NextAuth-callback-only)
 
 Every environment variable used by the backend and frontend, with descriptions, required/optional status, and example values.
 
@@ -40,7 +40,7 @@ When these are not set, the email system operates in log-only mode (emails are l
 | `RESEND_API_KEY` | *(none)* | Resend API key for sending emails |
 | `EMAIL_FROM_ADDRESS` | `alerts@preferredstocktrader.com` | Sender email address |
 | `EMAIL_FROM_NAME` | `Preferred Stock Trader` | Sender display name |
-| `APP_URL` | `http://localhost:3000` | Public app URL used in email links (unsubscribe, verify, reset) |
+| `APP_URL` | `http://localhost:3000` | Public app URL used in email links (unsubscribe, verify, reset) and in the optional daily **`post_morning_report_tweet`** link target (`{APP_URL}/blog/{report_date}` when **`TWITTER_*`** credentials are configured). |
 
 **Contact form (`POST /api/contact`):** Uses the same **`EmailService`** / Resend configuration as auth and alert emails. Submissions are delivered to **`kalinko@preferredstocktrader.com`** with **`Reply-To`** set to the visitor (implemented in `backend/routers/contact.py`). The frontend **`/contact`** page calls this endpoint via **`NEXT_PUBLIC_API_URL`**. Ensure **`email-validator`** is installed (`pip install -r requirements.txt`); it is required for Pydantic **`EmailStr`** validation on the contact request body.
 
@@ -60,16 +60,18 @@ When **any** of these are missing or empty, the **`post_twitter_alerts`** schedu
 
 **Runtime:** `backend/services/twitter_service.py` builds **`tweepy.Client`** from these values. `post_tweet` wraps the synchronous `create_tweet` call in `asyncio.to_thread` so the dispatcher fired from classifier jobs never stalls the FastAPI event loop. High-impact classified news and SEC rows are deduplicated in **`twitter_post_log`** (unique **`event_type`** + **`event_id`**); the unique constraint also resolves trigger-vs-poller races at commit time. See **`docs/JOBS_AND_SERVICES.md`** for the full hybrid dispatcher / poller design.
 
-### Optional -- Discord (pre-market report + alerts)
+### Optional -- Discord (pre-market report + high-impact alerts)
 
-When **both** URLs are absent or empty, **`DiscordService`** no-ops: the daily **`generate_pre_market_report`** job still upserts **`pre_market_reports`**, but no webhook POST is attempted. Set one or both as needed (same server, different channels = two webhooks).
+When a webhook URL is absent or empty, the corresponding **`DiscordService`** method no-ops. The daily **`generate_pre_market_report`** job still upserts **`pre_market_reports`** even if **`DISCORD_WEBHOOK_REPORTS`** is unset. **`DISCORD_WEBHOOK_ALERTS`** gates **`post_discord_alerts`**: if unset, the scheduler does not register that job and **`schedule_discord_dispatch`** exits early (no HTTP). Set one or both as needed (same server, different channels = two webhooks).
 
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DISCORD_WEBHOOK_REPORTS` | *(none)* | Incoming webhook URL for the **daily pre-market report** rich embed (`backend/services/discord_service.py` → `post_report_embed`). |
-| `DISCORD_WEBHOOK_ALERTS` | *(none)* | Incoming webhook URL for **real-time** high-impact news/SEC alerts (`post_alert_embed`). Wired when Phase 4 (`post_discord_alerts` job) lands; safe to set early. |
+| `DISCORD_WEBHOOK_ALERTS` | *(none)* | Incoming webhook URL for **real-time** high-impact news/SEC alerts (`post_alert_embed`). **`post_discord_alerts`** registers on startup only when this is non-empty; classifiers fire **`schedule_discord_dispatch`** in parallel with Twitter **`schedule_dispatch`**. |
+| `DISCORD_ALERT_MAX_LOOKBACK_HOURS` | `24` | Safety-net poller lookback for Discord: only considers high-impact rows with `classified_at` within this window and not yet in **`discord_post_log`**. Range 1–168 (1h–7d). |
+| `DISCORD_ALERT_CRON_MINUTE` | `*/5` | APScheduler cron-minute expression (Eastern tz) for **`post_discord_alerts`**. Classifier **`schedule_discord_dispatch`** is the real-time path; this run is the backstop. Same syntax as **`TWITTER_POST_CRON_MINUTE`**. |
 
-**Runtime:** `httpx.AsyncClient` POSTs JSON `{"embeds": […]}` to Discord. Treat URLs as secrets (full write access to the channel). See **`docs/JOBS_AND_SERVICES.md`** for the **`generate_pre_market_report`** schedule and payload sections.
+**Runtime:** `httpx.AsyncClient` POSTs JSON `{"embeds": […]}` to Discord. Treat URLs as secrets (full write access to the channel). Dedupe and trigger-vs-poller races are handled by **`discord_post_log`** (`UniqueConstraint` on **`event_type`** + **`event_id`**, same pattern as **`twitter_post_log`**). See **`docs/JOBS_AND_SERVICES.md`** for schedules and hybrid dispatcher design.
 
 ### Optional -- Stripe Billing
 
@@ -183,8 +185,12 @@ These are used by the production Docker Compose file and are typically set in a 
 | `TWITTER_API_SECRET` | OAuth 1.0a consumer secret | *(from Developer Portal)* |
 | `TWITTER_ACCESS_TOKEN` | OAuth 1.0a access token (user context, Read+Write) | *(regenerate after enabling write)* |
 | `TWITTER_ACCESS_TOKEN_SECRET` | OAuth 1.0a access token secret | *(regenerate after enabling write)* |
+| `DISCORD_WEBHOOK_REPORTS` | Optional; daily pre-market embed (see Backend Discord section) | *(incoming webhook URL)* |
+| `DISCORD_WEBHOOK_ALERTS` | Optional; high-impact news/SEC alerts + **`post_discord_alerts`** job | *(incoming webhook URL)* |
+| `DISCORD_ALERT_MAX_LOOKBACK_HOURS` | Optional; Discord poller lookback (default `24`) | `24` |
+| `DISCORD_ALERT_CRON_MINUTE` | Optional; Discord poller cadence (default `*/5`) | `*/5` |
 
-Set the four Twitter variables in **`.env.prod`** at the repo root; `docker-compose.prod.yml` passes them into the **backend** service. Omit all four to keep auto-posting disabled.
+Set the four Twitter variables in **`.env.prod`** at the repo root; `docker-compose.prod.yml` passes them into the **backend** service. Omit all four to keep auto-posting disabled. For Discord, set **`DISCORD_WEBHOOK_REPORTS`** / **`DISCORD_WEBHOOK_ALERTS`** (and optional **`DISCORD_ALERT_MAX_LOOKBACK_HOURS`**, **`DISCORD_ALERT_CRON_MINUTE`**) in **`.env.prod`**; **`docker-compose.prod.yml`** forwards those keys to the backend container.
 
 ---
 

@@ -11,12 +11,17 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any
 
 import tweepy
 
 from config import settings
 
 logger = logging.getLogger(__name__)
+
+# Twitter counts every URL as 23 characters after t.co shortening.
+_TWITTER_URL_LEN = 23
+_TWEET_LIMIT = 280
 
 
 def _has_twitter_credentials() -> bool:
@@ -61,6 +66,71 @@ class TwitterService:
         except tweepy.TweepyException as exc:
             logger.error("Failed to post tweet: %s", exc)
             raise
+
+    async def post_morning_report_tweet(self, report_data: dict[str, Any]) -> str | None:
+        """
+        Compose and post a pre-market summary tweet from the daily report payload.
+
+        Format (≤280 chars):
+            Pre-Market Report 📊 YYYY-MM-DD | Ex-div: $X $Y | Earnings: $Z [BMO] | Econ: N events
+            https://<app_url>/blog/YYYY-MM-DD
+
+        Twitter shortens all URLs to ~23 chars via t.co, so the link budget is
+        fixed at _TWITTER_URL_LEN + 1 (for the separating newline). Tagged
+        tickers are appended up to the remaining character budget.
+        """
+        if self._client is None:
+            logger.debug("Twitter credentials not configured; skipping morning report tweet.")
+            return None
+
+        report_date: str = report_data.get("report_date", "")
+        app_url = (settings.app_url or "").rstrip("/")
+        link = f"{app_url}/blog/{report_date}" if report_date else ""
+
+        # Reserve space for the link (t.co = 23 chars) + newline separator
+        link_budget = (_TWITTER_URL_LEN + 1) if link else 0
+        text_budget = _TWEET_LIMIT - link_budget
+
+        parts: list[str] = [f"Pre-Market Report 📊 {report_date}"]
+
+        # Ex-div today — tickers only, up to 8
+        ex_div: list[dict] = report_data.get("ex_div_today", [])
+        if ex_div:
+            syms = " ".join(f"${item['symbol']}" for item in ex_div[:8])
+            parts.append(f"Ex-div: {syms}")
+
+        # Earnings today — tickers + optional timing badge, up to 6
+        earnings: list[dict] = report_data.get("earnings_today", [])
+        if earnings:
+            ticker_parts: list[str] = []
+            for item in earnings[:6]:
+                timing = item.get("timing") or ""
+                badge = ""
+                if "Pre" in timing:
+                    badge = " [BMO]"
+                elif "After" in timing:
+                    badge = " [AMC]"
+                ticker_parts.append(f"${item['symbol']}{badge}")
+            parts.append(f"Earnings: {' '.join(ticker_parts)}")
+
+        # Economic events count
+        eco: list[dict] = report_data.get("economic_events", [])
+        if eco:
+            n = len(eco)
+            parts.append(f"Econ: {n} high-impact event{'s' if n != 1 else ''}")
+
+        body = " | ".join(parts)
+
+        # Trim body if it would overflow the text budget
+        if len(body) > text_budget:
+            body = body[:text_budget].rstrip(" |").rstrip()
+
+        text = f"{body}\n{link}" if link else body
+
+        logger.info(
+            "Posting morning report tweet (%d chars): %s", len(text), text[:80]
+        )
+        return await self.post_tweet(text)
 
 
 twitter_service = TwitterService()

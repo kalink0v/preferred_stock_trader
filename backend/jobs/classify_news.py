@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from config import settings
 from database import job_session_maker
+from jobs.post_discord_alerts import schedule_discord_dispatch
 from jobs.post_twitter_alerts import schedule_dispatch
 from models.news_article import NewsArticle
 from models.security import Security
@@ -349,11 +350,13 @@ async def classify_unprocessed_news(
                         )
                     await session.commit()
 
-                # Fire real-time Twitter dispatch for high-impact rows after commit.
-                # schedule_dispatch is fire-and-forget; classifier latency unchanged.
+                # Fire real-time Twitter + Discord dispatch for high-impact rows
+                # after commit. Both helpers are fire-and-forget; classifier
+                # latency is unchanged.
                 for row in db_updates:
                     if row["impact_level"] == "high":
                         schedule_dispatch("news", row["aid"])
+                        schedule_discord_dispatch("news", row["aid"])
 
     if result.articles_processed > 0:
         result.avg_latency_ms = total_latency / result.articles_processed

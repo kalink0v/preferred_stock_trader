@@ -1,6 +1,6 @@
 ﻿# Pages Guide
 
-> Last updated: April 2026 (**Calendars:** `/calendar` is **public** — no middleware login redirect and no `PaywallOverlay`; dividend/earnings/economic tabs use unauthenticated `GET /api/calendar/*`. **Stocksorters:** `/stocksorters` is **middleware auth** + `RequireAuth` + Pro `PaywallOverlay` (same pattern as ETF Holdings / yield calculator). UI: category cards (counts + plain-English blurbs), client-side filter on `sorter_family`, single fetch `GET /api/stocksorters?limit=200&offset=0`; backend persists **Phase 2** matches (**behavioral** + **event-driven** + **`new_ipo`**). **Price Activity** cards: **active buying** and **active selling** side-by-side; **abnormal price** and **range / chop** paired below; rows show **last + day % change**, breakout vs **prior high/low**, **volume ratio** (`volume / avg_volume_10d`), **z-score** in metadata for buying/selling (statistical unusualness vs 20-day returns), RSI where applicable, **confidence** badges (IPO table omits confidence). List sort: **confidence** (high first), then **absolute % change**. **`unusual_vol_no_news`** is still evaluated server-side but **hidden** on this page. **`new_ipo`** remains full-width with a horizontal-scroll table. Nav: **Stocksorters** (Pro) after SEC Filings. **SEC filings page:** `/sec-filings` global impact feed auto-refetches every **2 minutes** via `useSecImpactFeed` (`refetchInterval: 120_000`) while the tab is open (backend `GET /api/sec-filings/impact-feed` remains `Cache-Control: max-age=60`). **Filing excerpt / AI quality:** stored text for `/sec/[id]` comes from the classifier’s SEC fetch, which resolves EDGAR **index** URLs to the primary **`.htm`** document and strips iXBRL preamble with form-specific anchors so summaries are grounded in real filing body text. **Admin:** **Sync CIK Mappings** card + **`POST /api/admin/sync-cik-mappings`**; SEC Filing Classify card documents FMP catch-up vs EDGAR RSS primary path; Activity Log / scheduler include **`generate_pre_market_report`** (weekdays 9:01 AM ET — **`pre_market_reports`** + optional Discord), **`post_twitter_alerts`** (X auto-post, when `TWITTER_*` env is set) alongside `edgar_rss_poll`, `sync_cik_mappings`, **`run_stocksorters`**, alert-email jobs, etc. Public **`/blog`** UI for reports + **`blog_posts`** is **Phase 7**. **SEC/news detail UX:** `/news/[id]` — **source_name** pill in the meta row; filled-accent **Read original article** button; **`article_content`** may still be populated by **`classify_news`** / **`article_fetcher`** for LLM context but is not rendered as an on-page accordion; **classification method** badge from `classified_by`. `/sec/[id]` — filled-accent **View on SEC EDGAR** button; **`filing_excerpt`** remains available to the classifier but is not shown as an on-page accordion; same classification badge. **Routing:** classified news → `/news/[id]` when `impact_level` is set; SEC rows → `/sec/[id]` when `classification_id` is returned; chart-marker popovers → internal detail pages; **admin:** Enrich News/SEC Summary backfill; **Securities tab:** ticker rename (mixed-case), delete, API error details. Also: ETF Flows widget; ETF Holdings search/tabs/chart/digest/changelog; idle session refresh; public `/maps`, `/groups`, `/screener`, `/security`; press-release-only LLM for news — SeekingAlpha/analysis lack `ai_summary`.)
+> Last updated: April 2026 (**Calendars:** `/calendar` is **public** — no middleware login redirect and no `PaywallOverlay`; dividend/earnings/economic tabs use unauthenticated `GET /api/calendar/*`. **Stocksorters:** `/stocksorters` is **middleware auth** + `RequireAuth` + Pro `PaywallOverlay` (same pattern as ETF Holdings / yield calculator). UI: category cards (counts + plain-English blurbs), client-side filter on `sorter_family`, single fetch `GET /api/stocksorters?limit=200&offset=0`; backend persists **Phase 2** matches (**behavioral** + **event-driven** + **`new_ipo`**). **Price Activity** cards: **active buying** and **active selling** side-by-side; **abnormal price** and **range / chop** paired below; rows show **last + day % change**, **day position** (intraday placement in today’s range) for directional sorters, **volume ratio** (`volume / avg_volume_10d`), **z-score** for buying/selling and abnormal outliers, **ex-div adj** pill on abnormal rows when applicable, RSI where applicable, **confidence** badges (IPO table omits confidence). List sort: **confidence** (high first), then **absolute % change**. **`unusual_vol_no_news`** is still evaluated server-side but **hidden** on this page. **`new_ipo`** remains full-width with a horizontal-scroll table. Nav: **Stocksorters** (Pro) after SEC Filings. **SEC filings page:** `/sec-filings` global impact feed auto-refetches every **2 minutes** via `useSecImpactFeed` (`refetchInterval: 120_000`) while the tab is open (backend `GET /api/sec-filings/impact-feed` remains `Cache-Control: max-age=60`). **Filing excerpt / AI quality:** stored text for `/sec/[id]` comes from the classifier’s SEC fetch, which resolves EDGAR **index** URLs to the primary **`.htm`** document and strips iXBRL preamble with form-specific anchors so summaries are grounded in real filing body text. **Admin:** **Sync CIK Mappings** card + **`POST /api/admin/sync-cik-mappings`**; SEC Filing Classify card documents FMP catch-up vs EDGAR RSS primary path; Activity Log / scheduler include **`generate_pre_market_report`** (weekdays 9:01 AM ET — **`pre_market_reports`** + optional Discord), **`post_twitter_alerts`** (X auto-post, when `TWITTER_*` env is set) alongside `edgar_rss_poll`, `sync_cik_mappings`, **`run_stocksorters`**, alert-email jobs, etc. **Blog / pre-market reports (Phase 7 UI):** Next.js routes **`/blog`** (listing) and **`/blog/[slug]`** (detail) should call public **`GET /api/blog`** and **`GET /api/blog/{slug}`** (no auth). Backend APIs and **`pre_market_reports`** / **`blog_posts`** are live; add pages under **`frontend/src/app/blog/`** when shipping the UI. **SEC/news detail UX:** `/news/[id]` — **source_name** pill in the meta row; filled-accent **Read original article** button; **`article_content`** may still be populated by **`classify_news`** / **`article_fetcher`** for LLM context but is not rendered as an on-page accordion; **classification method** badge from `classified_by`. `/sec/[id]` — filled-accent **View on SEC EDGAR** button; **`filing_excerpt`** remains available to the classifier but is not shown as an on-page accordion; same classification badge. **Routing:** classified news → `/news/[id]` when `impact_level` is set; SEC rows → `/sec/[id]` when `classification_id` is returned; chart-marker popovers → internal detail pages; **admin:** Enrich News/SEC Summary backfill; **Securities tab:** ticker rename (mixed-case), delete, API error details. Also: ETF Flows widget; ETF Holdings search/tabs/chart/digest/changelog; idle session refresh; public `/maps`, `/groups`, `/screener`, `/security`; press-release-only LLM for news — SeekingAlpha/analysis lack `ai_summary`.)
 
 Every frontend page in the Next.js App Router with route, access tier, purpose, key components, and backend endpoints used.
 
@@ -43,6 +43,8 @@ Every frontend page in the Next.js App Router with route, access tier, purpose, 
 | `/stocksorters` | Yes | RequireAuth + PaywallOverlay | Pro | Full page paywall |
 | `/sec/[id]` | -- | -- | **Public** | Single SEC filing detail page (SSR, `generateMetadata`) |
 | `/calendar` | -- | -- | **Public** | -- |
+| `/blog` | -- | -- | **Public** | Phase 7 — listing of daily reports + manual posts (`GET /api/blog`) |
+| `/blog/[slug]` | -- | -- | **Public** | Phase 7 — report or post detail (`GET /api/blog/{slug}`); slug is `YYYY-MM-DD` for reports |
 | `/etf-holdings` | Yes | RequireAuth + PaywallOverlay | Pro | Full page paywall |
 | `/portfolio` | Yes | RequireAuth + PaywallOverlay | Pro | Full page paywall |
 | `/yield-calculator` | Yes | RequireAuth + PaywallOverlay | Pro | Full page paywall |
@@ -328,6 +330,34 @@ The chart uses the same `PriceChart` component, which fetches ex-div markers via
 
 ---
 
+### `/blog` -- Pre-Market Reports & Blog Listing
+
+| | |
+|---|---|
+| **Files** | *Phase 7:* `frontend/src/app/blog/page.tsx` (and optional `layout.tsx` for metadata) |
+| **Tier** | **Public** (no middleware auth) |
+| **Purpose** | Card list of published daily pre-market reports (`pre_market_reports`) merged with published manual posts (`blog_posts`), newest first. Each card links to `/blog/{slug}`. |
+
+**Backend endpoints:**
+- `GET /api/blog?limit=…&offset=…`
+
+---
+
+### `/blog/[slug]` -- Report or Manual Post Detail
+
+| | |
+|---|---|
+| **Files** | *Phase 7:* `frontend/src/app/blog/[slug]/page.tsx` |
+| **Tier** | **Public** |
+| **Purpose** | Full body for a single slug. **`type=report`** in the JSON: render from **`report_data`** (structured sections — ex-div, earnings, unusual volume, US high-impact economic events, combined high-impact news & SEC when present) and/or the server-rendered markdown in **`content`**. **`type=post`:** render **`content`** as markdown (e.g. `react-markdown`). Use `generateMetadata` for title/description (manual posts: **`meta_description`** when set). |
+
+**Backend endpoints:**
+- `GET /api/blog/{slug}`
+
+**Note:** Report slugs are normally ISO dates (`2026-04-16`). Manual post slugs are chosen in admin (`POST /api/admin/blog`).
+
+---
+
 ### `/news` -- News Feed
 
 | | |
@@ -415,8 +445,8 @@ The header includes a link to **Profile → Notifications** (`/profile?tab=notif
 
 **Layout / UX notes:**
 - **New IPOs** — full-width table (ticker, days since IPO, par, coupon, seniority, frequency); no confidence chip.
-- **Price activity** — grid arranges **active buying** | **active selling** on one row, **abnormal price** | **range / chop** on the next; cells include stacked **price + day % change**, breakout strength vs **yesterday’s high/low** labels, **volume ratio**, **z-score** (buying/selling; same construction as abnormal-price statistical outliers), RSI column where shown, signal pills, and confidence badges.
-- **Range / chop** card copy reflects the **3-day** intraday band rule (**≤ 0.75%** width, low volume vs average) and notes that range-bound names are **excluded** from the other price-activity sorters in the engine.
+- **Price activity** — grid arranges **active buying** | **active selling** on one row, **abnormal price** | **range / chop** on the next; buying/selling rows show **day position** (intraday placement in today’s range), **volume ratio**, **z-score**, signal pills, and confidence. **Abnormal price** trigger pills include **52W HIGH** / **52W LOW** (self-derived in the engine) and **Z=…σ** outliers; an **ex-div adj** pill appears when the backend backed out a mechanical ex-div drop before scoring.
+- **Range / chop** card copy reflects the **3-day** intraday band rule (**≤ 0.75%** width, low volume vs average) and notes that range-bound names are **excluded** from the other price-activity sorters in the engine; directional **`abnormal_price`** rows are also dropped when buying/selling matched unless the abnormal match is a **52w** break.
 - **News & filings** — **unusual volume + news** and **SEC filing reaction** are shown; **`unusual_vol_no_news`** is not rendered (backend may still produce rows for API consumers).
 - Table rows sort by **confidence** (high → low) then by **absolute today % change**.
 

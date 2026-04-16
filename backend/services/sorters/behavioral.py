@@ -2,33 +2,43 @@
 Behavioral sorters — price/volume pattern detection.
 
 Phase 2 sorters:
-  active_buying   — last price ABOVE yesterday's high (breakout) + confirmation signals
-  active_selling  — last price BELOW yesterday's low  (breakdown) + confirmation signals
+  active_buying   — directional buying pressure via hybrid gate (see below) + confirmation signals
+  active_selling  — directional selling pressure via hybrid gate + confirmation signals
   range_chop      — last price inside 3-day intraday high-low band from price_history; band ≤2% wide;
                     engine drops buying/selling/abnormal for the same security
-  abnormal_price  — price move > 2.5 stddev from 20d mean, OR 52w high/low break
+  abnormal_price  — price move > 3.0 stddev from 20d mean, OR 52w high/low break
 
-Primary gate for buying/selling:
-  A stock is only in "Active Buying Pressure" if today's price has broken ABOVE yesterday's
-  high.  Similarly it is only in "Active Selling Pressure" if today's price has broken BELOW
-  yesterday's low.  Stocks trading within yesterday's high-low range are not showing true
-  directional pressure — they belong in Range / Chop.
+Hybrid gate for buying/selling (redesigned for preferred-stock behaviour):
+  The old "must break yesterday's intraday high/low" gate was too strict for preferreds —
+  they routinely trade in $0.01-$0.05 bands, so genuine directional moves rarely crossed
+  yesterday's extremes. The new gate passes a stock if EITHER condition is true AND
+  change_pct agrees with the direction:
 
-  The further the breakout above yesterday's high (or breakdown below yesterday's low), the
-  stronger the pressure signal.  breakout_pct / breakdown_pct in metadata quantifies this.
+    Gate A — intraday position:
+      Today's last sits near the extreme of today's own dayHigh-dayLow range.
+      buying  → intraday_pos ≥ INTRADAY_POS_BUYING_MIN (upper 30% of today's range)
+      selling → intraday_pos ≤ INTRADAY_POS_SELLING_MAX (lower 30% of today's range)
+
+    Gate B — signed z-score:
+      Today's change_pct is statistically unusual for this stock (≥ ±1.0σ of 20-day returns).
+      buying  → z_score ≥ +MIN_SIGNED_Z_BUYING
+      selling → z_score ≤ -MIN_SIGNED_Z_SELLING
+
+  Plus: direction consistency (change_pct > 0 for buying, < 0 for selling) and a
+  volume-participation floor (volume / avg_volume_10d ≥ MIN_VOL_RATIO_BUYING_SELLING)
+  to filter near-zero-activity days.
+
+  Confidence is then scored by counting confirmation signals (volume spike, spread
+  narrowing/widening, SMA-20 position, meaningful change_pct magnitude, strong z-score).
 
 Ex-dividend adjustment:
   On ex-div day a preferred stock drops by roughly the dividend amount (e.g. -$0.50).
-  We add back the dividend dollar amount to last_price before comparing to yesterday's high/low:
+  We add back the dividend dollar amount before computing intraday position / change_pct
+  so the gate is not tripped by the mechanical ex-div drop:
 
     adjusted_last = last_price + dividend_amount   (cash adjustment, not % adjustment)
 
-  Rules:
-    - active_buying:  compare adjusted_last to yesterday_high.
-    - active_selling: compare adjusted_last to yesterday_low.
-    - If ex-div adjusted price is still below yesterday_high → suppress buying match.
-    - If ex-div adjusted price is still above yesterday_low → suppress selling match.
-    - Window: today OR within POST_EXDIV_DAYS calendar days after ex-date.
+  Window: today OR within POST_EXDIV_DAYS calendar days after ex-date.
 """
 
 from __future__ import annotations
@@ -56,23 +66,27 @@ logger = logging.getLogger(__name__)
 # Minimum average volume to avoid noise on illiquid instruments
 MIN_AVG_VOLUME = 500
 
-# active_buying / active_selling
-# Primary gate: price must be above (buying) or below (selling) yesterday's high/low.
-# Secondary signals then determine confidence.
-BREAKOUT_STRONG_PCT = 0.20        # breakout_pct >= 0.2% above yesterday_high = "strong_breakout"
-                                   # (was 0.50% — lowered for preferred stocks that move $0.01-0.05/day)
-VOLUME_RATIO_THRESHOLD = 1.5      # volume / avg_volume_10d (was 3.0 — preferreds rarely see 3×)
-SPREAD_NARROWING_FACTOR = 0.80    # spread < 80% of 5d avg → "narrowing"
-SPREAD_WIDENING_FACTOR = 1.20     # spread > 120% of 5d avg → "widening"
-POSITIVE_CHANGE_PCT_MIN = 0.05    # buying:  change_pct >= +0.05% → "positive_change_pct" signal
-NEGATIVE_CHANGE_PCT_MIN = 0.05    # selling: change_pct <= -0.05% → "negative_change_pct" signal
-                                   # Restored from original design — always populated by FMP,
-                                   # no dependency on intraday OHLCV data.
-MIN_Z_SCORE_BUYING  = 1.5         # active_buying gate: today's move must be ≥ 1.5σ above normal
-MIN_Z_SCORE_SELLING = 1.5         # active_selling gate: today's move must be ≤ −1.5σ below normal
-                                   # Top ~7% of daily moves — statistically unusual for the stock.
-MIN_VOL_RATIO_BUYING_SELLING = 0.7 # volume must be ≥ 70% of avg_volume_10d — filters out moves
-                                    # with no trading conviction (very low-participation days).
+# active_buying / active_selling — hybrid gate (intraday position OR signed z-score)
+# Gate A: intraday position in today's dayHigh-dayLow range
+INTRADAY_POS_BUYING_MIN = 0.70     # buying:  (last - day_low) / (day_high - day_low) ≥ 0.70
+INTRADAY_POS_SELLING_MAX = 0.30    # selling: (last - day_low) / (day_high - day_low) ≤ 0.30
+# Gate B: signed z-score vs 20-day return distribution
+MIN_SIGNED_Z_BUYING = 1.0          # buying:  z ≥ +1.0σ (unusual upside for this stock)
+MIN_SIGNED_Z_SELLING = 1.0         # selling: z ≤ -1.0σ (unusual downside for this stock)
+
+# Direction consistency — change_pct must agree with the claimed direction
+DIRECTION_MIN_CHANGE_PCT = 0.01    # absolute floor: |change_pct| > 0.01% (filters exact-zero moves)
+
+# Volume participation gate — applies to both buying and selling
+MIN_VOL_RATIO_BUYING_SELLING = 0.7 # volume must be ≥ 70% of avg_volume_10d
+
+# Confidence signal thresholds (each satisfied signal counts toward high/medium/low)
+MEANINGFUL_CHANGE_PCT = 0.25       # |change_pct| ≥ 0.25% → "meaningful_change_pct" signal
+UNUSUAL_Z_SIGNAL = 1.5             # |z_score| ≥ 1.5σ → "unusual_z_score" signal
+VOL_SPIKE_SIGNAL = 1.5             # volume / avg_volume_10d > 1.5× → "volume_spike" signal
+STRONG_INTRADAY_POS = 0.85         # intraday_pos ≥ 0.85 (buying) / ≤ 0.15 (selling) → "extreme_intraday_pos"
+SPREAD_NARROWING_FACTOR = 0.80     # spread < 80% of 5d avg → "spread_narrowing" (buying)
+SPREAD_WIDENING_FACTOR = 1.20      # spread > 120% of 5d avg → "spread_widening" (selling)
 
 # range_chop
 # Stock is range-bound when today's last price sits within the 3-day intraday high-low
@@ -85,13 +99,16 @@ RANGE_CHOP_MAX_VOLUME_RATIO = 1.2    # volume / avg_volume_10d must be ≤ 1.2 (
 RANGE_CHOP_MIN_OHLCV_DAYS = 2        # need at least 2 days with real intraday high > low
                                       # (1-day data fetched after market close has high==low)
 
-# abnormal_price
-ABNORMAL_STDDEV_MULTIPLIER = 2.5  # |change_pct| > mean + 2.5σ
+# abnormal_price — truly unusual only; everyday drift does not qualify
+ABNORMAL_STDDEV_MULTIPLIER = 3.0        # |change_pct| > mean + 3.0σ (was 2.5 — raised to reduce volume)
+ABNORMAL_HIGH_CONF_STDDEV = 4.0         # |z-score| ≥ 4.0σ → high confidence (was 3.0)
 ABNORMAL_MIN_STDDEV_DAYS = 10
-ABNORMAL_52W_TOLERANCE = 0.0005   # price must be within 0.05% of 52w high/low
-ABNORMAL_52W_MIN_CHANGE_PCT = 0.05  # stock must actually move on the day it breaks the extreme
-HIGH_52W_SANITY_UPPER = 1.02       # reject stale yearHigh: last must be ≤ 2% above high_52w
-LOW_52W_SANITY_LOWER = 0.98        # reject stale yearLow:  last must be ≥ 2% below low_52w
+ABNORMAL_52W_TOLERANCE = 0.0005         # price must be within 0.05% of self-derived 52w high/low
+ABNORMAL_52W_MIN_CHANGE_PCT = 0.25      # stock must actually move ≥ 0.25% today to count as a break
+ABNORMAL_52W_MIN_HISTORY_DAYS = 200     # require ≥ 200 trading days of our own price_history before
+                                         # firing a 52w break — protects against thin / partial backfills
+ABNORMAL_52W_LOOKBACK_CAL_DAYS = 380    # calendar-day window for computing self-derived 52w from
+                                         # our price_history (≈ 252 trading days + weekend/holiday buffer)
 
 # Ex-dividend adjustment window
 POST_EXDIV_DAYS = 3
@@ -249,91 +266,92 @@ async def _load_behavioral_data(
 @registry.register
 async def evaluate_active_buying(session: AsyncSession) -> list[SorterMatch]:
     """
-    Active Buying Pressure.
+    Active Buying Pressure — hybrid gate.
 
-    PRIMARY GATE: today's last price (ex-div adjusted) must be ABOVE yesterday's high.
-    Stocks trading within yesterday's range are not showing true buying pressure.
+    Direction floor: change_pct (ex-div adjusted) must be positive.
+    Volume floor:    volume / avg_volume_10d ≥ MIN_VOL_RATIO_BUYING_SELLING.
 
-    The breakout_pct measures how far above yesterday's high the price is:
-      breakout_pct = (adjusted_last - yesterday_high) / yesterday_high * 100
+    Gate passes if EITHER:
+      A. Intraday position ≥ INTRADAY_POS_BUYING_MIN   (upper 30% of today's dayHigh-dayLow range)
+      B. Signed z-score  ≥ +MIN_SIGNED_Z_BUYING        (≥ +1.0σ on 20-day return distribution)
 
-    Confidence signals (after passing the gate):
-      - strong_breakout: breakout_pct >= BREAKOUT_STRONG_PCT (≥0.5%)
-      - volume_spike:    volume / avg_volume_10d > VOLUME_RATIO_THRESHOLD
-      - spread_narrowing: current spread < avg_spread_5d * 0.80
-      - above_sma20:     last > SMA-20
+    Confidence signals (counted after gate passes):
+      - meaningful_change_pct: change_pct ≥ MEANINGFUL_CHANGE_PCT (0.25%)
+      - unusual_z_score:       z_score ≥ UNUSUAL_Z_SIGNAL (1.5σ)
+      - volume_spike:          volume / avg_volume_10d > VOL_SPIKE_SIGNAL (1.5×)
+      - extreme_intraday_pos:  intraday_pos ≥ STRONG_INTRADAY_POS (0.85)
+      - spread_narrowing:      current spread < avg_spread_5d * SPREAD_NARROWING_FACTOR
+      - above_sma20:           last > SMA-20
 
-    Confidence: high if ≥3 signals (incl. primary); medium if ≥2; skip if only primary.
+    Confidence: high if ≥3 signals; medium if 2; low if 1; skip if 0.
     """
     evaluate_active_buying._sorter_id = SORTER_ACTIVE_BUYING
 
-    price_rows, metrics_by_sec, history_by_sec, exdiv_by_sec, yesterday_by_sec = await _load_behavioral_data(session)
+    price_rows, metrics_by_sec, history_by_sec, exdiv_by_sec, _yesterday_by_sec = await _load_behavioral_data(session)
     matches: list[SorterMatch] = []
 
     for row in price_rows:
         if not _passes_liquidity_guard(row.avg_volume_10d):
             continue
-        if row.last is None:
+        if row.last is None or row.change_pct is None:
             continue
 
         last_f = float(row.last)
+        change_pct_f = float(row.change_pct)
 
-        # Ex-dividend adjustment: add back the dividend dollar amount so we compare
-        # "clean" price to yesterday's range (which was pre-ex-div).
+        # Ex-dividend adjustment: add back the dividend dollar amount. This does not
+        # change change_pct (FMP's change_pct uses today's open as a rough ex-div base
+        # already), but it keeps the intraday-position calculation honest when dayLow
+        # was printed pre-ex-div fill.
         exdiv_info = exdiv_by_sec.get(row.security_id)
         div_amount: float = 0.0
         ex_date: date | None = None
         if exdiv_info is not None:
             ex_date, div_amount = exdiv_info
-
         adjusted_last = last_f + div_amount
 
-        # Resolve the reference price for the breakout gate.
-        # Preferred source: yesterday's actual intraday high from price_history
-        # (written daily by fetch_prices.py after the fix).
-        # Fallback: yesterday's close (Price.close = FMP prev_close) when OHLCV
-        # is not yet available.
-        yesterday = yesterday_by_sec.get(row.security_id)
-        using_close_or_flat = False
-        if yesterday is not None:
-            yesterday_high, yesterday_low, _ = yesterday
-            # Flat-day: FMP returned dayHigh == dayLow (single trade price or no intraday range).
-            # Treat the same as a close fallback — require BREAKOUT_STRONG_PCT minimum move.
-            if yesterday_high == yesterday_low:
-                using_close_or_flat = True
-        elif row.close is not None:
-            yesterday_high = float(row.close)
-            yesterday_low = float(row.close)
-            using_close_or_flat = True
-        else:
-            continue  # no reference price available at all → skip
+        # Direction floor: change_pct must be positive (with small absolute floor to ignore
+        # exact-zero moves from FMP rounding)
+        if change_pct_f <= DIRECTION_MIN_CHANGE_PCT:
+            continue
 
-        # PRIMARY GATE: must be above yesterday's high (or close/flat pivot)
-        if adjusted_last <= yesterday_high:
-            continue  # within or below yesterday's range — Range / Chop territory
+        # Volume participation floor — filters out near-zero-activity days
+        if row.volume is None or row.avg_volume_10d is None or float(row.avg_volume_10d) <= 0:
+            continue
+        vol_ratio = float(row.volume) / float(row.avg_volume_10d)
+        if vol_ratio < MIN_VOL_RATIO_BUYING_SELLING:
+            continue
 
-        breakout_pct = (adjusted_last - yesterday_high) / yesterday_high * 100.0
+        # Gate A: intraday position in today's dayHigh-dayLow range
+        today_range = _today_intraday(history_by_sec.get(row.security_id, []))
+        intraday_pos: float | None = None
+        if today_range is not None:
+            day_high, day_low = today_range
+            intraday_pos = _intraday_position(adjusted_last, day_high, day_low)
+        gate_a_pass = intraday_pos is not None and intraday_pos >= INTRADAY_POS_BUYING_MIN
 
-        # Flat-day or close-fallback: require minimum move to avoid noise from $0.01 ticks
-        if using_close_or_flat and breakout_pct < BREAKOUT_STRONG_PCT:
+        # Gate B: signed z-score
+        z_score = _compute_z_score(
+            change_pct_f=change_pct_f,
+            closes=[c for _d, _h, _l, c in history_by_sec.get(row.security_id, []) if c is not None],
+        )
+        gate_b_pass = z_score is not None and z_score >= MIN_SIGNED_Z_BUYING
+
+        if not (gate_a_pass or gate_b_pass):
             continue
 
         # ── Confidence signals ────────────────────────────────────────────────
-        signals: list[str] = ["above_yesterday_high"]
+        signals: list[str] = []
         cm = metrics_by_sec.get(row.security_id)
 
-        # Restored from original design: change_pct is always populated by FMP and
-        # does not depend on intraday OHLCV data — the most reliable preferred-stock signal.
-        if row.change_pct is not None and float(row.change_pct) >= POSITIVE_CHANGE_PCT_MIN:
-            signals.append("positive_change_pct")
-
-        if breakout_pct >= BREAKOUT_STRONG_PCT:
-            signals.append("strong_breakout")
-
-        if row.volume is not None and row.avg_volume_10d is not None:
-            ratio = float(row.volume) / float(row.avg_volume_10d)
-            if ratio > VOLUME_RATIO_THRESHOLD:
-                signals.append("volume_spike")
+        if change_pct_f >= MEANINGFUL_CHANGE_PCT:
+            signals.append("meaningful_change_pct")
+        if z_score is not None and z_score >= UNUSUAL_Z_SIGNAL:
+            signals.append("unusual_z_score")
+        if vol_ratio > VOL_SPIKE_SIGNAL:
+            signals.append("volume_spike")
+        if intraday_pos is not None and intraday_pos >= STRONG_INTRADAY_POS:
+            signals.append("extreme_intraday_pos")
 
         if cm is not None and cm.bid_ask_spread is not None and cm.avg_bid_ask_spread_5d is not None:
             if float(cm.bid_ask_spread) < float(cm.avg_bid_ask_spread_5d) * SPREAD_NARROWING_FACTOR:
@@ -345,53 +363,29 @@ async def evaluate_active_buying(session: AsyncSession) -> list[SorterMatch]:
                 if current_spread < float(cm.avg_bid_ask_spread_5d) * SPREAD_NARROWING_FACTOR:
                     signals.append("spread_narrowing")
 
-        if cm is not None and cm.sma_20 is not None:
-            if last_f > float(cm.sma_20):
-                signals.append("above_sma20")
+        if cm is not None and cm.sma_20 is not None and last_f > float(cm.sma_20):
+            signals.append("above_sma20")
 
-        # Confidence tiers — low allowed so the sorter produces output even on
-        # days when volume and spread data are sparse (common for preferred stocks).
-        if len(signals) >= 3:
-            confidence = "high"
-        elif len(signals) == 2:
-            confidence = "medium"
-        else:
-            confidence = "low"
-        volume_ratio = _volume_ratio(row.volume, row.avg_volume_10d)
-
-        # Z-score: how many σ is today's move from this stock's 20-day return distribution?
-        z_score = _compute_z_score(
-            change_pct_f=float(row.change_pct) if row.change_pct is not None else None,
-            closes=[c for _d, _h, _l, c in history_by_sec.get(row.security_id, []) if c is not None],
-        )
-
-        # Z-score gate: require the move to be statistically unusual (≥ 1.5σ upward).
-        # Stocks without enough history (z_score is None) are excluded to avoid low-data noise.
-        if z_score is None or z_score < MIN_Z_SCORE_BUYING:
+        if not signals:
+            # Gate passed but no confirmations — skip to keep signal-to-noise high
             continue
 
-        # Volume participation gate: require at least 70% of avg daily volume so that
-        # moves on near-zero-volume days (no real conviction) are filtered out.
-        if row.volume is None or row.avg_volume_10d is None or float(row.avg_volume_10d) <= 0:
-            continue
-        if float(row.volume) / float(row.avg_volume_10d) < MIN_VOL_RATIO_BUYING_SELLING:
-            continue
+        confidence = "high" if len(signals) >= 3 else ("medium" if len(signals) == 2 else "low")
 
         meta: dict = {
             "signals": signals,
+            "gate": "intraday_pos" if gate_a_pass else "z_score",
             "last": round(last_f, 4),
-            "yesterday_high": round(yesterday_high, 4),
-            "yesterday_low": round(yesterday_low, 4),
-            "breakout_pct": round(breakout_pct, 4),
-            "change_pct": round(float(row.change_pct), 4) if row.change_pct is not None else None,
+            "change_pct": round(change_pct_f, 4),
+            "intraday_pos": round(intraday_pos, 3) if intraday_pos is not None else None,
+            "day_high": round(today_range[0], 4) if today_range else None,
+            "day_low": round(today_range[1], 4) if today_range else None,
             "z_score": round(z_score, 2) if z_score is not None else None,
-            "volume_ratio": round(volume_ratio, 2) if volume_ratio else None,
+            "volume_ratio": round(vol_ratio, 2),
             "sma_20": float(cm.sma_20) if cm and cm.sma_20 else None,
             "bid_ask_spread": float(cm.bid_ask_spread) if cm and cm.bid_ask_spread else None,
             "avg_bid_ask_spread_5d": float(cm.avg_bid_ask_spread_5d) if cm and cm.avg_bid_ask_spread_5d else None,
         }
-        if using_close_or_flat:
-            meta["ref_source"] = "prev_close_or_flat"  # no real intraday OHLCV range
         if exdiv_info is not None:
             meta["ex_div_adjusted"] = True
             meta["ex_date"] = ex_date.isoformat() if ex_date else None
@@ -424,130 +418,120 @@ evaluate_active_buying._sorter_id = SORTER_ACTIVE_BUYING
 @registry.register
 async def evaluate_active_selling(session: AsyncSession) -> list[SorterMatch]:
     """
-    Active Selling Pressure.
+    Active Selling Pressure — hybrid gate.
 
-    PRIMARY GATE: today's last price (ex-div adjusted) must be BELOW yesterday's low.
-    Stocks trading within yesterday's range are not showing true selling pressure.
+    Direction floor: change_pct (ex-div adjusted) must be negative.
+    Volume floor:    volume / avg_volume_10d ≥ MIN_VOL_RATIO_BUYING_SELLING.
 
-    The breakdown_pct measures how far below yesterday's low the price has fallen:
-      breakdown_pct = (yesterday_low - adjusted_last) / yesterday_low * 100
+    Gate passes if EITHER:
+      A. Intraday position ≤ INTRADAY_POS_SELLING_MAX  (lower 30% of today's dayHigh-dayLow range)
+      B. Signed z-score  ≤ -MIN_SIGNED_Z_SELLING       (≤ -1.0σ on 20-day return distribution)
 
-    Confidence signals (after passing the gate):
-      - strong_breakdown: breakdown_pct >= BREAKOUT_STRONG_PCT (≥0.5%)
-      - volume_spike:     volume / avg_volume_10d > VOLUME_RATIO_THRESHOLD
-      - spread_widening:  current spread > avg_spread_5d * 1.20
-      - below_sma20:      last < SMA-20
+    Confidence signals (counted after gate passes):
+      - meaningful_change_pct: change_pct ≤ -MEANINGFUL_CHANGE_PCT (-0.25%)
+      - unusual_z_score:       z_score ≤ -UNUSUAL_Z_SIGNAL (-1.5σ)
+      - volume_spike:          volume / avg_volume_10d > VOL_SPIKE_SIGNAL (1.5×)
+      - extreme_intraday_pos:  intraday_pos ≤ (1 - STRONG_INTRADAY_POS) = 0.15
+      - spread_widening:       current spread > avg_spread_5d * SPREAD_WIDENING_FACTOR
+      - below_sma20:           last < SMA-20
 
-    Confidence: high if ≥3 signals; medium if ≥2; skip if only primary.
+    Confidence: high if ≥3 signals; medium if 2; low if 1; skip if 0.
     """
     evaluate_active_selling._sorter_id = SORTER_ACTIVE_SELLING
 
-    price_rows, metrics_by_sec, history_by_sec, exdiv_by_sec, yesterday_by_sec = await _load_behavioral_data(session)
+    price_rows, metrics_by_sec, history_by_sec, exdiv_by_sec, _yesterday_by_sec = await _load_behavioral_data(session)
     matches: list[SorterMatch] = []
 
     for row in price_rows:
         if not _passes_liquidity_guard(row.avg_volume_10d):
             continue
-        if row.last is None:
+        if row.last is None or row.change_pct is None:
             continue
 
         last_f = float(row.last)
+        change_pct_f = float(row.change_pct)
 
-        # Ex-dividend adjustment: add back dividend so we compare "clean" price.
         exdiv_info = exdiv_by_sec.get(row.security_id)
         div_amount: float = 0.0
         ex_date_sell: date | None = None
         if exdiv_info is not None:
             ex_date_sell, div_amount = exdiv_info
-
         adjusted_last = last_f + div_amount
 
-        # Resolve the reference price for the breakdown gate.
-        yesterday = yesterday_by_sec.get(row.security_id)
-        using_close_or_flat = False
-        if yesterday is not None:
-            yesterday_high, yesterday_low, _ = yesterday
-            if yesterday_high == yesterday_low:
-                using_close_or_flat = True
-        elif row.close is not None:
-            yesterday_high = float(row.close)
-            yesterday_low = float(row.close)
-            using_close_or_flat = True
-        else:
+        # Direction floor: change_pct must be negative
+        if change_pct_f >= -DIRECTION_MIN_CHANGE_PCT:
             continue
 
-        # PRIMARY GATE: adjusted price must be BELOW yesterday's low (or close/flat pivot)
-        if adjusted_last >= yesterday_low:
-            continue  # within or above yesterday's range — not true selling pressure
+        # Volume participation floor
+        if row.volume is None or row.avg_volume_10d is None or float(row.avg_volume_10d) <= 0:
+            continue
+        vol_ratio = float(row.volume) / float(row.avg_volume_10d)
+        if vol_ratio < MIN_VOL_RATIO_BUYING_SELLING:
+            continue
 
-        breakdown_pct = (yesterday_low - adjusted_last) / yesterday_low * 100.0
+        # Gate A: intraday position
+        today_range = _today_intraday(history_by_sec.get(row.security_id, []))
+        intraday_pos: float | None = None
+        if today_range is not None:
+            day_high, day_low = today_range
+            intraday_pos = _intraday_position(adjusted_last, day_high, day_low)
+        gate_a_pass = intraday_pos is not None and intraday_pos <= INTRADAY_POS_SELLING_MAX
 
-        # Flat-day or close-fallback: require minimum move to avoid noise from $0.01 ticks
-        if using_close_or_flat and breakdown_pct < BREAKOUT_STRONG_PCT:
+        # Gate B: signed z-score
+        z_score = _compute_z_score(
+            change_pct_f=change_pct_f,
+            closes=[c for _d, _h, _l, c in history_by_sec.get(row.security_id, []) if c is not None],
+        )
+        gate_b_pass = z_score is not None and z_score <= -MIN_SIGNED_Z_SELLING
+
+        if not (gate_a_pass or gate_b_pass):
             continue
 
         # ── Confidence signals ────────────────────────────────────────────────
-        signals: list[str] = ["below_yesterday_low"]
+        signals: list[str] = []
         cm = metrics_by_sec.get(row.security_id)
 
-        # Restored from original design: most reliable preferred-stock signal.
-        if row.change_pct is not None and float(row.change_pct) <= -NEGATIVE_CHANGE_PCT_MIN:
-            signals.append("negative_change_pct")
-
-        if breakdown_pct >= BREAKOUT_STRONG_PCT:
-            signals.append("strong_breakdown")
-
-        if row.volume is not None and row.avg_volume_10d is not None:
-            ratio = float(row.volume) / float(row.avg_volume_10d)
-            if ratio > VOLUME_RATIO_THRESHOLD:
-                signals.append("volume_spike")
+        if change_pct_f <= -MEANINGFUL_CHANGE_PCT:
+            signals.append("meaningful_change_pct")
+        if z_score is not None and z_score <= -UNUSUAL_Z_SIGNAL:
+            signals.append("unusual_z_score")
+        if vol_ratio > VOL_SPIKE_SIGNAL:
+            signals.append("volume_spike")
+        if intraday_pos is not None and intraday_pos <= (1.0 - STRONG_INTRADAY_POS):
+            signals.append("extreme_intraday_pos")
 
         if cm is not None and cm.bid_ask_spread is not None and cm.avg_bid_ask_spread_5d is not None:
             if float(cm.bid_ask_spread) > float(cm.avg_bid_ask_spread_5d) * SPREAD_WIDENING_FACTOR:
                 signals.append("spread_widening")
+        elif row.bid is not None and row.ask is not None and cm is not None and cm.avg_bid_ask_spread_5d is not None:
+            mid = (float(row.bid) + float(row.ask)) / 2.0
+            if mid > 0:
+                current_spread = (float(row.ask) - float(row.bid)) / mid * 100.0
+                if current_spread > float(cm.avg_bid_ask_spread_5d) * SPREAD_WIDENING_FACTOR:
+                    signals.append("spread_widening")
 
-        if cm is not None and cm.sma_20 is not None:
-            if last_f < float(cm.sma_20):
-                signals.append("below_sma20")
+        if cm is not None and cm.sma_20 is not None and last_f < float(cm.sma_20):
+            signals.append("below_sma20")
 
-        if len(signals) >= 3:
-            confidence = "high"
-        elif len(signals) == 2:
-            confidence = "medium"
-        else:
-            confidence = "low"
-        volume_ratio = _volume_ratio(row.volume, row.avg_volume_10d)
-
-        z_score = _compute_z_score(
-            change_pct_f=float(row.change_pct) if row.change_pct is not None else None,
-            closes=[c for _d, _h, _l, c in history_by_sec.get(row.security_id, []) if c is not None],
-        )
-
-        # Z-score gate: require the move to be statistically unusual (≤ −1.5σ downward).
-        if z_score is None or z_score > -MIN_Z_SCORE_SELLING:
+        if not signals:
             continue
 
-        # Volume participation gate: at least 70% of avg daily volume.
-        if row.volume is None or row.avg_volume_10d is None or float(row.avg_volume_10d) <= 0:
-            continue
-        if float(row.volume) / float(row.avg_volume_10d) < MIN_VOL_RATIO_BUYING_SELLING:
-            continue
+        confidence = "high" if len(signals) >= 3 else ("medium" if len(signals) == 2 else "low")
 
         meta: dict = {
             "signals": signals,
+            "gate": "intraday_pos" if gate_a_pass else "z_score",
             "last": round(last_f, 4),
-            "yesterday_high": round(yesterday_high, 4),
-            "yesterday_low": round(yesterday_low, 4),
-            "breakdown_pct": round(breakdown_pct, 4),
-            "change_pct": round(float(row.change_pct), 4) if row.change_pct is not None else None,
+            "change_pct": round(change_pct_f, 4),
+            "intraday_pos": round(intraday_pos, 3) if intraday_pos is not None else None,
+            "day_high": round(today_range[0], 4) if today_range else None,
+            "day_low": round(today_range[1], 4) if today_range else None,
             "z_score": round(z_score, 2) if z_score is not None else None,
-            "volume_ratio": round(volume_ratio, 2) if volume_ratio else None,
+            "volume_ratio": round(vol_ratio, 2),
             "sma_20": float(cm.sma_20) if cm and cm.sma_20 else None,
             "bid_ask_spread": float(cm.bid_ask_spread) if cm and cm.bid_ask_spread else None,
             "avg_bid_ask_spread_5d": float(cm.avg_bid_ask_spread_5d) if cm and cm.avg_bid_ask_spread_5d else None,
         }
-        if using_close_or_flat:
-            meta["ref_source"] = "prev_close_or_flat"
         if exdiv_info is not None:
             meta["ex_div_adjusted"] = True
             meta["ex_date"] = ex_date_sell.isoformat() if ex_date_sell else None
@@ -603,9 +587,17 @@ async def evaluate_range_chop(session: AsyncSession) -> list[SorterMatch]:
 
     _, metrics_by_sec, history_by_sec, _, yesterday_by_sec = await _load_behavioral_data(session)
 
-    # Load live prices (last + liquidity guard)
+    # Load live prices (last + volume + liquidity guard).
+    # Gate 3 and the metadata both need Price.volume; selecting it here avoids the
+    # AttributeError observed in production where price_row.volume was accessed but
+    # never selected.
     price_stmt = (
-        select(Security.id.label("security_id"), Price.last, Price.avg_volume_10d)
+        select(
+            Security.id.label("security_id"),
+            Price.last,
+            Price.volume,
+            Price.avg_volume_10d,
+        )
         .join(Price, Price.security_id == Security.id)
         .where(Security.is_active.is_(True))
     )
@@ -709,17 +701,48 @@ evaluate_range_chop._sorter_id = SORTER_RANGE_CHOP
 @registry.register
 async def evaluate_abnormal_price(session: AsyncSession) -> list[SorterMatch]:
     """
-    Abnormal Price Behavior.
+    Abnormal Price Behavior — truly unusual moves only.
+
+    Data sources (to avoid FMP data-quality issues):
+      - 52w high/low: SELF-DERIVED from max/min of our own price_history.close over
+        the last ~252 PRIOR trading days (today's row is excluded — fetch_prices
+        overwrites it with the current intraday last every 5 min, so including it
+        would make the break test trivially satisfied). FMP's yearHigh/yearLow is
+        ignored for gating because it's often stale or locked onto phantom intraday
+        prints for thinly-traded preferreds. Stored in metadata for reference only.
+      - Statistical outlier: change_pct z-score vs the stock's own 20-day return
+        distribution (computed from prior-day closes only).
+
+    Ex-dividend adjustment:
+      On the ex-date (or within POST_EXDIV_DAYS after) the mechanical dividend drop
+      shows as a large negative change_pct (roughly −yield% on quarterly payers).
+      That is not abnormal behaviour — it is accounting. We back out the mechanical
+      drop before measuring abnormality:
+
+        div_yield_pct       = (div_amount / yesterday_close) * 100
+        adjusted_change_pct = change_pct + div_yield_pct   # add back the drop
+
+      The z-score is then computed on adjusted_change_pct. For the 52w-low check,
+      we compare (last + div_amount) against our self-derived 52w low.
 
     Fires when either:
-      A. |today_change_pct| > mean_20d + ABNORMAL_STDDEV_MULTIPLIER * stddev_20d
-         (more than 2.5σ from 20-day mean of daily returns)
-      B. Price breaks 52-week high or low (last >= high_52w or last <= low_52w)
+      A. |adjusted_change_pct| > ABNORMAL_STDDEV_MULTIPLIER * stddev_20d (3.0σ)
+      B. 52w high break: last > our_52w_high * (1 - tolerance) AND
+                         adjusted_change_pct ≥ +ABNORMAL_52W_MIN_CHANGE_PCT (signed) AND
+                         we have ≥ ABNORMAL_52W_MIN_HISTORY_DAYS of PRIOR-day history
+      C. 52w low break:  adjusted_last < our_52w_low * (1 + tolerance) AND
+                         adjusted_change_pct ≤ -ABNORMAL_52W_MIN_CHANGE_PCT (signed)
+                         (ex-div-adjusted last is used so a mechanical ex-div drop
+                         does not print a false new low)
 
     Confidence:
-      - high: 52w break
-      - high: statistical outlier with |z-score| > 3
-      - medium: statistical outlier with 2.5 ≤ |z-score| < 3
+      - high: 52w break (B or C)
+      - high: statistical outlier with |z-score| ≥ ABNORMAL_HIGH_CONF_STDDEV (4.0σ)
+      - medium: statistical outlier with 3.0 ≤ |z-score| < 4.0
+
+    Mutual exclusion: sorter_engine drops an abnormal_price match if the same
+    security also matched active_buying or active_selling — unless this match is
+    specifically a 52w break.
     """
     evaluate_abnormal_price._sorter_id = SORTER_ABNORMAL_PRICE
 
@@ -727,9 +750,10 @@ async def evaluate_abnormal_price(session: AsyncSession) -> list[SorterMatch]:
         select(
             Security.id.label("security_id"),
             Price.last,
+            Price.close,           # yesterday's close (FMP prev_close) — for div-yield calc
             Price.change_pct,
             Price.avg_volume_10d,
-            Price.high_52w,
+            Price.high_52w,        # FMP's rolling 52w — kept in metadata only
             Price.low_52w,
         )
         .join(Price, Price.security_id == Security.id)
@@ -743,17 +767,47 @@ async def evaluate_abnormal_price(session: AsyncSession) -> list[SorterMatch]:
         for cm in (await session.execute(metrics_stmt)).scalars().all()
     }
 
-    # price_history for last 21 days to compute 20-day returns
-    cutoff = date.today() - timedelta(days=40)
+    # Long history: last ~380 calendar days of PRIOR-day closes for self-derived 52w + z-score.
+    #
+    # IMPORTANT: we exclude today's row (`price_date < today`) because fetch_prices.py
+    # upserts today's row with ph.close = current intraday last every 5 min. If we
+    # included it, our_52w_high = max(closes) would include today's last itself, making
+    # the break test (last >= our_52w_high * (1 - tolerance)) trivially true on every
+    # drift-up day. We want to compare today's last against the max of all PREVIOUS
+    # days' closes — that is a genuine new 52w high.
+    today = date.today()
+    long_cutoff = today - timedelta(days=ABNORMAL_52W_LOOKBACK_CAL_DAYS)
     history_stmt = (
         select(PriceHistory.security_id, PriceHistory.price_date, PriceHistory.close)
-        .where(PriceHistory.price_date >= cutoff)
+        .where(
+            PriceHistory.price_date >= long_cutoff,
+            PriceHistory.price_date < today,
+        )
         .order_by(PriceHistory.security_id.asc(), PriceHistory.price_date.asc())
     )
     history_by_sec: dict[int, list[float]] = {}
     for row in (await session.execute(history_stmt)).all():
         if row.close is not None:
             history_by_sec.setdefault(row.security_id, []).append(float(row.close))
+
+    # Ex-dividend window: today or last POST_EXDIV_DAYS — used to back out the
+    # mechanical drop from change_pct / last before abnormality scoring.
+    exdiv_cutoff = date.today() - timedelta(days=POST_EXDIV_DAYS)
+    exdiv_stmt = (
+        select(Dividend.security_id, Dividend.ex_date, Dividend.amount)
+        .where(
+            Dividend.ex_date >= exdiv_cutoff,
+            Dividend.ex_date <= date.today(),
+            Dividend.is_suspended.is_(False),
+            Dividend.amount.is_not(None),
+            Dividend.amount > 0,
+        )
+        .order_by(Dividend.security_id.asc(), Dividend.ex_date.desc())
+    )
+    exdiv_by_sec: dict[int, tuple[date, float]] = {}
+    for row in (await session.execute(exdiv_stmt)).all():
+        if row.security_id not in exdiv_by_sec:
+            exdiv_by_sec[row.security_id] = (row.ex_date, float(row.amount))
 
     matches: list[SorterMatch] = []
 
@@ -765,47 +819,67 @@ async def evaluate_abnormal_price(session: AsyncSession) -> list[SorterMatch]:
 
         change_pct_f = float(row.change_pct)
         last_f = float(row.last)
+
+        # ── Ex-dividend adjustment ─────────────────────────────────────────────
+        exdiv_info = exdiv_by_sec.get(row.security_id)
+        div_amount: float = 0.0
+        ex_date: date | None = None
+        div_yield_pct: float = 0.0
+        if exdiv_info is not None:
+            ex_date, div_amount = exdiv_info
+            # Use yesterday's close (FMP prev_close on Price.close) as the base.
+            yesterday_close = float(row.close) if row.close is not None else None
+            if yesterday_close is not None and yesterday_close > 0:
+                div_yield_pct = (div_amount / yesterday_close) * 100.0
+
+        adjusted_change_pct = change_pct_f + div_yield_pct
+        adjusted_last_for_low = last_f + div_amount  # for 52w-low compare only
+
         reasons: list[str] = []
         confidence = "medium"
         z_score: float | None = None
 
-        # 52-week break
-        # Sanity bounds prevent stale FMP yearHigh/yearLow from generating false positives:
-        #   - last must be ≤ 2% above high_52w  (more = FMP hasn't updated its rolling high)
-        #   - last must be ≥ 2% below low_52w   (less = FMP hasn't updated its rolling low)
-        # Also require the stock to have actually MOVED today — a stock sitting at its 52w
-        # high for months is not showing abnormal behaviour on any given day.
-        high_52w_f = float(row.high_52w) if row.high_52w is not None else None
-        low_52w_f = float(row.low_52w) if row.low_52w is not None else None
-        _52w_valid = (
-            high_52w_f is not None
-            and low_52w_f is not None
-            and high_52w_f > 0
-            and low_52w_f > 0
-            and high_52w_f > low_52w_f
-        )
-        is_52w_high_break = (
-            _52w_valid
-            and last_f >= high_52w_f * (1.0 - ABNORMAL_52W_TOLERANCE)
-            and last_f <= high_52w_f * HIGH_52W_SANITY_UPPER
-            and abs(change_pct_f) >= ABNORMAL_52W_MIN_CHANGE_PCT
-        )
-        is_52w_low_break = (
-            _52w_valid
-            and last_f <= low_52w_f * (1.0 + ABNORMAL_52W_TOLERANCE)
-            and last_f >= low_52w_f * LOW_52W_SANITY_LOWER
-            and abs(change_pct_f) >= ABNORMAL_52W_MIN_CHANGE_PCT
-        )
-        if is_52w_high_break:
+        # ── Self-derived 52w high/low from our own price_history closes ───────
+        closes = history_by_sec.get(row.security_id, [])
+        our_52w_high: float | None = None
+        our_52w_low: float | None = None
+        has_52w_history = len(closes) >= ABNORMAL_52W_MIN_HISTORY_DAYS
+        if has_52w_history:
+            our_52w_high = max(closes)
+            our_52w_low = min(closes)
+
+        # FMP values — kept for metadata transparency, not used for gating
+        fmp_high_52w = float(row.high_52w) if row.high_52w is not None else None
+        fmp_low_52w = float(row.low_52w) if row.low_52w is not None else None
+
+        # 52w high break — uses self-derived high (max of PRIOR-day closes) only.
+        # Direction guard: require an actual up-move today (signed, not abs) so we
+        # don't label a big down-day at the high area as a "52W HIGH".
+        if (
+            has_52w_history
+            and our_52w_high is not None
+            and our_52w_high > 0
+            and last_f > our_52w_high * (1.0 - ABNORMAL_52W_TOLERANCE)
+            and adjusted_change_pct >= ABNORMAL_52W_MIN_CHANGE_PCT
+        ):
             reasons.append("52w_high_break")
             confidence = "high"
-        if is_52w_low_break:
+
+        # 52w low break — compare ex-div-adjusted last so we don't print a new
+        # false 52w low caused purely by the mechanical ex-div drop.
+        # Direction guard: require an actual down-move today (signed, not abs).
+        if (
+            has_52w_history
+            and our_52w_low is not None
+            and our_52w_low > 0
+            and adjusted_last_for_low < our_52w_low * (1.0 + ABNORMAL_52W_TOLERANCE)
+            and adjusted_change_pct <= -ABNORMAL_52W_MIN_CHANGE_PCT
+        ):
             reasons.append("52w_low_break")
             confidence = "high"
 
-        # Statistical outlier
+        # ── Statistical outlier on ex-div-adjusted change_pct ─────────────────
         cm = metrics_by_sec.get(row.security_id)
-        closes = history_by_sec.get(row.security_id, [])
         if len(closes) >= ABNORMAL_MIN_STDDEV_DAYS + 1:
             returns = [
                 (closes[i] / closes[i - 1] - 1.0) * 100.0
@@ -818,19 +892,39 @@ async def evaluate_abnormal_price(session: AsyncSession) -> list[SorterMatch]:
                 variance = sum((r - mean_r) ** 2 for r in returns_20) / len(returns_20)
                 stddev_r = math.sqrt(variance)
                 if stddev_r > 0:
-                    z_score = (change_pct_f - mean_r) / stddev_r
+                    z_score = (adjusted_change_pct - mean_r) / stddev_r
                     if abs(z_score) >= ABNORMAL_STDDEV_MULTIPLIER:
                         reasons.append("statistical_outlier")
-                        if abs(z_score) >= 3.0:
+                        if abs(z_score) >= ABNORMAL_HIGH_CONF_STDDEV:
                             confidence = "high"
         elif cm is not None and cm.change_pct_stddev_20d is not None:
             stddev_stored = float(cm.change_pct_stddev_20d)
-            if stddev_stored > 0 and abs(change_pct_f) > ABNORMAL_STDDEV_MULTIPLIER * stddev_stored:
+            if stddev_stored > 0 and abs(adjusted_change_pct) > ABNORMAL_STDDEV_MULTIPLIER * stddev_stored:
                 reasons.append("statistical_outlier")
-                z_score = change_pct_f / stddev_stored
+                z_score = adjusted_change_pct / stddev_stored
 
         if not reasons:
             continue
+
+        meta: dict = {
+            "reasons": reasons,
+            "change_pct": round(change_pct_f, 4),
+            "last": last_f,
+            "z_score": round(z_score, 2) if z_score is not None else None,
+            # Self-derived 52w — the values we actually gate on
+            "our_52w_high": round(our_52w_high, 4) if our_52w_high is not None else None,
+            "our_52w_low": round(our_52w_low, 4) if our_52w_low is not None else None,
+            "history_days": len(closes),
+            # FMP values shown for transparency only
+            "fmp_high_52w": fmp_high_52w,
+            "fmp_low_52w": fmp_low_52w,
+        }
+        if exdiv_info is not None:
+            meta["ex_div_adjusted"] = True
+            meta["ex_date"] = ex_date.isoformat() if ex_date else None
+            meta["div_amount"] = round(div_amount, 4)
+            meta["div_yield_pct"] = round(div_yield_pct, 4)
+            meta["adjusted_change_pct"] = round(adjusted_change_pct, 4)
 
         matches.append(
             SorterMatch(
@@ -838,14 +932,7 @@ async def evaluate_abnormal_price(session: AsyncSession) -> list[SorterMatch]:
                 sorter_id=SORTER_ABNORMAL_PRICE,
                 sorter_family=SORTER_FAMILY,
                 confidence=confidence,
-                metadata={
-                    "reasons": reasons,
-                    "change_pct": round(change_pct_f, 4),
-                    "last": last_f,
-                    "high_52w": high_52w_f,
-                    "low_52w": low_52w_f,
-                    "z_score": round(z_score, 2) if z_score is not None else None,
-                },
+                metadata=meta,
                 expires_delta=timedelta(hours=24),
             )
         )
@@ -883,6 +970,37 @@ def _volume_ratio(volume, avg_volume_10d) -> float | None:
     if volume is None or avg_volume_10d is None or float(avg_volume_10d) <= 0:
         return None
     return float(volume) / float(avg_volume_10d)
+
+
+def _today_intraday(
+    history: list[tuple[date, float | None, float | None, float | None]],
+) -> tuple[float, float] | None:
+    """
+    Return (day_high, day_low) for today's row in price_history, if intraday range exists.
+
+    fetch_prices.py writes today's row with high/low populated from FMP dayHigh/dayLow.
+    Returns None if today's row is missing, incomplete, or collapsed (high == low — happens
+    right after market close when FMP returns a single snapshot).
+    """
+    today = date.today()
+    for d, h, l, _c in history:
+        if d == today and h is not None and l is not None and h > l:
+            return (float(h), float(l))
+    return None
+
+
+def _intraday_position(last: float, day_high: float, day_low: float) -> float | None:
+    """
+    Normalised position within today's dayHigh-dayLow range.
+
+        0.0 = at today's low
+        1.0 = at today's high
+
+    Returns None if range is degenerate (high <= low).
+    """
+    if day_high <= day_low:
+        return None
+    return (last - day_low) / (day_high - day_low)
 
 
 def _compute_z_score(

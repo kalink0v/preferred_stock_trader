@@ -131,8 +131,40 @@ async def run_all_sorters(session: AsyncSession) -> dict[str, int]:
                 len(range_bound_ids),
             )
 
+    # ── Mutual exclusion: directional buying/selling preempts abnormal_price ──
+    # If a security matched active_buying or active_selling, its abnormal_price match
+    # is redundant — unless abnormal_price specifically flagged a 52w break, which is
+    # a distinct signal worth preserving.
+    directional_ids = {
+        m.security_id
+        for m in all_matches
+        if m.sorter_id in ("active_buying", "active_selling")
+    }
+    if directional_ids:
+        before = len(all_matches)
+        all_matches = [
+            m for m in all_matches
+            if not (
+                m.sorter_id == "abnormal_price"
+                and m.security_id in directional_ids
+                and not _has_52w_break(m.metadata)
+            )
+        ]
+        removed = before - len(all_matches)
+        if removed:
+            logger.info(
+                "Mutual exclusion: removed %d abnormal_price matches covered by directional sorters.",
+                removed,
+            )
+
     counts = await _upsert_results(session, all_matches)
     return counts
+
+
+def _has_52w_break(metadata: dict) -> bool:
+    """Return True if the abnormal_price metadata indicates a 52-week high/low break."""
+    reasons = metadata.get("reasons") or []
+    return "52w_high_break" in reasons or "52w_low_break" in reasons
 
 
 async def _upsert_results(
