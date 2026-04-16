@@ -19,8 +19,6 @@ from config import settings
 
 logger = logging.getLogger(__name__)
 
-# Twitter counts every URL as 23 characters after t.co shortening.
-_TWITTER_URL_LEN = 23
 _TWEET_LIMIT = 280
 
 
@@ -73,23 +71,12 @@ class TwitterService:
 
         Format (≤280 chars):
             Pre-Market Report 📊 YYYY-MM-DD | Ex-div: $X $Y | Earnings: $Z [BMO] | Econ: N events
-            https://<app_url>/blog/YYYY-MM-DD
-
-        Twitter shortens all URLs to ~23 chars via t.co, so the link budget is
-        fixed at _TWITTER_URL_LEN + 1 (for the separating newline). Tagged
-        tickers are appended up to the remaining character budget.
         """
         if self._client is None:
             logger.debug("Twitter credentials not configured; skipping morning report tweet.")
             return None
 
         report_date: str = report_data.get("report_date", "")
-        app_url = (settings.app_url or "").rstrip("/")
-        link = f"{app_url}/blog/{report_date}" if report_date else ""
-
-        # Reserve space for the link (t.co = 23 chars) + newline separator
-        link_budget = (_TWITTER_URL_LEN + 1) if link else 0
-        text_budget = _TWEET_LIMIT - link_budget
 
         parts: list[str] = [f"Pre-Market Report 📊 {report_date}"]
 
@@ -121,16 +108,14 @@ class TwitterService:
 
         body = " | ".join(parts)
 
-        # Trim body if it would overflow the text budget
-        if len(body) > text_budget:
-            body = body[:text_budget].rstrip(" |").rstrip()
-
-        text = f"{body}\n{link}" if link else body
+        # Trim body if it would overflow the tweet limit
+        if len(body) > _TWEET_LIMIT:
+            body = body[:_TWEET_LIMIT].rstrip(" |").rstrip()
 
         logger.info(
-            "Posting morning report tweet (%d chars): %s", len(text), text[:80]
+            "Posting morning report tweet (%d chars): %s", len(body), body[:80]
         )
-        return await self.post_tweet(text)
+        return await self.post_tweet(body)
 
 
 twitter_service = TwitterService()

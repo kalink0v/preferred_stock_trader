@@ -40,7 +40,7 @@ When these are not set, the email system operates in log-only mode (emails are l
 | `RESEND_API_KEY` | *(none)* | Resend API key for sending emails |
 | `EMAIL_FROM_ADDRESS` | `alerts@preferredstocktrader.com` | Sender email address |
 | `EMAIL_FROM_NAME` | `Preferred Stock Trader` | Sender display name |
-| `APP_URL` | `http://localhost:3000` | Public app URL used in email links (unsubscribe, verify, reset) and in the optional daily **`post_morning_report_tweet`** link target (`{APP_URL}/blog/{report_date}` when **`TWITTER_*`** credentials are configured). |
+| `APP_URL` | `http://localhost:3000` | Public app URL used in email links (unsubscribe, verify, reset) and other server-generated URLs. The daily **`post_morning_report_tweet`** does **not** append a blog or detail link (text-only summary). |
 
 **Contact form (`POST /api/contact`):** Uses the same **`EmailService`** / Resend configuration as auth and alert emails. Submissions are delivered to **`kalinko@preferredstocktrader.com`** with **`Reply-To`** set to the visitor (implemented in `backend/routers/contact.py`). The frontend **`/contact`** page calls this endpoint via **`NEXT_PUBLIC_API_URL`**. Ensure **`email-validator`** is installed (`pip install -r requirements.txt`); it is required for Pydantic **`EmailStr`** validation on the contact request body.
 
@@ -62,7 +62,9 @@ When **any** of these are missing or empty, the **`post_twitter_alerts`** schedu
 
 ### Optional -- Discord (pre-market report + high-impact alerts)
 
-When a webhook URL is absent or empty, the corresponding **`DiscordService`** method no-ops. The daily **`generate_pre_market_report`** job still upserts **`pre_market_reports`** even if **`DISCORD_WEBHOOK_REPORTS`** is unset. **`DISCORD_WEBHOOK_ALERTS`** gates **`post_discord_alerts`**: if unset, the scheduler does not register that job and **`schedule_discord_dispatch`** exits early (no HTTP). Set one or both as needed (same server, different channels = two webhooks).
+**Setup:** No Discord bot or Developer Portal application is required. Create **incoming webhooks** per channel: **Channel settings → Integrations → Webhooks → New Webhook**, then paste the URL into the env vars below.
+
+When a webhook URL is absent or empty, the corresponding **`DiscordService`** method no-ops. The daily **`generate_pre_market_report`** job still upserts **`pre_market_reports`** even if **`DISCORD_WEBHOOK_REPORTS`** is unset (Discord report dispatch is skipped). **`DISCORD_WEBHOOK_ALERTS`** gates **`post_discord_alerts`**: when unset, that job is **not** registered on startup and **`schedule_discord_dispatch`** exits early (no HTTP). Set one or both as needed (same server, different channels = two webhooks).
 
 | Variable | Default | Description |
 |----------|---------|-------------|

@@ -197,13 +197,8 @@ def _build_report_embed(report: dict[str, Any]) -> dict:
         ]
         fields.append({"name": "📁 High-Impact SEC Filings", "value": "\n".join(sec_lines), "inline": False})
 
-    from config import settings as _settings
-    app_url = _settings.app_url.rstrip("/")
-    blog_url = f"{app_url}/blog/{report_date}"
-
     return {
         "title": f"🌅 Pre-Market Report — {report_date}",
-        "description": f"[View full report on the blog]({blog_url})",
         "color": _DISCORD_COLOR_BLUE,
         "fields": fields,
         "footer": {"text": "Preferred Stock Trader • Pre-Market Report"},
@@ -215,21 +210,15 @@ def _build_news_alert_embed(item: dict[str, Any]) -> dict:
     headline = (item.get("headline") or "")[:256]
     tickers = item.get("affected_tickers") or item.get("affected_preferred_tickers") or []
     category = item.get("impact_category") or item.get("category") or ""
-    article_id = item.get("id")
 
     ticker_str = " ".join(f"`{t}`" for t in tickers[:8]) if tickers else "_No tickers_"
 
-    from config import settings as _settings
-    app_url = _settings.app_url.rstrip("/")
-    detail_url = f"{app_url}/news/{article_id}" if article_id else app_url
-
     return {
-        "title": f"🔴 High-Impact News Alert",
+        "title": "🔴 High-Impact News Alert",
         "description": f"**{headline}**\n\n{ticker_str}",
         "color": _DISCORD_COLOR_GOLD,
         "fields": [
             {"name": "Category", "value": category or "_unclassified_", "inline": True},
-            {"name": "Link", "value": f"[View Analysis]({detail_url})", "inline": True},
         ],
         "footer": {"text": "Preferred Stock Trader • News Alert"},
     }
@@ -242,13 +231,8 @@ def _build_sec_alert_embed(item: dict[str, Any]) -> dict:
     headline = (item.get("headline") or f"{symbol} — {form_type}")[:256]
     tickers = item.get("affected_tickers") or item.get("affected_preferred_tickers") or []
     category = item.get("impact_category") or item.get("category") or ""
-    filing_id = item.get("id")
 
     ticker_str = " ".join(f"`{t}`" for t in tickers[:8]) if tickers else "_No tickers_"
-
-    from config import settings as _settings
-    app_url = _settings.app_url.rstrip("/")
-    detail_url = f"{app_url}/sec/{filing_id}" if filing_id else app_url
 
     return {
         "title": f"📁 SEC Filing Alert — {symbol} ({form_type})",
@@ -256,7 +240,6 @@ def _build_sec_alert_embed(item: dict[str, Any]) -> dict:
         "color": _DISCORD_COLOR_ORANGE,
         "fields": [
             {"name": "Category", "value": category or "_unclassified_", "inline": True},
-            {"name": "Link", "value": f"[View Analysis]({detail_url})", "inline": True},
         ],
         "footer": {"text": "Preferred Stock Trader • SEC Alert"},
     }
