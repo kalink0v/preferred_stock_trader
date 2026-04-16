@@ -69,6 +69,16 @@ class Settings(BaseSettings):
     twitter_api_secret: str | None = Field(default=None, alias="TWITTER_API_SECRET")
     twitter_access_token: str | None = Field(default=None, alias="TWITTER_ACCESS_TOKEN")
     twitter_access_token_secret: str | None = Field(default=None, alias="TWITTER_ACCESS_TOKEN_SECRET")
+    twitter_daily_cap: int = Field(default=50, alias="TWITTER_DAILY_CAP", ge=0)
+    twitter_post_max_lookback_hours: int = Field(
+        default=24, alias="TWITTER_POST_MAX_LOOKBACK_HOURS", ge=1, le=168
+    )
+    twitter_post_cron_minute: str = Field(
+        default="*/10", alias="TWITTER_POST_CRON_MINUTE"
+    )
+
+    discord_webhook_reports: str | None = Field(default=None, alias="DISCORD_WEBHOOK_REPORTS")
+    discord_webhook_alerts: str | None = Field(default=None, alias="DISCORD_WEBHOOK_ALERTS")
     email_from_address: str = Field(
         default="alerts@preferredstocktrader.com", alias="EMAIL_FROM_ADDRESS"
     )

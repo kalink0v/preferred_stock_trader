@@ -9,6 +9,7 @@ safely in unconfigured environments.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 import tweepy
@@ -43,12 +44,17 @@ class TwitterService:
         return self._client is not None
 
     async def post_tweet(self, text: str) -> str | None:
-        """Post a tweet and return the tweet ID, or None if not configured."""
+        """Post a tweet and return the tweet ID, or None if not configured.
+
+        Runs the blocking tweepy call in a worker thread so async callers
+        (including the event-driven dispatcher fired from classifier jobs)
+        don't stall the event loop while the HTTP round-trip completes.
+        """
         if self._client is None:
             logger.debug("Twitter credentials not configured; skipping tweet.")
             return None
         try:
-            response = self._client.create_tweet(text=text)
+            response = await asyncio.to_thread(self._client.create_tweet, text=text)
             tweet_id = str(response.data["id"])
             logger.info("Tweet posted successfully: id=%s", tweet_id)
             return tweet_id

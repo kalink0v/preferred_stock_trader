@@ -21,6 +21,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 
 from jobs.classify_news import classify_unprocessed_news
+from jobs.generate_pre_market_report import generate_pre_market_report
 from jobs.run_stocksorters import run_stocksorters
 from jobs.scrape_ipo_listings import scrape_ipo_listings
 from jobs.classify_sec_filings import classify_recent_sec_filings
@@ -67,6 +68,7 @@ _JOB_TIMEOUTS: dict[str, float] = {
     "pff_holdings_dedupe": 120.0,
     "run_stocksorters": 180.0,  # Phase 2: behavioral + event-driven sorters add DB load
     "post_twitter_alerts": 120.0,
+    "generate_pre_market_report": 300.0,
 }
 
 
@@ -771,11 +773,13 @@ async def run_scheduled_post_twitter_alerts() -> None:
         raise
     duration_ms = int((_time.monotonic() - t0) * 1000)
     logger.info(
-        "Scheduled post_twitter_alerts completed: news=%d sec=%d sent=%d dedup=%d failed=%d",
+        "Scheduled post_twitter_alerts completed: news=%d sec=%d sent=%d "
+        "dedup=%d cap=%d failed=%d",
         result.news_events,
         result.sec_events,
         result.tweets_sent,
         result.tweets_skipped_dedup,
+        result.tweets_skipped_cap,
         result.tweets_failed,
     )
     await job_log.record(
@@ -786,6 +790,7 @@ async def run_scheduled_post_twitter_alerts() -> None:
             "sec_events": result.sec_events,
             "tweets_sent": result.tweets_sent,
             "dedup_skips": result.tweets_skipped_dedup,
+            "cap_skips": result.tweets_skipped_cap,
             "failed": result.tweets_failed,
         },
         duration_ms=duration_ms,
@@ -973,6 +978,64 @@ async def run_scheduled_stocksorters() -> None:
     )
 
 
+async def run_scheduled_generate_pre_market_report() -> None:
+    """Assemble and persist the daily pre-market report (Mon-Fri 9:01 AM ET)."""
+    t0 = _time.monotonic()
+    try:
+        result = await _with_timeout(generate_pre_market_report(), "generate_pre_market_report")
+    except asyncio.TimeoutError:
+        await job_log.record(
+            "generate_pre_market_report", "scheduled", "error", {}, error_message="Job timed out"
+        )
+        return
+    except Exception as exc:
+        await job_log.record(
+            "generate_pre_market_report", "scheduled", "error", {}, error_message=str(exc)
+        )
+        raise
+    duration_ms = int((_time.monotonic() - t0) * 1000)
+    logger.info(
+        "Scheduled generate_pre_market_report completed: date=%s upserted=%s "
+        "ex_div=%d earnings=%d news=%d sec=%d eco=%d pff=%s discord=%s tweet=%s errors=%d",
+        result.report_date,
+        result.upserted,
+        result.ex_div_count,
+        result.earnings_count,
+        result.news_high_count,
+        result.sec_high_count,
+        result.economic_events_count,
+        f"{result.pff_change_pct:.2f}%" if result.pff_change_pct is not None else "N/A",
+        result.discord_posted,
+        result.tweet_posted,
+        len(result.errors),
+    )
+    if result.errors:
+        logger.warning(
+            "generate_pre_market_report had %d non-fatal errors: %s",
+            len(result.errors),
+            result.errors[:5],
+        )
+    await job_log.record(
+        "generate_pre_market_report",
+        "scheduled",
+        "error" if not result.upserted else "ok",
+        {
+            "report_date": result.report_date,
+            "ex_div": result.ex_div_count,
+            "earnings": result.earnings_count,
+            "news_high": result.news_high_count,
+            "sec_high": result.sec_high_count,
+            "economic_events": result.economic_events_count,
+            "pff_change_pct": result.pff_change_pct,
+            "discord_posted": result.discord_posted,
+            "tweet_posted": result.tweet_posted,
+            "errors": len(result.errors),
+        },
+        duration_ms=duration_ms,
+        error_message=result.errors[0] if result.errors and not result.upserted else None,
+    )
+
+
 async def load_scheduler_overrides() -> None:
     """
     Read SchedulerOverride rows from DB and apply pause/resume + cron changes
@@ -1036,6 +1099,16 @@ def start_scheduler() -> None:
         run_scheduled_etf_holdings_fetch,
         trigger=CronTrigger(day_of_week="mon-fri", hour=9, minute=0, timezone=EASTERN_TZ),
         id="fetch_etf_holdings_daily",
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=600,
+    )
+    # Pre-market report: Mon-Fri at 9:01 AM ET (after ETF holdings and earnings fetch).
+    _scheduler.add_job(
+        run_scheduled_generate_pre_market_report,
+        trigger=CronTrigger(day_of_week="mon-fri", hour=9, minute=1, timezone=EASTERN_TZ),
+        id="generate_pre_market_report",
         replace_existing=True,
         coalesce=True,
         max_instances=1,
@@ -1255,11 +1328,16 @@ def start_scheduler() -> None:
             misfire_grace_time=120,
         )
 
-    # Twitter auto-posting: every hour at :07. Only runs when all 4 credentials are set.
+    # Twitter auto-posting: safety-net poller. The real-time path is the
+    # in-process trigger wired into the classifier jobs; this cron run catches
+    # anything the trigger missed (e.g. crash during dispatch). Cadence is
+    # configurable via TWITTER_POST_CRON_MINUTE (default every 10 minutes).
     if _has_twitter_credentials():
         _scheduler.add_job(
             run_scheduled_post_twitter_alerts,
-            trigger=CronTrigger(minute="7", timezone=EASTERN_TZ),
+            trigger=CronTrigger(
+                minute=settings.twitter_post_cron_minute, timezone=EASTERN_TZ
+            ),
             id="post_twitter_alerts",
             replace_existing=True,
             coalesce=True,
@@ -1281,9 +1359,14 @@ def start_scheduler() -> None:
     llm_job = "classify_news_5min every 2 min (offset +1 min from news_fetch). " if _has_llm_api_key() else "(LLM classify disabled — no LLM_API_KEY) "
     qol_job = "scrape_ipo_listings_daily at 08:00 AM ET weekdays. " if has_qol else "(QOL IPO scraper disabled — no QOL credentials) "
     email_job = "send_alert_emails every 5 min at :05, send_price_alerts every 5 min at :02 (market hours). " if _has_resend_api_key() else "(Alert emails disabled — no RESEND_API_KEY) "
-    twitter_job = "post_twitter_alerts every hour at :07. " if _has_twitter_credentials() else "(Twitter posting disabled — no Twitter credentials) "
+    twitter_job = (
+        f"post_twitter_alerts at minute='{settings.twitter_post_cron_minute}' "
+        f"(safety-net for event-driven trigger; daily cap={settings.twitter_daily_cap}, "
+        f"lookback={settings.twitter_post_max_lookback_hours}h). "
+    ) if _has_twitter_credentials() else "(Twitter posting disabled — no Twitter credentials) "
     logger.info(
         "APScheduler started: %s%s%s%s%s(fetch_etf_holdings_daily at 09:00 AM ET weekdays, "
+        "generate_pre_market_report at 09:01 AM ET weekdays, "
         "dedupe_pff_etf_holdings_weekdays at 10:15 AM ET weekdays, "
         "purge_job_logs_daily at 02:00 AM, freshness_monitor_market every 15 min "
         "Mon-Fri 9AM-4PM ET, freshness_monitor_hourly at :00 hourly.)",

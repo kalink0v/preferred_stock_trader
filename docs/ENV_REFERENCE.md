@@ -54,8 +54,11 @@ When **any** of these are missing or empty, the **`post_twitter_alerts`** schedu
 | `TWITTER_API_SECRET` | *(none)* | OAuth 1.0a consumer secret (API Key Secret) |
 | `TWITTER_ACCESS_TOKEN` | *(none)* | OAuth 1.0a access token (user context) |
 | `TWITTER_ACCESS_TOKEN_SECRET` | *(none)* | OAuth 1.0a access token secret |
+| `TWITTER_DAILY_CAP` | `50` | Soft 24-hour cap on `status='sent'` rows in `twitter_post_log` before the dispatcher refuses the X call. Guards against X API rate-limit blowouts during news storms. `0` disables posting entirely even when credentials are configured. |
+| `TWITTER_POST_MAX_LOOKBACK_HOURS` | `24` | Safety-net poller lookback. The poller only considers high-impact rows classified within this many hours. Range 1–168 (1h–7d). Keep ≥ the longest expected outage so the poller can still catch up. |
+| `TWITTER_POST_CRON_MINUTE` | `*/10` | APScheduler cron-minute expression for the safety-net poller. Classifier triggers dispatch sub-second in the happy path; this run is the backstop. Use standard cron syntax (`*/N`, `5,15,25,...`). |
 
-**Runtime:** `backend/services/twitter_service.py` builds **`tweepy.Client`** from these values. High-impact classified news and SEC rows are deduplicated in **`twitter_post_log`** (unique **`event_type`** + **`event_id`**). See **`docs/JOBS_AND_SERVICES.md`** for schedule and tweet format.
+**Runtime:** `backend/services/twitter_service.py` builds **`tweepy.Client`** from these values. `post_tweet` wraps the synchronous `create_tweet` call in `asyncio.to_thread` so the dispatcher fired from classifier jobs never stalls the FastAPI event loop. High-impact classified news and SEC rows are deduplicated in **`twitter_post_log`** (unique **`event_type`** + **`event_id`**); the unique constraint also resolves trigger-vs-poller races at commit time. See **`docs/JOBS_AND_SERVICES.md`** for the full hybrid dispatcher / poller design.
 
 ### Optional -- Stripe Billing
 

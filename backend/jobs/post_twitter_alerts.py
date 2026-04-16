@@ -1,20 +1,31 @@
 """
-Background job: post high-impact news and SEC filing alerts to Twitter/X.
+Background job + dispatcher: post high-impact news and SEC filing alerts to Twitter/X.
 
-Runs every hour at :07. For each recently-classified event with
-impact_level="high", deduplicates against twitter_post_log, formats a
-≤280-character tweet, and posts via the Twitter API v2.
+Hybrid design:
+  * `dispatch_high_impact_event(event_type, id)` is the single post-path used by
+    both the in-process trigger (classifiers → `schedule_dispatch`) and the
+    safety-net poller. It owns dedupe, daily cap, X API call, and log write.
+  * `post_twitter_alerts()` is the safety-net poller. It scans for high-impact
+    rows not yet present in `twitter_post_log` within the max lookback window
+    and calls the dispatcher per row.
 
-Only executes when all four Twitter credentials are configured.
+The unique constraint on `twitter_post_log(event_type, event_id)` remains the
+correctness backstop against duplicates, regardless of whether trigger or
+poller wins the race.
+
+No-ops on all paths when Twitter credentials are absent.
 """
 
 from __future__ import annotations
 
+import asyncio
 import logging
+import time as _time
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import String, and_, cast, exists, func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from config import settings
@@ -26,7 +37,6 @@ from services.twitter_service import twitter_service
 
 logger = logging.getLogger(__name__)
 
-LOOKBACK_MINUTES = 10
 _MAX_TWEET_LENGTH = 280
 
 
@@ -36,58 +46,13 @@ class TwitterJobResult:
     sec_events: int = 0
     tweets_sent: int = 0
     tweets_skipped_dedup: int = 0
+    tweets_skipped_cap: int = 0
     tweets_failed: int = 0
     errors: list[str] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
-# DB helpers
-# ---------------------------------------------------------------------------
-
-async def _get_recent_news(session: AsyncSession, since: datetime) -> list[NewsArticle]:
-    result = await session.execute(
-        select(NewsArticle)
-        .where(
-            and_(
-                NewsArticle.classified_at >= since,
-                NewsArticle.impact_level == "high",
-            )
-        )
-        .order_by(NewsArticle.classified_at.asc())
-    )
-    return list(result.scalars().all())
-
-
-async def _get_recent_sec(
-    session: AsyncSession, since: datetime
-) -> list[SecFilingClassification]:
-    result = await session.execute(
-        select(SecFilingClassification)
-        .where(
-            and_(
-                SecFilingClassification.classified_at >= since,
-                SecFilingClassification.impact_level == "high",
-            )
-        )
-        .order_by(SecFilingClassification.classified_at.asc())
-    )
-    return list(result.scalars().all())
-
-
-async def _already_posted(session: AsyncSession, event_type: str, event_id: str) -> bool:
-    result = await session.execute(
-        select(func.count(TwitterPostLog.id)).where(
-            and_(
-                TwitterPostLog.event_type == event_type,
-                TwitterPostLog.event_id == event_id,
-            )
-        )
-    )
-    return (result.scalar() or 0) > 0
-
-
-# ---------------------------------------------------------------------------
-# Tweet formatters
+# Tweet formatters (unchanged)
 # ---------------------------------------------------------------------------
 
 def _build_news_tweet(article: NewsArticle) -> str:
@@ -116,7 +81,6 @@ def _build_news_tweet(article: NewsArticle) -> str:
     if len(base) <= _MAX_TWEET_LENGTH:
         return base
 
-    # Progressively truncate tickers to fit
     while ticker_str and len(base) > _MAX_TWEET_LENGTH:
         parts = ticker_str.rsplit(" ", 1)
         ticker_str = parts[0] if len(parts) > 1 else ""
@@ -166,94 +130,306 @@ def _build_sec_tweet(filing: SecFilingClassification) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Main job entry point
+# Internal DB helpers
 # ---------------------------------------------------------------------------
 
+async def _count_sent_last_24h(session: AsyncSession) -> int:
+    """Return number of `sent` tweets logged in the last 24 hours."""
+    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
+    result = await session.execute(
+        select(func.count(TwitterPostLog.id)).where(
+            and_(
+                TwitterPostLog.status == "sent",
+                TwitterPostLog.created_at >= cutoff,
+            )
+        )
+    )
+    return int(result.scalar() or 0)
+
+
+async def _event_already_logged(
+    session: AsyncSession, event_type: str, event_id: str
+) -> bool:
+    result = await session.execute(
+        select(func.count(TwitterPostLog.id)).where(
+            and_(
+                TwitterPostLog.event_type == event_type,
+                TwitterPostLog.event_id == event_id,
+            )
+        )
+    )
+    return (result.scalar() or 0) > 0
+
+
+# ---------------------------------------------------------------------------
+# Dispatcher — single post-path for trigger + poller
+# ---------------------------------------------------------------------------
+
+async def dispatch_high_impact_event(event_type: str, event_id: int) -> str:
+    """Post one high-impact event to X.
+
+    Safe to call from any context. Never raises — intended for fire-and-forget.
+
+    Returns one of:
+      * ``"sent"``      — tweet posted successfully, log row inserted
+      * ``"dedup"``     — event already in `twitter_post_log` (including race)
+      * ``"cap"``       — daily cap reached, nothing sent
+      * ``"failed"``    — X API rejected; failed log row inserted
+      * ``"not_high"``  — row exists but is not `impact_level="high"`
+      * ``"missing"``   — row does not exist (stale id)
+      * ``"not_configured"`` — Twitter credentials absent
+      * ``"invalid"``   — caller provided an unknown event_type
+    """
+    if event_type not in ("news", "sec"):
+        logger.warning(
+            "dispatch_high_impact_event: invalid event_type=%r id=%s",
+            event_type, event_id,
+        )
+        return "invalid"
+
+    t0 = _time.monotonic()
+
+    if not twitter_service.is_configured:
+        logger.debug(
+            "dispatch_high_impact_event: credentials absent, skipping %s_%d",
+            event_type, event_id,
+        )
+        return "not_configured"
+
+    log_event_id = f"{event_type}_{event_id}"
+
+    try:
+        async with job_session_maker() as session:
+            # Load event row and verify high-impact.
+            if event_type == "news":
+                row = await session.get(NewsArticle, event_id)
+            else:
+                row = await session.get(SecFilingClassification, event_id)
+
+            if row is None:
+                logger.info(
+                    "dispatch event=%s result=missing latency_ms=%d",
+                    log_event_id,
+                    int((_time.monotonic() - t0) * 1000),
+                )
+                return "missing"
+
+            if (row.impact_level or "").lower() != "high":
+                logger.debug(
+                    "dispatch event=%s result=not_high level=%s",
+                    log_event_id, row.impact_level,
+                )
+                return "not_high"
+
+            # Dedupe: already posted (or logged as failed) for this event.
+            if await _event_already_logged(session, event_type, log_event_id):
+                logger.info(
+                    "dispatch event=%s result=dedup latency_ms=%d",
+                    log_event_id,
+                    int((_time.monotonic() - t0) * 1000),
+                )
+                return "dedup"
+
+            # Daily cap: do not even attempt the X call once we're at the cap.
+            sent_last_24h = await _count_sent_last_24h(session)
+            if sent_last_24h >= settings.twitter_daily_cap:
+                logger.warning(
+                    "dispatch event=%s result=cap sent_24h=%d cap=%d",
+                    log_event_id, sent_last_24h, settings.twitter_daily_cap,
+                )
+                return "cap"
+
+            # Build tweet text.
+            if event_type == "news":
+                tweet_text = _build_news_tweet(row)
+            else:
+                tweet_text = _build_sec_tweet(row)
+
+            # Call the X API. On failure, we still insert a failed log row
+            # so the poller won't retry a permanent-failure event.
+            tweet_id: str | None = None
+            send_error: str | None = None
+            try:
+                tweet_id = await twitter_service.post_tweet(tweet_text)
+                status = "sent"
+            except Exception as exc:
+                send_error = str(exc)
+                status = "failed"
+                logger.exception(
+                    "dispatch event=%s twitter_error=%s",
+                    log_event_id, send_error,
+                )
+
+            session.add(TwitterPostLog(
+                event_type=event_type,
+                event_id=log_event_id,
+                tweet_id=tweet_id,
+                tweet_text=tweet_text,
+                status=status,
+                error_message=send_error,
+            ))
+
+            # Race window: another caller may have inserted the same
+            # (event_type, event_id) between our dedupe check and this
+            # commit. The uq_twitter_post_log_event unique constraint
+            # turns that into an IntegrityError — treat it as dedup.
+            try:
+                await session.commit()
+            except IntegrityError:
+                await session.rollback()
+                logger.info(
+                    "dispatch event=%s result=dedup-on-commit (race) latency_ms=%d",
+                    log_event_id,
+                    int((_time.monotonic() - t0) * 1000),
+                )
+                return "dedup"
+
+            latency_ms = int((_time.monotonic() - t0) * 1000)
+            if status == "sent":
+                logger.info(
+                    "dispatch event=%s result=sent tweet_id=%s latency_ms=%d",
+                    log_event_id, tweet_id, latency_ms,
+                )
+                return "sent"
+            logger.info(
+                "dispatch event=%s result=failed latency_ms=%d error=%s",
+                log_event_id, latency_ms, send_error,
+            )
+            return "failed"
+
+    except Exception:
+        # Absolute never-raise contract for fire-and-forget callers.
+        logger.exception(
+            "dispatch event=%s_%d: unhandled exception",
+            event_type, event_id,
+        )
+        return "failed"
+
+
+def schedule_dispatch(event_type: str, event_id: int) -> None:
+    """Fire-and-forget scheduler for a dispatch call from any caller.
+
+    Creates a task on the currently running event loop so classifier jobs
+    don't block on the Twitter round-trip. If there's no running loop
+    (e.g. sync test contexts), this is a no-op.
+    """
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        logger.debug(
+            "schedule_dispatch: no running loop; skipping immediate dispatch for %s_%d",
+            event_type, event_id,
+        )
+        return
+    loop.create_task(dispatch_high_impact_event(event_type, event_id))
+
+
+# ---------------------------------------------------------------------------
+# Safety-net poller
+# ---------------------------------------------------------------------------
+
+async def _load_unposted_news_ids(
+    session: AsyncSession, since: datetime
+) -> list[int]:
+    """IDs of high-impact news articles missing from twitter_post_log."""
+    stmt = (
+        select(NewsArticle.id)
+        .where(
+            NewsArticle.classified_at >= since,
+            NewsArticle.impact_level == "high",
+            ~exists().where(
+                and_(
+                    TwitterPostLog.event_type == "news",
+                    TwitterPostLog.event_id
+                    == func.concat("news_", cast(NewsArticle.id, String)),
+                )
+            ),
+        )
+        .order_by(NewsArticle.classified_at.asc())  # oldest first, fair catch-up
+    )
+    result = await session.execute(stmt)
+    return [row[0] for row in result.all()]
+
+
+async def _load_unposted_sec_ids(
+    session: AsyncSession, since: datetime
+) -> list[int]:
+    """IDs of high-impact SEC filings missing from twitter_post_log."""
+    stmt = (
+        select(SecFilingClassification.id)
+        .where(
+            SecFilingClassification.classified_at >= since,
+            SecFilingClassification.impact_level == "high",
+            ~exists().where(
+                and_(
+                    TwitterPostLog.event_type == "sec",
+                    TwitterPostLog.event_id
+                    == func.concat("sec_", cast(SecFilingClassification.id, String)),
+                )
+            ),
+        )
+        .order_by(SecFilingClassification.classified_at.asc())
+    )
+    result = await session.execute(stmt)
+    return [row[0] for row in result.all()]
+
+
 async def post_twitter_alerts() -> TwitterJobResult:
-    """Post high-impact news and SEC filing tweets. No-ops if credentials are absent."""
+    """Safety-net poller.
+
+    Walks every high-impact news / SEC row inside the configured max lookback
+    window that is not yet represented in `twitter_post_log`, and routes each
+    through the dispatcher. The dispatcher enforces the daily cap and the
+    unique constraint handles races with the event-driven trigger.
+    """
     stats = TwitterJobResult()
-    since = datetime.now(timezone.utc) - timedelta(minutes=LOOKBACK_MINUTES)
+    since = datetime.now(timezone.utc) - timedelta(
+        hours=settings.twitter_post_max_lookback_hours
+    )
+
+    if not twitter_service.is_configured:
+        # Count what we would have posted, for observability.
+        async with job_session_maker() as session:
+            news_ids = await _load_unposted_news_ids(session, since)
+            sec_ids = await _load_unposted_sec_ids(session, since)
+        stats.news_events = len(news_ids)
+        stats.sec_events = len(sec_ids)
+        logger.debug(
+            "Skipping post_twitter_alerts: Twitter credentials not configured "
+            "(found %d news + %d sec events that would otherwise post).",
+            stats.news_events,
+            stats.sec_events,
+        )
+        return stats
 
     async with job_session_maker() as session:
-        news_events = await _get_recent_news(session, since)
-        sec_events = await _get_recent_sec(session, since)
-        stats.news_events = len(news_events)
-        stats.sec_events = len(sec_events)
+        news_ids = await _load_unposted_news_ids(session, since)
+        sec_ids = await _load_unposted_sec_ids(session, since)
 
-        if not news_events and not sec_events:
-            return stats
+    stats.news_events = len(news_ids)
+    stats.sec_events = len(sec_ids)
 
-        if not twitter_service.is_configured:
-            logger.debug(
-                "Skipping post_twitter_alerts: Twitter credentials not configured "
-                "(found %d news + %d sec events that would otherwise post).",
-                stats.news_events,
-                stats.sec_events,
-            )
-            return stats
+    if not news_ids and not sec_ids:
+        return stats
 
-        for article in news_events:
-            event_id = f"news_{article.id}"
-            if await _already_posted(session, "news", event_id):
-                stats.tweets_skipped_dedup += 1
-                continue
+    for aid in news_ids:
+        outcome = await dispatch_high_impact_event("news", aid)
+        _tally(stats, outcome)
 
-            tweet_text = _build_news_tweet(article)
-            try:
-                tweet_id = await twitter_service.post_tweet(tweet_text)
-                session.add(TwitterPostLog(
-                    event_type="news",
-                    event_id=event_id,
-                    tweet_id=tweet_id,
-                    tweet_text=tweet_text,
-                    status="sent",
-                ))
-                stats.tweets_sent += 1
-            except Exception as exc:
-                err = str(exc)
-                logger.exception("Failed to tweet news event %s: %s", event_id, err)
-                session.add(TwitterPostLog(
-                    event_type="news",
-                    event_id=event_id,
-                    tweet_id=None,
-                    tweet_text=tweet_text,
-                    status="failed",
-                    error_message=err,
-                ))
-                stats.tweets_failed += 1
-                stats.errors.append(err)
-
-        for filing in sec_events:
-            event_id = f"sec_{filing.id}"
-            if await _already_posted(session, "sec", event_id):
-                stats.tweets_skipped_dedup += 1
-                continue
-
-            tweet_text = _build_sec_tweet(filing)
-            try:
-                tweet_id = await twitter_service.post_tweet(tweet_text)
-                session.add(TwitterPostLog(
-                    event_type="sec",
-                    event_id=event_id,
-                    tweet_id=tweet_id,
-                    tweet_text=tweet_text,
-                    status="sent",
-                ))
-                stats.tweets_sent += 1
-            except Exception as exc:
-                err = str(exc)
-                logger.exception("Failed to tweet SEC event %s: %s", event_id, err)
-                session.add(TwitterPostLog(
-                    event_type="sec",
-                    event_id=event_id,
-                    tweet_id=None,
-                    tweet_text=tweet_text,
-                    status="failed",
-                    error_message=err,
-                ))
-                stats.tweets_failed += 1
-                stats.errors.append(err)
-
-        await session.commit()
+    for fid in sec_ids:
+        outcome = await dispatch_high_impact_event("sec", fid)
+        _tally(stats, outcome)
 
     return stats
+
+
+def _tally(stats: TwitterJobResult, outcome: str) -> None:
+    if outcome == "sent":
+        stats.tweets_sent += 1
+    elif outcome == "dedup":
+        stats.tweets_skipped_dedup += 1
+    elif outcome == "cap":
+        stats.tweets_skipped_cap += 1
+    elif outcome == "failed":
+        stats.tweets_failed += 1
+        stats.errors.append("twitter_post_failed")

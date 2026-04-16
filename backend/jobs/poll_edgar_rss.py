@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from config import settings
 from database import job_session_maker
+from jobs.post_twitter_alerts import schedule_dispatch
 from models.sec_filing_classification import SecFilingClassification
 from models.security import Security
 from services.llm_classifier import LLMTransientError, classify_sec_filing
@@ -353,15 +354,18 @@ async def poll_edgar_rss(
                             "common_price_impact": cls.common_price_impact or None,
                             "preferred_price_impact": cls.preferred_price_impact or None,
                         },
-                    )
+                    ).returning(SecFilingClassification.id)
 
                     async with session_maker() as session:
-                        await session.execute(stmt)
+                        returned = await session.execute(stmt)
+                        inserted_id = returned.scalar_one_or_none()
                         await session.commit()
 
                     result.filings_classified += 1
                     if cls.impact_level == "high":
                         result.high += 1
+                        if inserted_id is not None:
+                            schedule_dispatch("sec", int(inserted_id))
                     elif cls.impact_level == "medium":
                         result.medium += 1
                     else:
