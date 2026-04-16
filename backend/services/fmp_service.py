@@ -110,6 +110,7 @@ class FMPEarning:
     eps_estimated: float | None
     revenue: float | None
     revenue_estimated: float | None
+    time: str | None = None
 
 
 @dataclass(frozen=True)
@@ -1115,6 +1116,7 @@ class FMPService:
                     revenue_estimated=self._to_float(
                         row.get("revenueEstimated") or row.get("revenue_estimated")
                     ),
+                    time=self._to_str_or_none(row.get("time") or row.get("reportingTime")),
                 )
             )
         return earnings

@@ -1,6 +1,6 @@
 # Environment Variable Reference
 
-> Last updated: April 2026 (Twitter/X optional vars for **`post_twitter_alerts`**; JWT TTL notes; **`POST /api/auth/refresh`** returns **`subscription_tier`** / **`subscription_valid_until`** for NextAuth JWT sync; frontend refresh remains NextAuth-callback-only)
+> Last updated: April 2026 (optional **Discord** webhooks for **`generate_pre_market_report`** daily embed + future alert channel; Twitter/X optional vars for **`post_twitter_alerts`**; JWT TTL notes; **`POST /api/auth/refresh`** returns **`subscription_tier`** / **`subscription_valid_until`** for NextAuth JWT sync; frontend refresh remains NextAuth-callback-only)
 
 Every environment variable used by the backend and frontend, with descriptions, required/optional status, and example values.
 
@@ -59,6 +59,17 @@ When **any** of these are missing or empty, the **`post_twitter_alerts`** schedu
 | `TWITTER_POST_CRON_MINUTE` | `*/10` | APScheduler cron-minute expression for the safety-net poller. Classifier triggers dispatch sub-second in the happy path; this run is the backstop. Use standard cron syntax (`*/N`, `5,15,25,...`). |
 
 **Runtime:** `backend/services/twitter_service.py` builds **`tweepy.Client`** from these values. `post_tweet` wraps the synchronous `create_tweet` call in `asyncio.to_thread` so the dispatcher fired from classifier jobs never stalls the FastAPI event loop. High-impact classified news and SEC rows are deduplicated in **`twitter_post_log`** (unique **`event_type`** + **`event_id`**); the unique constraint also resolves trigger-vs-poller races at commit time. See **`docs/JOBS_AND_SERVICES.md`** for the full hybrid dispatcher / poller design.
+
+### Optional -- Discord (pre-market report + alerts)
+
+When **both** URLs are absent or empty, **`DiscordService`** no-ops: the daily **`generate_pre_market_report`** job still upserts **`pre_market_reports`**, but no webhook POST is attempted. Set one or both as needed (same server, different channels = two webhooks).
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `DISCORD_WEBHOOK_REPORTS` | *(none)* | Incoming webhook URL for the **daily pre-market report** rich embed (`backend/services/discord_service.py` → `post_report_embed`). |
+| `DISCORD_WEBHOOK_ALERTS` | *(none)* | Incoming webhook URL for **real-time** high-impact news/SEC alerts (`post_alert_embed`). Wired when Phase 4 (`post_discord_alerts` job) lands; safe to set early. |
+
+**Runtime:** `httpx.AsyncClient` POSTs JSON `{"embeds": […]}` to Discord. Treat URLs as secrets (full write access to the channel). See **`docs/JOBS_AND_SERVICES.md`** for the **`generate_pre_market_report`** schedule and payload sections.
 
 ### Optional -- Stripe Billing
 

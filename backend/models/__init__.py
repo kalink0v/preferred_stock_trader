@@ -1,5 +1,7 @@
 """SQLAlchemy ORM models."""
 
+from models.blog_post import BlogPost
+from models.pre_market_report import PreMarketReport
 from models.benchmark_rate import BenchmarkRate
 from models.email_log import EmailLog
 from models.job_log import JobLog
@@ -7,6 +9,7 @@ from models.scheduler_override import SchedulerOverride
 from models.calculated_metric import CalculatedMetric
 from models.comment import Comment, CommentVote
 from models.credit_rating import CreditRating
+from models.discord_post_log import DiscordPostLog
 from models.dividend import Dividend
 from models.etf_holding import EtfHolding
 from models.floating_rate_param import FloatingRateParam
@@ -39,6 +42,7 @@ __all__ = [
     "Dividend",
     "BenchmarkRate",
     "CreditRating",
+    "DiscordPostLog",
     "EtfHolding",
     "CalculatedMetric",
     "User",
@@ -53,4 +57,6 @@ __all__ = [
     "SavedScreener",
     "SorterResult",
     "PriceHistory",
+    "PreMarketReport",
+    "BlogPost",
 ]

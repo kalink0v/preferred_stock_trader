@@ -28,6 +28,7 @@ from jobs.classify_sec_filings import classify_recent_sec_filings
 from jobs.poll_edgar_rss import poll_edgar_rss
 from jobs.sync_cik_mappings import sync_cik_mappings
 from jobs.send_alert_emails import send_alert_emails
+from jobs.post_discord_alerts import post_discord_alerts
 from jobs.post_twitter_alerts import post_twitter_alerts
 from jobs.send_price_alerts import send_price_alerts
 from jobs.fetch_dividends import fetch_and_store_dividends_daily
@@ -68,6 +69,7 @@ _JOB_TIMEOUTS: dict[str, float] = {
     "pff_holdings_dedupe": 120.0,
     "run_stocksorters": 180.0,  # Phase 2: behavioral + event-driven sorters add DB load
     "post_twitter_alerts": 120.0,
+    "post_discord_alerts": 120.0,
     "generate_pre_market_report": 300.0,
 }
 
@@ -91,6 +93,10 @@ def _has_twitter_credentials() -> bool:
         (settings.twitter_access_token or "").strip(),
         (settings.twitter_access_token_secret or "").strip(),
     ])
+
+
+def _has_discord_alerts_webhook() -> bool:
+    return bool((settings.discord_webhook_alerts or "").strip())
 
 
 def _has_qol_credentials() -> bool:
@@ -798,6 +804,46 @@ async def run_scheduled_post_twitter_alerts() -> None:
     )
 
 
+async def run_scheduled_post_discord_alerts() -> None:
+    """Post high-impact news and SEC filing alerts to Discord via webhook."""
+    if not _has_discord_alerts_webhook():
+        logger.debug("Skipping post_discord_alerts: DISCORD_WEBHOOK_ALERTS not configured.")
+        return
+
+    t0 = _time.monotonic()
+    try:
+        result = await _with_timeout(post_discord_alerts(), "post_discord_alerts")
+    except asyncio.TimeoutError:
+        await job_log.record("post_discord_alerts", "scheduled", "error", {}, error_message="Job timed out")
+        return
+    except Exception as exc:
+        await job_log.record("post_discord_alerts", "scheduled", "error", {}, error_message=str(exc))
+        raise
+    duration_ms = int((_time.monotonic() - t0) * 1000)
+    logger.info(
+        "Scheduled post_discord_alerts completed: news=%d sec=%d sent=%d "
+        "dedup=%d failed=%d",
+        result.news_events,
+        result.sec_events,
+        result.alerts_sent,
+        result.alerts_skipped_dedup,
+        result.alerts_failed,
+    )
+    await job_log.record(
+        "post_discord_alerts", "scheduled",
+        "error" if result.alerts_failed else "ok",
+        {
+            "news_events": result.news_events,
+            "sec_events": result.sec_events,
+            "alerts_sent": result.alerts_sent,
+            "dedup_skips": result.alerts_skipped_dedup,
+            "failed": result.alerts_failed,
+        },
+        duration_ms=duration_ms,
+        error_message=result.errors[0] if result.errors else None,
+    )
+
+
 async def run_scheduled_news_scout() -> None:
     if not _has_fmp_api_key():
         logger.warning("Skipping scheduled news scout: FMP_API_KEY is not configured.")
@@ -996,15 +1042,18 @@ async def run_scheduled_generate_pre_market_report() -> None:
     duration_ms = int((_time.monotonic() - t0) * 1000)
     logger.info(
         "Scheduled generate_pre_market_report completed: date=%s upserted=%s "
-        "ex_div=%d earnings=%d news=%d sec=%d eco=%d pff=%s discord=%s tweet=%s errors=%d",
+        "ex_div_today=%d ex_div_tmrw=%d earn_today=%d earn_tmrw=%d uv=%d "
+        "news=%d sec=%d eco=%d discord=%s tweet=%s errors=%d",
         result.report_date,
         result.upserted,
-        result.ex_div_count,
-        result.earnings_count,
+        result.ex_div_today_count,
+        result.ex_div_tomorrow_count,
+        result.earnings_today_count,
+        result.earnings_tomorrow_count,
+        result.unusual_volume_count,
         result.news_high_count,
         result.sec_high_count,
         result.economic_events_count,
-        f"{result.pff_change_pct:.2f}%" if result.pff_change_pct is not None else "N/A",
         result.discord_posted,
         result.tweet_posted,
         len(result.errors),
@@ -1021,12 +1070,14 @@ async def run_scheduled_generate_pre_market_report() -> None:
         "error" if not result.upserted else "ok",
         {
             "report_date": result.report_date,
-            "ex_div": result.ex_div_count,
-            "earnings": result.earnings_count,
+            "ex_div_today": result.ex_div_today_count,
+            "ex_div_tomorrow": result.ex_div_tomorrow_count,
+            "earnings_today": result.earnings_today_count,
+            "earnings_tomorrow": result.earnings_tomorrow_count,
+            "unusual_volume": result.unusual_volume_count,
             "news_high": result.news_high_count,
             "sec_high": result.sec_high_count,
             "economic_events": result.economic_events_count,
-            "pff_change_pct": result.pff_change_pct,
             "discord_posted": result.discord_posted,
             "tweet_posted": result.tweet_posted,
             "errors": len(result.errors),
@@ -1345,6 +1396,24 @@ def start_scheduler() -> None:
             misfire_grace_time=120,
         )
 
+    # Discord alerts auto-posting: safety-net poller mirroring the Twitter
+    # cadence. The real-time path is the in-process trigger wired into the
+    # classifier jobs (schedule_discord_dispatch); this cron catches anything
+    # the trigger missed. Cadence is configurable via
+    # DISCORD_ALERT_CRON_MINUTE (default every 5 minutes).
+    if _has_discord_alerts_webhook():
+        _scheduler.add_job(
+            run_scheduled_post_discord_alerts,
+            trigger=CronTrigger(
+                minute=settings.discord_alert_cron_minute, timezone=EASTERN_TZ
+            ),
+            id="post_discord_alerts",
+            replace_existing=True,
+            coalesce=True,
+            max_instances=1,
+            misfire_grace_time=120,
+        )
+
     _scheduler.start()
     fmp_jobs = (
         "fetch_earnings_daily at 7:00 AM ET weekdays, "
@@ -1364,8 +1433,13 @@ def start_scheduler() -> None:
         f"(safety-net for event-driven trigger; daily cap={settings.twitter_daily_cap}, "
         f"lookback={settings.twitter_post_max_lookback_hours}h). "
     ) if _has_twitter_credentials() else "(Twitter posting disabled — no Twitter credentials) "
+    discord_job = (
+        f"post_discord_alerts at minute='{settings.discord_alert_cron_minute}' "
+        f"(safety-net for event-driven trigger; "
+        f"lookback={settings.discord_alert_max_lookback_hours}h). "
+    ) if _has_discord_alerts_webhook() else "(Discord alerts disabled — no DISCORD_WEBHOOK_ALERTS) "
     logger.info(
-        "APScheduler started: %s%s%s%s%s(fetch_etf_holdings_daily at 09:00 AM ET weekdays, "
+        "APScheduler started: %s%s%s%s%s%s(fetch_etf_holdings_daily at 09:00 AM ET weekdays, "
         "generate_pre_market_report at 09:01 AM ET weekdays, "
         "dedupe_pff_etf_holdings_weekdays at 10:15 AM ET weekdays, "
         "purge_job_logs_daily at 02:00 AM, freshness_monitor_market every 15 min "
@@ -1375,6 +1449,7 @@ def start_scheduler() -> None:
         qol_job,
         email_job,
         twitter_job,
+        discord_job,
     )
 
 

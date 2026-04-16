@@ -2822,6 +2822,7 @@ _SCHEDULER_JOB_TO_LOG_NAME: dict[str, str] = {
     "run_stocksorters_daily": "run_stocksorters",
     "run_stocksorters_market_hours": "run_stocksorters",
     "post_twitter_alerts": "post_twitter_alerts",
+    "generate_pre_market_report": "generate_pre_market_report",
 }
 
 _CRITICAL_JOB_NAMES = {"price_fetch", "dividend_fetch"}

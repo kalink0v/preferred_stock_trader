@@ -79,6 +79,12 @@ class Settings(BaseSettings):
 
     discord_webhook_reports: str | None = Field(default=None, alias="DISCORD_WEBHOOK_REPORTS")
     discord_webhook_alerts: str | None = Field(default=None, alias="DISCORD_WEBHOOK_ALERTS")
+    discord_alert_max_lookback_hours: int = Field(
+        default=24, alias="DISCORD_ALERT_MAX_LOOKBACK_HOURS", ge=1, le=168
+    )
+    discord_alert_cron_minute: str = Field(
+        default="*/5", alias="DISCORD_ALERT_CRON_MINUTE"
+    )
     email_from_address: str = Field(
         default="alerts@preferredstocktrader.com", alias="EMAIL_FROM_ADDRESS"
     )
