@@ -1,7 +1,7 @@
 """
 Background job: generate the daily pre-market report.
 
-Runs Mon-Fri at 9:01 AM ET. Queries all data sources already present in the
+Runs Mon-Fri at 7:35 AM ET. Queries all data sources already present in the
 database, builds a structured JSON payload and a markdown narrative, then
 upserts to `pre_market_reports`. Discord and Twitter dispatch are delegated to
 their respective services after the row is persisted.

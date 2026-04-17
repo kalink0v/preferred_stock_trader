@@ -1025,7 +1025,7 @@ async def run_scheduled_stocksorters() -> None:
 
 
 async def run_scheduled_generate_pre_market_report() -> None:
-    """Assemble and persist the daily pre-market report (Mon-Fri 9:01 AM ET)."""
+    """Assemble and persist the daily pre-market report (Mon-Fri 7:35 AM ET)."""
     t0 = _time.monotonic()
     try:
         result = await _with_timeout(generate_pre_market_report(), "generate_pre_market_report")
@@ -1155,10 +1155,10 @@ def start_scheduler() -> None:
         max_instances=1,
         misfire_grace_time=600,
     )
-    # Pre-market report: Mon-Fri at 9:01 AM ET (after ETF holdings and earnings fetch).
+    # Pre-market report: Mon-Fri at 7:35 AM ET (after dividends/earnings fetch at 7:00/7:30).
     _scheduler.add_job(
         run_scheduled_generate_pre_market_report,
-        trigger=CronTrigger(day_of_week="mon-fri", hour=9, minute=1, timezone=EASTERN_TZ),
+        trigger=CronTrigger(day_of_week="mon-fri", hour=7, minute=35, timezone=EASTERN_TZ),
         id="generate_pre_market_report",
         replace_existing=True,
         coalesce=True,
@@ -1440,7 +1440,7 @@ def start_scheduler() -> None:
     ) if _has_discord_alerts_webhook() else "(Discord alerts disabled — no DISCORD_WEBHOOK_ALERTS) "
     logger.info(
         "APScheduler started: %s%s%s%s%s%s(fetch_etf_holdings_daily at 09:00 AM ET weekdays, "
-        "generate_pre_market_report at 09:01 AM ET weekdays, "
+        "generate_pre_market_report at 07:35 AM ET weekdays, "
         "dedupe_pff_etf_holdings_weekdays at 10:15 AM ET weekdays, "
         "purge_job_logs_daily at 02:00 AM, freshness_monitor_market every 15 min "
         "Mon-Fri 9AM-4PM ET, freshness_monitor_hourly at :00 hourly.)",
