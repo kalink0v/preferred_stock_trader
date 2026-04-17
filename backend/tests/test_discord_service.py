@@ -6,8 +6,8 @@ Covers:
 - post_alert_embed no-ops when DISCORD_WEBHOOK_ALERTS is absent
 - _build_report_embed: no 'description' key (Phase 7), all six always-on
   fields present, conditional news/SEC fields only appear when populated
-- _build_news_alert_embed / _build_sec_alert_embed: no 'Link' field (Phase 7),
-  'Category' field retained
+- _build_news_alert_embed / _build_sec_alert_embed: optional Analysis / Source /
+  Filing link fields when URLs are present; no legacy 'Link' field name
 - post_alert_embed("other") returns False immediately
 - _fmt_econ_value formatting (large/medium/small numbers and None)
 - _post: success on 200/204, warning+False on other status, False on HTTP error
@@ -230,6 +230,72 @@ class TestBuildSecAlertEmbed:
     def test_tickers_in_description(self):
         embed = _build_sec_alert_embed(_sample_sec_item())
         assert "`ACME-A`" in embed["description"]
+
+
+class TestNewsAlertEmbedLinks:
+    def test_includes_analysis_and_source_fields(self):
+        item = {
+            "id": 1,
+            "headline": "Test headline",
+            "affected_preferred_tickers": ["ACME-A"],
+            "impact_category": "redemption_notice",
+            "detail_url": "https://app.example/news/1",
+            "source_url": "https://wire.example/article",
+        }
+        embed = _build_news_alert_embed(item)
+        names = [f["name"] for f in embed["fields"]]
+        assert "Analysis" in names
+        assert "Source" in names
+        analysis = next(f for f in embed["fields"] if f["name"] == "Analysis")
+        source = next(f for f in embed["fields"] if f["name"] == "Source")
+        assert analysis["value"] == "[Open in app](https://app.example/news/1)"
+        assert source["value"] == "[Original article](https://wire.example/article)"
+
+    def test_sec_includes_analysis_and_filing_fields(self):
+        item = {
+            "id": 7,
+            "symbol": "ACME",
+            "form_type": "8-K",
+            "headline": "SEC headline",
+            "affected_preferred_tickers": ["ACME-A"],
+            "impact_category": "redemption_notice",
+            "detail_url": "https://app.example/sec/7",
+            "filing_url": "https://www.sec.gov/Archives/edgar/foo.htm",
+        }
+        embed = _build_sec_alert_embed(item)
+        names = [f["name"] for f in embed["fields"]]
+        assert "Analysis" in names
+        assert "Filing" in names
+        analysis = next(f for f in embed["fields"] if f["name"] == "Analysis")
+        filing = next(f for f in embed["fields"] if f["name"] == "Filing")
+        assert analysis["value"] == "[Open in app](https://app.example/sec/7)"
+        assert filing["value"] == "[View on EDGAR](https://www.sec.gov/Archives/edgar/foo.htm)"
+
+    def test_no_extra_link_fields_when_urls_absent(self):
+        item = {
+            "id": 1,
+            "headline": "Test",
+            "affected_preferred_tickers": [],
+            "impact_category": None,
+        }
+        embed_news = _build_news_alert_embed(item)
+        names_news = [f["name"] for f in embed_news["fields"]]
+        assert "Analysis" not in names_news
+        assert "Source" not in names_news
+        assert "Category" in names_news
+
+        sec_item = {
+            "id": 2,
+            "symbol": "X",
+            "form_type": "8-K",
+            "headline": "H",
+            "affected_preferred_tickers": [],
+            "impact_category": None,
+        }
+        embed_sec = _build_sec_alert_embed(sec_item)
+        names_sec = [f["name"] for f in embed_sec["fields"]]
+        assert "Analysis" not in names_sec
+        assert "Filing" not in names_sec
 
 
 # ---------------------------------------------------------------------------

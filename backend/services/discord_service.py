@@ -205,6 +205,10 @@ def _build_report_embed(report: dict[str, Any]) -> dict:
     }
 
 
+def _truncate_url(url: str, max_len: int = 500) -> str:
+    return url[:max_len] if len(url) > max_len else url
+
+
 def _build_news_alert_embed(item: dict[str, Any]) -> dict:
     """Build a compact Discord embed for a high-impact news alert."""
     headline = (item.get("headline") or "")[:256]
@@ -213,13 +217,27 @@ def _build_news_alert_embed(item: dict[str, Any]) -> dict:
 
     ticker_str = " ".join(f"`{t}`" for t in tickers[:8]) if tickers else "_No tickers_"
 
+    fields: list[dict[str, Any]] = [
+        {"name": "Category", "value": category or "_unclassified_", "inline": True},
+    ]
+    detail_url = item.get("detail_url")
+    if detail_url:
+        du = _truncate_url(str(detail_url))
+        fields.append(
+            {"name": "Analysis", "value": f"[Open in app]({du})", "inline": True}
+        )
+    source_url = item.get("source_url")
+    if source_url:
+        su = _truncate_url(str(source_url))
+        fields.append(
+            {"name": "Source", "value": f"[Original article]({su})", "inline": True}
+        )
+
     return {
         "title": "🔴 High-Impact News Alert",
         "description": f"**{headline}**\n\n{ticker_str}",
         "color": _DISCORD_COLOR_GOLD,
-        "fields": [
-            {"name": "Category", "value": category or "_unclassified_", "inline": True},
-        ],
+        "fields": fields,
         "footer": {"text": "Preferred Stock Trader • News Alert"},
     }
 
@@ -234,13 +252,27 @@ def _build_sec_alert_embed(item: dict[str, Any]) -> dict:
 
     ticker_str = " ".join(f"`{t}`" for t in tickers[:8]) if tickers else "_No tickers_"
 
+    fields: list[dict[str, Any]] = [
+        {"name": "Category", "value": category or "_unclassified_", "inline": True},
+    ]
+    detail_url = item.get("detail_url")
+    if detail_url:
+        du = _truncate_url(str(detail_url))
+        fields.append(
+            {"name": "Analysis", "value": f"[Open in app]({du})", "inline": True}
+        )
+    filing_url = item.get("filing_url")
+    if filing_url:
+        fu = _truncate_url(str(filing_url))
+        fields.append(
+            {"name": "Filing", "value": f"[View on EDGAR]({fu})", "inline": True}
+        )
+
     return {
         "title": f"📁 SEC Filing Alert — {symbol} ({form_type})",
         "description": f"**{headline}**\n\n{ticker_str}",
         "color": _DISCORD_COLOR_ORANGE,
-        "fields": [
-            {"name": "Category", "value": category or "_unclassified_", "inline": True},
-        ],
+        "fields": fields,
         "footer": {"text": "Preferred Stock Trader • SEC Alert"},
     }
 

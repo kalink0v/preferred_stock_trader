@@ -139,6 +139,7 @@ def _fake_news(article_id: int = 42, impact_level: str = "high"):
         impact_category="redemption_notice",
         affected_preferred_tickers=["ACME-A"],
         tagged_symbols=["ACME"],
+        source_url="https://example.com/article",
     )
 
 
@@ -151,6 +152,7 @@ def _fake_sec(sec_id: int = 7, impact_level: str = "high"):
         impact_category="redemption_notice",
         impact_reason="ACME redemption announcement",
         affected_preferred_tickers=["ACME-A"],
+        filing_url="https://www.sec.gov/edgar/foo.htm",
     )
 
 
@@ -223,7 +225,11 @@ class TestDispatchOutcomes:
         assert _reset_discord_service.post_alert_embed.await_count == 1
         call_args = _reset_discord_service.calls[0]
         assert call_args[0] == "news"
-        assert call_args[1]["id"] == 42
+        payload = call_args[1]
+        assert payload["id"] == 42
+        assert payload["detail_url"].startswith(discord_job.settings.app_url.rstrip("/"))
+        assert payload["detail_url"].endswith("/news/42")
+        assert payload["source_url"] == "https://example.com/article"
 
     def test_sec_sent_path_passes_sec_payload(self, monkeypatch, _reset_discord_service):
         session = _FakeSession(get_result=_fake_sec())
@@ -242,6 +248,9 @@ class TestDispatchOutcomes:
         assert payload["symbol"] == "ACME"
         assert payload["form_type"] == "8-K"
         assert payload["id"] == 7
+        assert payload["detail_url"].startswith(discord_job.settings.app_url.rstrip("/"))
+        assert payload["detail_url"].endswith("/sec/7")
+        assert payload["filing_url"] == "https://www.sec.gov/edgar/foo.htm"
 
     def test_failed_path_writes_failed_log_row_when_post_raises(self, monkeypatch):
         failing = _FakeDiscordService(raises=RuntimeError("5xx from discord"))

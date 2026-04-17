@@ -4,7 +4,8 @@ Unit tests for TwitterService.
 Covers:
 - post_morning_report_tweet: no-op when credentials absent
 - Composed body ≤ 280 characters
-- Cash-tagged tickers ($SYM) present for ex-div and earnings
+- At most one cashtag ($SYM) in the whole body; ex-div and earnings follow the
+  one-cashtag rule (earnings plain when ex-div is present)
 - No 'https://' URL in the body (Phase 7)
 - BMO/AMC badges derived from timing strings
 - Economic events count line included
@@ -136,23 +137,64 @@ class TestMorningReportTweetContent:
 
     def test_cash_tagged_ex_div_symbols(self):
         text = self._compose(ex_div=[{"symbol": "NEEPM"}, {"symbol": "BAC-L"}])
+        assert text.count("$") == 1
         assert "$NEEPM" in text
-        assert "$BAC-L" in text
+        assert "$BAC-L" not in text
+        assert "BAC-L" in text
+
+    def test_only_first_ex_div_ticker_is_cashtag(self):
+        text = self._compose(ex_div=[{"symbol": "A"}, {"symbol": "B"}])
+        assert text.count("$") == 1
+        assert "$A" in text
+        assert "$B" not in text
+        assert " B" in text
+
+    def test_earnings_are_plain_when_ex_div_present(self):
+        text = self._compose(
+            ex_div=[{"symbol": "SB"}],
+            earnings=[{"symbol": "X"}, {"symbol": "Y"}],
+        )
+        assert text.count("$") == 1
+        assert "$SB" in text
+        assert "$X" not in text
+        assert "$Y" not in text
+
+    def test_earnings_first_cashtag_when_no_ex_div(self):
+        text = self._compose(
+            ex_div=[],
+            earnings=[{"symbol": "X"}, {"symbol": "Y"}],
+        )
+        assert text.count("$") == 1
+        assert "$X" in text
+        assert "$Y" not in text
+        assert " Y" in text
 
     def test_cash_tagged_earnings_symbols(self):
-        text = self._compose(earnings=[{"symbol": "JPM", "timing": "Pre-Market"}])
+        text = self._compose(
+            ex_div=[],
+            earnings=[{"symbol": "JPM", "timing": "Pre-Market"}],
+        )
         assert "$JPM" in text
 
     def test_bmo_badge_for_pre_market(self):
-        text = self._compose(earnings=[{"symbol": "JPM", "timing": "Pre-Market"}])
+        text = self._compose(
+            ex_div=[],
+            earnings=[{"symbol": "JPM", "timing": "Pre-Market"}],
+        )
         assert "[BMO]" in text
 
     def test_amc_badge_for_after_hours(self):
-        text = self._compose(earnings=[{"symbol": "MSFT", "timing": "After-Hours"}])
+        text = self._compose(
+            ex_div=[],
+            earnings=[{"symbol": "MSFT", "timing": "After-Hours"}],
+        )
         assert "[AMC]" in text
 
     def test_no_badge_for_unknown_timing(self):
-        text = self._compose(earnings=[{"symbol": "X", "timing": None}])
+        text = self._compose(
+            ex_div=[],
+            earnings=[{"symbol": "X", "timing": None}],
+        )
         assert "[BMO]" not in text
         assert "[AMC]" not in text
 

@@ -1,6 +1,6 @@
 # Environment Variable Reference
 
-> Last updated: April 2026 (**Discord:** **`DISCORD_WEBHOOK_REPORTS`** for daily **`generate_pre_market_report`** embed; **`DISCORD_WEBHOOK_ALERTS`** + **`post_discord_alerts`** for high-impact news/SEC (hybrid trigger + 5‑min safety-net; **`discord_post_log`** dedupe); Twitter/X optional vars for **`post_twitter_alerts`**; JWT TTL notes; **`POST /api/auth/refresh`** returns **`subscription_tier`** / **`subscription_valid_until`** for NextAuth JWT sync; frontend refresh remains NextAuth-callback-only)
+> Last updated: April 2026 (**Discord:** **`DISCORD_WEBHOOK_REPORTS`** for daily **`generate_pre_market_report`** embed; **`DISCORD_WEBHOOK_ALERTS`** + **`post_discord_alerts`** for high-impact news/SEC (hybrid trigger + 5‑min safety-net; **`discord_post_log`** dedupe; alert embeds include **Analysis** / **Source** / **Filing** link fields when URLs are in the payload); Twitter/X optional vars for **`post_twitter_alerts`** (**one `$` cashtag** per alert tweet; morning report tweet URL-free); JWT TTL notes; **`POST /api/auth/refresh`** returns **`subscription_tier`** / **`subscription_valid_until`** for NextAuth JWT sync; frontend refresh remains NextAuth-callback-only)
 
 Every environment variable used by the backend and frontend, with descriptions, required/optional status, and example values.
 
@@ -40,7 +40,7 @@ When these are not set, the email system operates in log-only mode (emails are l
 | `RESEND_API_KEY` | *(none)* | Resend API key for sending emails |
 | `EMAIL_FROM_ADDRESS` | `alerts@preferredstocktrader.com` | Sender email address |
 | `EMAIL_FROM_NAME` | `Preferred Stock Trader` | Sender display name |
-| `APP_URL` | `http://localhost:3000` | Public app URL used in email links (unsubscribe, verify, reset) and other server-generated URLs. The daily **`post_morning_report_tweet`** does **not** append a blog or detail link (text-only summary). |
+| `APP_URL` | `http://localhost:3000` | Public app URL used in email links (unsubscribe, verify, reset), **high-impact X alert** `Analysis:` links (`/news/{id}`, `/sec/{id}`), and **Discord alert** embed **Analysis** fields. The daily **`post_morning_report_tweet`** does **not** include `http(s)` URLs (text-only summary). |
 
 **Contact form (`POST /api/contact`):** Uses the same **`EmailService`** / Resend configuration as auth and alert emails. Submissions are delivered to **`kalinko@preferredstocktrader.com`** with **`Reply-To`** set to the visitor (implemented in `backend/routers/contact.py`). The frontend **`/contact`** page calls this endpoint via **`NEXT_PUBLIC_API_URL`**. Ensure **`email-validator`** is installed (`pip install -r requirements.txt`); it is required for Pydantic **`EmailStr`** validation on the contact request body.
 
@@ -58,7 +58,7 @@ When **any** of these are missing or empty, the **`post_twitter_alerts`** schedu
 | `TWITTER_POST_MAX_LOOKBACK_HOURS` | `24` | Safety-net poller lookback. The poller only considers high-impact rows classified within this many hours. Range 1–168 (1h–7d). Keep ≥ the longest expected outage so the poller can still catch up. |
 | `TWITTER_POST_CRON_MINUTE` | `*/10` | APScheduler cron-minute expression for the safety-net poller. Classifier triggers dispatch sub-second in the happy path; this run is the backstop. Use standard cron syntax (`*/N`, `5,15,25,...`). |
 
-**Runtime:** `backend/services/twitter_service.py` builds **`tweepy.Client`** from these values. `post_tweet` wraps the synchronous `create_tweet` call in `asyncio.to_thread` so the dispatcher fired from classifier jobs never stalls the FastAPI event loop. High-impact classified news and SEC rows are deduplicated in **`twitter_post_log`** (unique **`event_type`** + **`event_id`**); the unique constraint also resolves trigger-vs-poller races at commit time. See **`docs/JOBS_AND_SERVICES.md`** for the full hybrid dispatcher / poller design.
+**Runtime:** `backend/services/twitter_service.py` builds **`tweepy.Client`** from these values. `post_tweet` wraps the synchronous `create_tweet` call in `asyncio.to_thread` so the dispatcher fired from classifier jobs never stalls the FastAPI event loop. High-impact classified news and SEC rows are deduplicated in **`twitter_post_log`** (unique **`event_type`** + **`event_id`**); the unique constraint also resolves trigger-vs-poller races at commit time. Alert tweets from **`jobs/post_twitter_alerts.py`** format **at most one `$` cashtag** per body (X Basic); the morning summary tweet remains URL-free. See **`docs/JOBS_AND_SERVICES.md`** for the full hybrid dispatcher / poller design.
 
 ### Optional -- Discord (pre-market report + high-impact alerts)
 
@@ -73,7 +73,7 @@ When a webhook URL is absent or empty, the corresponding **`DiscordService`** me
 | `DISCORD_ALERT_MAX_LOOKBACK_HOURS` | `24` | Safety-net poller lookback for Discord: only considers high-impact rows with `classified_at` within this window and not yet in **`discord_post_log`**. Range 1–168 (1h–7d). |
 | `DISCORD_ALERT_CRON_MINUTE` | `*/5` | APScheduler cron-minute expression (Eastern tz) for **`post_discord_alerts`**. Classifier **`schedule_discord_dispatch`** is the real-time path; this run is the backstop. Same syntax as **`TWITTER_POST_CRON_MINUTE`**. |
 
-**Runtime:** `httpx.AsyncClient` POSTs JSON `{"embeds": […]}` to Discord. Treat URLs as secrets (full write access to the channel). Dedupe and trigger-vs-poller races are handled by **`discord_post_log`** (`UniqueConstraint` on **`event_type`** + **`event_id`**, same pattern as **`twitter_post_log`**). See **`docs/JOBS_AND_SERVICES.md`** for schedules and hybrid dispatcher design.
+**Runtime:** `httpx.AsyncClient` POSTs JSON `{"embeds": […]}` to Discord. High-impact alert embeds include **Analysis** (in-app detail) and **Source** / **Filing** (external) link fields when **`APP_URL`** and row URLs are present (`backend/jobs/post_discord_alerts.py` → **`discord_service.post_alert_embed`**). Treat webhook URLs as secrets (full write access to the channel). Dedupe and trigger-vs-poller races are handled by **`discord_post_log`** (`UniqueConstraint` on **`event_type`** + **`event_id`**, same pattern as **`twitter_post_log`**). See **`docs/JOBS_AND_SERVICES.md`** for schedules and hybrid dispatcher design.
 
 ### Optional -- Stripe Billing
 

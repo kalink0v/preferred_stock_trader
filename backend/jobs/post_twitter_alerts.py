@@ -40,6 +40,19 @@ logger = logging.getLogger(__name__)
 _MAX_TWEET_LENGTH = 280
 
 
+def _format_tickers_one_cashtag(primary: str | None, rest: list[str]) -> str:
+    tokens: list[str] = []
+    seen: set[str] = set()
+    if primary:
+        tokens.append(f"${primary}")
+        seen.add(primary)
+    for t in rest:
+        if t and t not in seen:
+            tokens.append(t)
+            seen.add(t)
+    return " ".join(tokens).strip()
+
+
 @dataclass
 class TwitterJobResult:
     news_events: int = 0
@@ -52,81 +65,86 @@ class TwitterJobResult:
 
 
 # ---------------------------------------------------------------------------
-# Tweet formatters (unchanged)
+# Tweet formatters (one X cashtag per tweet)
 # ---------------------------------------------------------------------------
 
 def _build_news_tweet(article: NewsArticle) -> str:
     app_url = settings.app_url.rstrip("/")
     detail_url = f"{app_url}/news/{article.id}"
 
-    preferred = article.affected_preferred_tickers or []
-    common_candidates = [
-        s for s in (article.tagged_symbols or [])
-        if s not in preferred
+    preferred = list(article.affected_preferred_tickers or [])
+    common = [s for s in (article.tagged_symbols or []) if s not in preferred]
+    primary = common[0] if common else (preferred[0] if preferred else None)
+    rest = [
+        *[s for s in common if s != primary],
+        *[p for p in preferred if p != primary],
     ]
-
-    preferred_str = " ".join(f"${t}" for t in preferred)
-    common_str = " ".join(f"${t}" for t in common_candidates)
-    ticker_str = f"{common_str} {preferred_str}".strip()
 
     headline = (article.headline or "")[:120]
 
-    base = (
-        f"🔴 HIGH IMPACT: {headline}\n\n"
-        f"{ticker_str}\n\n"
-        f"Analysis: {detail_url}\n\n"
-        "#PreferredStocks #Investing"
-    )
-
-    if len(base) <= _MAX_TWEET_LENGTH:
-        return base
-
-    while ticker_str and len(base) > _MAX_TWEET_LENGTH:
-        parts = ticker_str.rsplit(" ", 1)
-        ticker_str = parts[0] if len(parts) > 1 else ""
-        base = (
+    def _compose(ticker_str: str) -> str:
+        return (
             f"🔴 HIGH IMPACT: {headline}\n\n"
             f"{ticker_str}\n\n"
             f"Analysis: {detail_url}\n\n"
             "#PreferredStocks #Investing"
-        ).strip()
+        )
 
-    return base[:_MAX_TWEET_LENGTH]
+    rest_work = list(rest)
+    prim: str | None = primary
+
+    while True:
+        ticker_str = _format_tickers_one_cashtag(prim, rest_work)
+        base = _compose(ticker_str)
+        if len(base) <= _MAX_TWEET_LENGTH:
+            return base
+        if rest_work:
+            rest_work.pop()
+        elif prim:
+            prim = None
+        else:
+            break
+
+    ticker_str = _format_tickers_one_cashtag(prim, rest_work)
+    return _compose(ticker_str)[:_MAX_TWEET_LENGTH]
 
 
 def _build_sec_tweet(filing: SecFilingClassification) -> str:
     app_url = settings.app_url.rstrip("/")
     detail_url = f"{app_url}/sec/{filing.id}"
 
-    preferred = filing.affected_preferred_tickers or []
-    symbol_cashtag = f"${filing.symbol}" if filing.symbol else ""
-    preferred_str = " ".join(f"${t}" for t in preferred)
-    ticker_str = f"{symbol_cashtag} {preferred_str}".strip()
+    primary = filing.symbol or None
+    preferred = list(filing.affected_preferred_tickers or [])
+    rest = [p for p in preferred if p != primary]
 
     form_type = filing.form_type or "Filing"
     category = filing.impact_category or ""
 
-    base = (
-        f"🔴 SEC {form_type} HIGH IMPACT: {filing.symbol} — {category}\n\n"
-        f"{ticker_str}\n\n"
-        f"Analysis: {detail_url}\n\n"
-        "#PreferredStocks #SEC"
-    )
-
-    if len(base) <= _MAX_TWEET_LENGTH:
-        return base
-
-    while ticker_str and len(base) > _MAX_TWEET_LENGTH:
-        parts = ticker_str.rsplit(" ", 1)
-        ticker_str = parts[0] if len(parts) > 1 else ""
-        base = (
+    def _compose(ticker_str: str) -> str:
+        return (
             f"🔴 SEC {form_type} HIGH IMPACT: {filing.symbol} — {category}\n\n"
             f"{ticker_str}\n\n"
             f"Analysis: {detail_url}\n\n"
             "#PreferredStocks #SEC"
-        ).strip()
+        )
 
-    return base[:_MAX_TWEET_LENGTH]
+    rest_work = list(rest)
+    prim: str | None = primary
+
+    while True:
+        ticker_str = _format_tickers_one_cashtag(prim, rest_work)
+        base = _compose(ticker_str)
+        if len(base) <= _MAX_TWEET_LENGTH:
+            return base
+        if rest_work:
+            rest_work.pop()
+        elif prim:
+            prim = None
+        else:
+            break
+
+    ticker_str = _format_tickers_one_cashtag(prim, rest_work)
+    return _compose(ticker_str)[:_MAX_TWEET_LENGTH]
 
 
 # ---------------------------------------------------------------------------

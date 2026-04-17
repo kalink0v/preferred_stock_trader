@@ -22,6 +22,15 @@ logger = logging.getLogger(__name__)
 _TWEET_LIMIT = 280
 
 
+def _one_cashtag(symbols: list[str]) -> str:
+    """First symbol gets ``$``, the rest are plain, space-separated."""
+    if not symbols:
+        return ""
+    first, *rest = symbols
+    parts = [f"${first}", *rest]
+    return " ".join(parts)
+
+
 def _has_twitter_credentials() -> bool:
     return all([
         (settings.twitter_api_key or "").strip(),
@@ -80,24 +89,33 @@ class TwitterService:
 
         parts: list[str] = [f"Pre-Market Report 📊 {report_date}"]
 
-        # Ex-div today — tickers only, up to 8
+        # Ex-div today — tickers only, up to 8 (at most one $ cashtag in this section)
         ex_div: list[dict] = report_data.get("ex_div_today", [])
         if ex_div:
-            syms = " ".join(f"${item['symbol']}" for item in ex_div[:8])
+            syms = _one_cashtag([item["symbol"] for item in ex_div[:8]])
             parts.append(f"Ex-div: {syms}")
 
-        # Earnings today — tickers + optional timing badge, up to 6
+        # Earnings today — tickers + optional timing badge, up to 6.
+        # Whole tweet allows only one $ total: if ex-div ran above, earnings are plain;
+        # if no ex-div, only the first earnings symbol gets $.
         earnings: list[dict] = report_data.get("earnings_today", [])
         if earnings:
             ticker_parts: list[str] = []
-            for item in earnings[:6]:
+            earnings_plain = bool(ex_div)
+            for i, item in enumerate(earnings[:6]):
                 timing = item.get("timing") or ""
                 badge = ""
                 if "Pre" in timing:
                     badge = " [BMO]"
                 elif "After" in timing:
                     badge = " [AMC]"
-                ticker_parts.append(f"${item['symbol']}{badge}")
+                token = f"{item['symbol']}{badge}"
+                if earnings_plain:
+                    ticker_parts.append(token)
+                elif i == 0:
+                    ticker_parts.append(f"${item['symbol']}{badge}")
+                else:
+                    ticker_parts.append(token)
             parts.append(f"Earnings: {' '.join(ticker_parts)}")
 
         # Economic events count

@@ -57,6 +57,7 @@ class DiscordAlertsJobResult:
 # ---------------------------------------------------------------------------
 
 def _news_row_to_payload(article: NewsArticle) -> dict[str, Any]:
+    base = settings.app_url.rstrip("/")
     return {
         "id": article.id,
         "headline": article.headline or "",
@@ -64,10 +65,13 @@ def _news_row_to_payload(article: NewsArticle) -> dict[str, Any]:
         "affected_preferred_tickers": article.affected_preferred_tickers or [],
         "impact_category": article.impact_category,
         "category": article.impact_category,
+        "detail_url": f"{base}/news/{article.id}",
+        "source_url": article.source_url,
     }
 
 
 def _sec_row_to_payload(filing: SecFilingClassification) -> dict[str, Any]:
+    base = settings.app_url.rstrip("/")
     return {
         "id": filing.id,
         "headline": filing.impact_reason or f"{filing.symbol} — {filing.form_type or 'Filing'}",
@@ -77,6 +81,8 @@ def _sec_row_to_payload(filing: SecFilingClassification) -> dict[str, Any]:
         "affected_preferred_tickers": filing.affected_preferred_tickers or [],
         "impact_category": filing.impact_category,
         "category": filing.impact_category,
+        "detail_url": f"{base}/sec/{filing.id}",
+        "filing_url": filing.filing_url,
     }
 
 

@@ -26,6 +26,8 @@ from sqlalchemy.exc import IntegrityError
 import jobs.post_twitter_alerts as twitter_job
 from jobs.post_twitter_alerts import (
     TwitterJobResult,
+    _build_news_tweet,
+    _build_sec_tweet,
     dispatch_high_impact_event,
     post_twitter_alerts,
     schedule_dispatch,
@@ -424,6 +426,67 @@ class TestResultDataclass:
         assert r.tweets_skipped_cap == 0
         assert r.tweets_failed == 0
         assert r.errors == []
+
+
+class TestTweetFormatters:
+    """Direct tests for one-cashtag ticker lines in alert tweets."""
+
+    def test_news_common_primary_rest_plain(self, monkeypatch):
+        monkeypatch.setattr(twitter_job.settings, "app_url", "https://app.example", raising=False)
+        article = SimpleNamespace(
+            id=1,
+            headline="Test headline",
+            tagged_symbols=["ACME", "FOO"],
+            affected_preferred_tickers=["ACME-A", "ACME-B"],
+        )
+        tweet = _build_news_tweet(article)
+        assert tweet.count("$") == 1
+        assert "$ACME" in tweet
+        assert "$FOO" not in tweet
+        assert "FOO" in tweet
+        assert "ACME-A" in tweet and "$ACME-A" not in tweet
+
+    def test_news_preferred_only_primary_rest_plain(self, monkeypatch):
+        monkeypatch.setattr(twitter_job.settings, "app_url", "https://app.example", raising=False)
+        article = SimpleNamespace(
+            id=2,
+            headline="Test",
+            tagged_symbols=["ACME-A", "ACME-B"],
+            affected_preferred_tickers=["ACME-A", "ACME-B"],
+        )
+        tweet = _build_news_tweet(article)
+        assert tweet.count("$") == 1
+        assert "$ACME-A" in tweet
+        assert "$ACME-B" not in tweet
+        assert "ACME-B" in tweet
+
+    def test_sec_symbol_primary_preferred_plain(self, monkeypatch):
+        monkeypatch.setattr(twitter_job.settings, "app_url", "https://app.example", raising=False)
+        filing = SimpleNamespace(
+            id=3,
+            symbol="ACME",
+            form_type="8-K",
+            impact_category="redemption_notice",
+            affected_preferred_tickers=["ACME-A", "ACME-B"],
+        )
+        tweet = _build_sec_tweet(filing)
+        assert tweet.count("$") == 1
+        assert "$ACME" in tweet
+        assert "$ACME-A" not in tweet
+        assert "ACME-A" in tweet
+
+    def test_many_tickers_still_one_cashtag_and_under_limit(self, monkeypatch):
+        monkeypatch.setattr(twitter_job.settings, "app_url", "https://a.co", raising=False)
+        prefs = [f"P{i:02d}" for i in range(30)]
+        article = SimpleNamespace(
+            id=99,
+            headline="X",
+            tagged_symbols=[],
+            affected_preferred_tickers=prefs,
+        )
+        tweet = _build_news_tweet(article)
+        assert tweet.count("$") == 1
+        assert len(tweet) <= 280
 
 
 class TestSchedulerWiring:
