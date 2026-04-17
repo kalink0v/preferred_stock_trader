@@ -9,7 +9,7 @@ Uniqueness is enforced by filing_url (the SEC EDGAR document URL).
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Index, Integer, String, Text, func
+from sqlalchemy import Column, DateTime, Index, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -25,12 +25,24 @@ class SecFilingClassification(Base):
         Index("ix_sec_filing_cls_impact_level", "impact_level"),
         Index("ix_sec_filing_cls_classified_at", "classified_at"),
         Index("ix_sec_filing_cls_filing_url", "filing_url", unique=True),
+        # Canonical SEC accession number — the real dedupe key. Partial unique
+        # index so legacy rows with NULL accession (unparseable URLs) coexist.
+        Index(
+            "ix_sec_filing_cls_accession",
+            "accession_number",
+            unique=True,
+            postgresql_where=Column("accession_number").isnot(None),
+        ),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
 
     # Unique identifier for the filing
     filing_url: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+
+    # Canonical SEC accession number, e.g. "0001040971-26-000056". Nullable for
+    # legacy rows ingested before we stored it and for URLs we couldn't parse.
+    accession_number: Mapped[str | None] = mapped_column(String(25), nullable=True)
 
     # FMP query symbol (typically parent common; may be preferred when no common is linked)
     symbol: Mapped[str] = mapped_column(String(20), nullable=False)

@@ -130,6 +130,15 @@ def _make_fake_session_maker(known_ciks: dict, known_urls: set):
         def scalars(self):
             return self
 
+        def scalar_one_or_none(self):
+            """Support ``.returning(...).scalar_one_or_none()`` on the upsert."""
+            if not self._rows:
+                return 1  # fake inserted id so alert dispatch paths exercise
+            first = self._rows[0]
+            if isinstance(first, tuple):
+                return first[0]
+            return first
+
     class _FakeSession:
         def __init__(self, rows):
             self._rows = rows
@@ -149,12 +158,20 @@ def _make_fake_session_maker(known_ciks: dict, known_urls: set):
         async def __aexit__(self, *args):
             pass
 
-    # Build rows for CIK query
+    # Build rows for CIK query. Support either 2-tuple (sym, name) values
+    # (legacy — treated as preferred with no common) or 3-tuple
+    # (sym, common, name) for the new common-preferred resolution.
     cik_rows = []
-    for cik, (sym, name) in known_ciks.items():
+    for cik, value in known_ciks.items():
         row = MagicMock()
         row.cik = cik
+        if len(value) == 3:
+            sym, common, name = value
+        else:
+            sym, name = value
+            common = None
         row.symbol = sym
+        row.common_stock_symbol = common
         row.company_name = name
         cik_rows.append(row)
 
@@ -163,6 +180,9 @@ def _make_fake_session_maker(known_ciks: dict, known_urls: set):
 
     sessions = [
         _FakeSession(cik_rows),
+        # The url+accession existence check happens in a single session; the
+        # fake session returns its rows on the first execute and empties out
+        # on subsequent calls, which matches "URL match, no accession match".
         _FakeSession(url_rows),
         _FakeSession([]),  # upsert session
     ]
@@ -281,6 +301,116 @@ class TestPollEdgarRss:
         assert result.entries_skipped_existing == 1
         assert result.filings_classified == 0
         classify_mock.assert_not_called()
+
+    def test_known_accession_is_skipped(self) -> None:
+        """A filing whose accession_number already exists (e.g. ingested via
+        the FMP ``classify_sec_filings`` path with a different URL shape) is
+        not re-classified. This is the core defence against duplicate LLM
+        calls for the same SEC filing."""
+        known_ciks = {"1234567": ("ACME", "Acme Preferred Corp")}
+
+        # Accession parsed from the Atom URL in the fixture.
+        entries = _parse_atom_feed_entries(_ATOM_XML_TEMPLATE)
+        acme_entry = entries[0]
+        from services.edgar_accession import extract_accession_number
+
+        acme_accession = extract_accession_number(acme_entry.filing_url)
+        assert acme_accession, "Fixture URL must have a parseable accession"
+
+        # Custom fake sessions: first returns CIKs, second returns no URL
+        # match but DOES return the accession as already known.
+        class _Res:
+            def __init__(self, rows):
+                self._rows = rows
+
+            def all(self):
+                return self._rows
+
+            def scalar_one_or_none(self):
+                return None
+
+            def scalars(self):
+                return self
+
+        class _Sess:
+            def __init__(self, script):
+                self._script = list(script)
+
+            async def execute(self, stmt):
+                return _Res(self._script.pop(0) if self._script else [])
+
+            async def commit(self):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                pass
+
+        # Session 1: CIK query returns one row
+        cik_row = MagicMock()
+        cik_row.cik = "1234567"
+        cik_row.symbol = "ACME"
+        cik_row.common_stock_symbol = None
+        cik_row.company_name = "Acme Preferred Corp"
+
+        # Session 2: url query returns [] but accession query returns the
+        # known accession tuple. The fake session drains its script per call.
+        scripted_sessions = iter([
+            _Sess([[cik_row]]),
+            _Sess([[], [(acme_accession,)]]),
+        ])
+
+        class _Maker:
+            def __call__(self):
+                return next(scripted_sessions)
+
+        http_client = self._make_http_client(_ATOM_XML_TEMPLATE)
+        classify_mock = AsyncMock(return_value=_StubClassifyResult())
+
+        with patch("jobs.poll_edgar_rss.classify_filing", new=classify_mock):
+            result: PollEdgarRssResult = _run(
+                poll_edgar_rss(
+                    session_maker=_Maker(),
+                    http_client=http_client,
+                )
+            )
+
+        assert result.entries_skipped_existing == 1
+        assert result.filings_classified == 0
+        classify_mock.assert_not_called()
+
+    def test_common_ticker_preferred_over_preferred_symbol(self) -> None:
+        """When a matched Security has ``common_stock_symbol`` set, the
+        classification row should be stored under the common ticker (not the
+        preferred symbol). This keeps the RSS path aligned with the FMP path
+        so the accession upsert collapses them to one row."""
+        # Preferred SLGPI with common_stock_symbol=SLG for CIK 1234567.
+        known_ciks = {"1234567": ("SLGPI", "SLG", "SL Green Realty Corp")}
+        known_urls: set[str] = set()
+
+        session_maker = _make_fake_session_maker(known_ciks, known_urls)
+        http_client = self._make_http_client(_ATOM_XML_TEMPLATE)
+
+        captured: dict = {}
+
+        async def _spy_classify(**kwargs):
+            captured.update(kwargs)
+            return _StubClassifyResult(impact_level="low")
+
+        with patch("jobs.poll_edgar_rss.classify_filing", new=_spy_classify):
+            result: PollEdgarRssResult = _run(
+                poll_edgar_rss(
+                    session_maker=session_maker,
+                    http_client=http_client,
+                )
+            )
+
+        assert result.filings_classified == 1
+        assert captured.get("symbol") == "SLG", (
+            f"Expected common ticker SLG in classify_filing call, got {captured.get('symbol')!r}"
+        )
 
     def test_no_known_ciks_returns_early(self) -> None:
         """When no CIKs are in the DB, the job returns without fetching feeds."""

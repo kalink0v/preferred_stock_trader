@@ -27,6 +27,7 @@ from jobs.fmp_parent_symbols import load_fmp_query_symbols
 from jobs.post_discord_alerts import schedule_discord_dispatch
 from jobs.post_twitter_alerts import schedule_dispatch
 from models.sec_filing_classification import SecFilingClassification
+from services.edgar_accession import extract_accession_number
 from services.fmp_service import FMPService, FMPServiceError
 from services.llm_classifier import LLMTransientError, classify_sec_filing
 from services.sec_filing_classifier import classify_filing
@@ -149,15 +150,27 @@ async def classify_recent_sec_filings(
         lookback_days,
     )
 
-    # Load already-classified filing URLs to skip them
+    # Load already-classified filings to skip them. We key on both filing_url
+    # (legacy rows) and accession_number (canonical dedupe key shared with the
+    # RSS poller) so a filing already ingested via EDGAR Atom won't cost us a
+    # second LLM call here.
     async with session_maker() as session:
         existing = await session.execute(
-            select(SecFilingClassification.filing_url)
+            select(
+                SecFilingClassification.filing_url,
+                SecFilingClassification.accession_number,
+            )
             .where(SecFilingClassification.classified_at >= datetime(
                 from_date.year, from_date.month, from_date.day, tzinfo=timezone.utc
             ))
         )
-        known_urls: set[str] = {row[0] for row in existing.all()}
+        known_urls: set[str] = set()
+        known_accessions: set[str] = set()
+        for row in existing.all():
+            if row.filing_url:
+                known_urls.add(row.filing_url)
+            if row.accession_number:
+                known_accessions.add(row.accession_number)
 
     # ── Fetch all filings concurrently (FMP is sync/blocking → use thread pool) ─
     # Run up to _FETCH_CONCURRENCY symbols in parallel to cut the FMP fetch phase
@@ -207,6 +220,12 @@ async def classify_recent_sec_filings(
             logger.debug("classify_sec_filings: skipping %s %s (noise form type)", sym, actual_form)
             continue
         if url in known_urls:
+            result.filings_skipped_existing += 1
+            continue
+        acc = extract_accession_number(url)
+        if acc and acc in known_accessions:
+            # Already ingested via the RSS poller (different URL shape).
+            # Skip the LLM call — the existing row is authoritative.
             result.filings_skipped_existing += 1
             continue
         classifiable_tuples.append((sym, form_type, actual_form, filing))
@@ -284,9 +303,18 @@ async def classify_recent_sec_filings(
                         logger.warning("classify_sec_filings: post-rule summary LLM failed for %s: %s", sym, exc)
 
                 content_to_cache = cls.filing_content if cls.impact_level in ("high", "medium") else None
+                accession = extract_accession_number(url)
+
+                # Prefer the accession-number conflict target (canonical dedupe
+                # key shared with poll_edgar_rss). Legacy URLs that don't parse
+                # to an accession fall back to the filing_url unique index.
+                conflict_target = (
+                    "accession_number" if accession else "filing_url"
+                )
 
                 stmt = pg_insert(SecFilingClassification).values(
                     filing_url=url,
+                    accession_number=accession,
                     symbol=sym,
                     form_type=actual_form,
                     filing_date=filing_date_str or None,
@@ -306,7 +334,7 @@ async def classify_recent_sec_filings(
                     common_price_impact=cls.common_price_impact or None,
                     preferred_price_impact=cls.preferred_price_impact or None,
                 ).on_conflict_do_update(
-                    index_elements=["filing_url"],
+                    index_elements=[conflict_target],
                     set_={
                         "impact_level": cls.impact_level,
                         "impact_category": cls.impact_category,
@@ -327,6 +355,8 @@ async def classify_recent_sec_filings(
                     await session.commit()
 
                 known_urls.add(url)
+                if accession:
+                    known_accessions.add(accession)
                 result.filings_classified += 1
 
                 if cls.impact_level == "high":

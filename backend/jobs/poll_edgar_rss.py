@@ -28,6 +28,7 @@ from jobs.post_discord_alerts import schedule_discord_dispatch
 from jobs.post_twitter_alerts import schedule_dispatch
 from models.sec_filing_classification import SecFilingClassification
 from models.security import Security
+from services.edgar_accession import extract_accession_number
 from services.llm_classifier import LLMTransientError, classify_sec_filing
 from services.sec_filing_classifier import classify_filing
 
@@ -189,17 +190,36 @@ async def poll_edgar_rss(
         http_client = httpx.AsyncClient(headers=_HEADERS, timeout=20.0)
 
     try:
-        # 1. Load known CIKs → {cik: (symbol, company_name)}
+        # 1. Load known CIKs → {cik: (symbol, company_name)}.
+        #    Prefer the parent common-stock ticker when the matched Security
+        #    row has one, so filings land under e.g. "SLG" instead of "SLGPI".
+        #    This matches jobs.fmp_parent_symbols.effective_fmp_symbol and
+        #    keeps the FMP and RSS paths aligned so the accession upsert
+        #    collapses them to a single row. setdefault makes the first row
+        #    win; the ORDER BY ensures common-linked rows (common_stock_symbol
+        #    NOT NULL) precede preferred-only rows for the same CIK.
         async with session_maker() as session:
             rows = await session.execute(
-                select(Security.cik, Security.symbol, Security.company_name)
+                select(
+                    Security.cik,
+                    Security.symbol,
+                    Security.common_stock_symbol,
+                    Security.company_name,
+                )
                 .where(Security.cik.isnot(None))
+                .order_by(
+                    Security.common_stock_symbol.is_(None),
+                    Security.symbol.asc(),
+                )
             )
-            known_ciks: dict[str, tuple[str, str]] = {
-                str(row.cik): (row.symbol, row.company_name)
-                for row in rows.all()
-                if row.cik
-            }
+            known_ciks: dict[str, tuple[str, str]] = {}
+            for row in rows.all():
+                if not row.cik:
+                    continue
+                effective = (row.common_stock_symbol or row.symbol or "").strip().upper()
+                if not effective:
+                    continue
+                known_ciks.setdefault(str(row.cik), (effective, row.company_name))
 
         if not known_ciks:
             logger.info("poll_edgar_rss: no CIKs in DB — run sync-cik-mappings first.")
@@ -241,16 +261,50 @@ async def poll_edgar_rss(
             )
             return result
 
-        # 4. Skip already-classified URLs
+        # 4. Skip already-classified filings. We look up by both filing_url
+        #    (exact URL match) and accession_number (canonical key shared with
+        #    the FMP-based classify_sec_filings job), so a filing ingested via
+        #    FMP's finalLink URL won't get a second LLM call here just because
+        #    the Atom-index URL string differs.
         matched_urls = {e.filing_url for e in matched_entries}
+        entry_accessions: dict[str, str] = {}
+        for e in matched_entries:
+            acc = extract_accession_number(e.filing_url) or (
+                e.accession_no if "-" in e.accession_no else None
+            )
+            if acc:
+                entry_accessions[e.filing_url] = acc
+
         async with session_maker() as session:
-            existing = await session.execute(
+            existing_urls_res = await session.execute(
                 select(SecFilingClassification.filing_url)
                 .where(SecFilingClassification.filing_url.in_(matched_urls))
             )
-            known_urls: set[str] = {row[0] for row in existing.all()}
+            known_urls: set[str] = {row[0] for row in existing_urls_res.all()}
 
-        new_entries = [e for e in matched_entries if e.filing_url not in known_urls]
+            known_accessions: set[str] = set()
+            if entry_accessions:
+                existing_acc_res = await session.execute(
+                    select(SecFilingClassification.accession_number)
+                    .where(
+                        SecFilingClassification.accession_number.in_(
+                            set(entry_accessions.values())
+                        )
+                    )
+                )
+                known_accessions = {
+                    row[0] for row in existing_acc_res.all() if row[0]
+                }
+
+        def _is_new(entry: EdgarRssEntry) -> bool:
+            if entry.filing_url in known_urls:
+                return False
+            acc = entry_accessions.get(entry.filing_url)
+            if acc and acc in known_accessions:
+                return False
+            return True
+
+        new_entries = [e for e in matched_entries if _is_new(e)]
         result.entries_skipped_existing = len(matched_entries) - len(new_entries)
 
         if not new_entries:
@@ -320,9 +374,15 @@ async def poll_edgar_rss(
                             )
 
                     content_to_cache = cls.filing_content if cls.impact_level in ("high", "medium") else None
+                    accession = entry_accessions.get(entry.filing_url) or extract_accession_number(entry.filing_url)
+
+                    conflict_target = (
+                        "accession_number" if accession else "filing_url"
+                    )
 
                     stmt = pg_insert(SecFilingClassification).values(
                         filing_url=entry.filing_url,
+                        accession_number=accession,
                         symbol=symbol,
                         form_type=entry.form_type,
                         filing_date=entry.filed_at or None,
@@ -342,7 +402,7 @@ async def poll_edgar_rss(
                         common_price_impact=cls.common_price_impact or None,
                         preferred_price_impact=cls.preferred_price_impact or None,
                     ).on_conflict_do_update(
-                        index_elements=["filing_url"],
+                        index_elements=[conflict_target],
                         set_={
                             "impact_level": cls.impact_level,
                             "impact_category": cls.impact_category,
