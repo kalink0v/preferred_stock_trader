@@ -15,7 +15,7 @@ values best-effort. Rows where the accession can't be parsed stay NULL
 handled by the one-shot ``scripts/dedupe_sec_filings.py`` CLI — not here,
 to keep migrations safe.
 
-Revision ID: a1b2c3d4e5f6
+Revision ID: acc7b4c1d2e3
 Revises: f2a3b4c5d6e7
 Create Date: 2026-04-17 20:40:00.000000
 
@@ -25,7 +25,7 @@ from typing import Sequence, Union
 from alembic import op
 import sqlalchemy as sa
 
-revision: str = "a1b2c3d4e5f6"
+revision: str = "acc7b4c1d2e3"
 down_revision: Union[str, Sequence[str], None] = "f2a3b4c5d6e7"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
