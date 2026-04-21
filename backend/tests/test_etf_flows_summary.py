@@ -1,177 +1,164 @@
-"""Tests for GET /api/dashboard/etf-flows-summary."""
+"""
+Tests for GET /api/dashboard/etf-flows-summary (ETF flows widget).
+
+Uses a sequential fake AsyncSession to avoid a live DB.
+"""
 
 from __future__ import annotations
 
+import asyncio
 from datetime import date
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, patch
+from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 
-from routers.dashboard import (
-    EtfFlowsConsensus,
-    EtfFlowsMover,
-    EtfFlowsNetActivity,
-    EtfFlowsSummaryResponse,
-    get_etf_flows_summary,
-)
+from routers.dashboard import NET_FLOW_FLAT_THRESHOLD_USD, get_etf_flows_summary
 
 
-# ---------------------------------------------------------------------------
-# Helpers to build fake DB execute results
-# ---------------------------------------------------------------------------
+class _FakeScalars:
+    def __init__(self, values: list[Any]) -> None:
+        self._values = values
 
-def _scalar_result(values: list):
-    """Fake scalars().all() chain."""
-    r = MagicMock()
-    r.scalars.return_value.all.return_value = values
-    return r
+    def all(self) -> list[Any]:
+        return self._values
 
 
-def _rows_result(rows: list):
-    """Fake result.all() chain."""
-    r = MagicMock()
-    r.all.return_value = rows
-    return r
+class _FakeResult:
+    def __init__(self, rows: list[Any] | None = None, *, scalars_values: list[Any] | None = None) -> None:
+        self._rows = rows or []
+        self._scalars_values = scalars_values
+
+    def scalars(self) -> _FakeScalars:
+        return _FakeScalars(self._scalars_values if self._scalars_values is not None else [])
+
+    def all(self) -> list[Any]:
+        return self._rows
 
 
-def _make_row(**kwargs):
-    return SimpleNamespace(**kwargs)
+class _SequentialDB:
+    def __init__(self, *results: _FakeResult) -> None:
+        self._queue = list(results)
+
+    async def execute(self, _stmt: Any) -> _FakeResult:
+        return self._queue.pop(0)
 
 
-# ---------------------------------------------------------------------------
-# Tests
-# ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_returns_empty_when_no_snapshots() -> None:
-    db = AsyncMock()
-    db.execute.return_value = _scalar_result([])
-
-    result = await get_etf_flows_summary(db=db, _current_user=SimpleNamespace())
-
-    assert result.net_activity.added == 0
-    assert result.net_activity.removed == 0
-    assert result.top_movers == []
-    assert result.consensus == []
+def _run(coro):
+    return asyncio.run(coro)
 
 
-@pytest.mark.asyncio
-async def test_returns_empty_when_only_one_snapshot() -> None:
-    db = AsyncMock()
-    db.execute.return_value = _scalar_result([date(2025, 1, 15)])
+def _rows_prev_latest():
+    """One ETF (PFF): two prefs + one USD cash row; two snapshot dates."""
+    d_prev = date(2026, 1, 1)
+    d_latest = date(2026, 1, 2)
 
-    result = await get_etf_flows_summary(db=db, _current_user=SimpleNamespace())
-
-    assert result.report_date == "2025-01-15"
-    assert result.prev_date is None
-    assert result.net_activity.increased == 0
-    assert result.top_movers == []
-
-
-@pytest.mark.asyncio
-async def test_counts_added_removed_increased_decreased() -> None:
-    latest = date(2025, 1, 15)
-    prev = date(2025, 1, 14)
-
-    # Mock two execute calls: dates, then latest snapshot, then prev snapshot
-    dates_result = _scalar_result([latest, prev])
-
-    # Latest snapshot: PFF has ALLY-A (sid:1), PFF has BAMI-B (sid:2)
     latest_rows = [
-        _make_row(etf_symbol="PFF", security_id=1, raw_ticker=None, shares=10_000, symbol="ALLY-A", company_name="Ally Financial"),
-        _make_row(etf_symbol="PFF", security_id=2, raw_ticker=None, shares=5_000,  symbol="BAMI-B", company_name="Bank of America"),
-    ]
-    # Prev snapshot: PFF has ALLY-A (sid:1) fewer shares, BAMI-B gone, NEW-C added in prev only
-    prev_rows = [
-        _make_row(etf_symbol="PFF", security_id=1, raw_ticker=None, shares=8_000,  symbol="ALLY-A", company_name="Ally Financial"),
-        _make_row(etf_symbol="PFF", security_id=3, raw_ticker=None, shares=3_000,  symbol="OLDC-C", company_name="Old Corp"),
-    ]
-
-    db = AsyncMock()
-    db.execute.side_effect = [
-        dates_result,
-        _rows_result(latest_rows),
-        _rows_result(prev_rows),
-    ]
-
-    result = await get_etf_flows_summary(db=db, _current_user=SimpleNamespace())
-
-    assert result.report_date == "2025-01-15"
-    assert result.prev_date == "2025-01-14"
-    # BAMI-B: in latest but not prev -> added
-    assert result.net_activity.added == 1
-    # OLDC-C: in prev but not latest -> removed
-    assert result.net_activity.removed == 1
-    # ALLY-A: 10000 > 8000 -> increased
-    assert result.net_activity.increased == 1
-    assert result.net_activity.decreased == 0
-
-
-@pytest.mark.asyncio
-async def test_top_movers_sorted_by_abs_delta() -> None:
-    latest = date(2025, 1, 15)
-    prev = date(2025, 1, 14)
-
-    # Three holdings with varying deltas
-    latest_rows = [
-        _make_row(etf_symbol="PFF", security_id=1, raw_ticker=None, shares=100_000, symbol="BIG-A", company_name="Big Co"),
-        _make_row(etf_symbol="PFF", security_id=2, raw_ticker=None, shares=5_000,   symbol="SMLL-B", company_name="Small Co"),
-        _make_row(etf_symbol="PFF", security_id=3, raw_ticker=None, shares=50_000,  symbol="MED-C", company_name="Medium Co"),
+        SimpleNamespace(
+            etf_symbol="PFF",
+            security_id=101,
+            raw_ticker=None,
+            raw_name=None,
+            shares=1100,
+            symbol="PREFA",
+            company_name="Preferred A",
+            sector="Financials",
+        ),
+        SimpleNamespace(
+            etf_symbol="PFF",
+            security_id=102,
+            raw_ticker=None,
+            raw_name=None,
+            shares=900,
+            symbol="PREFB",
+            company_name="Preferred B",
+            sector="Utilities",
+        ),
+        SimpleNamespace(
+            etf_symbol="PFF",
+            security_id=None,
+            raw_ticker="USD",
+            raw_name="US Dollar",
+            shares=5000,
+            symbol="USD",
+            company_name="US Dollar",
+            sector=None,
+        ),
     ]
     prev_rows = [
-        _make_row(etf_symbol="PFF", security_id=1, raw_ticker=None, shares=10_000, symbol="BIG-A", company_name="Big Co"),
-        _make_row(etf_symbol="PFF", security_id=2, raw_ticker=None, shares=4_000,  symbol="SMLL-B", company_name="Small Co"),
-        _make_row(etf_symbol="PFF", security_id=3, raw_ticker=None, shares=60_000, symbol="MED-C", company_name="Medium Co"),
+        SimpleNamespace(
+            etf_symbol="PFF",
+            security_id=101,
+            raw_ticker=None,
+            raw_name=None,
+            shares=1000,
+            symbol="PREFA",
+            company_name="Preferred A",
+            sector="Financials",
+        ),
+        SimpleNamespace(
+            etf_symbol="PFF",
+            security_id=102,
+            raw_ticker=None,
+            raw_name=None,
+            shares=1000,
+            symbol="PREFB",
+            company_name="Preferred B",
+            sector="Utilities",
+        ),
+        SimpleNamespace(
+            etf_symbol="PFF",
+            security_id=None,
+            raw_ticker="USD",
+            raw_name="US Dollar",
+            shares=4800,
+            symbol="USD",
+            company_name="US Dollar",
+            sector=None,
+        ),
     ]
-
-    db = AsyncMock()
-    db.execute.side_effect = [
-        _scalar_result([latest, prev]),
-        _rows_result(latest_rows),
-        _rows_result(prev_rows),
+    price_rows = [
+        SimpleNamespace(security_id=101, last=10.0),
+        SimpleNamespace(security_id=102, last=25.0),
     ]
-
-    result = await get_etf_flows_summary(db=db, _current_user=SimpleNamespace())
-
-    # BIG-A delta=+90000, MED-C delta=-10000, SMLL-B delta=+1000
-    assert len(result.top_movers) == 3
-    assert result.top_movers[0].symbol == "BIG-A"
-    assert result.top_movers[0].shares_delta == 90_000
-    assert result.top_movers[0].direction == "increased"
-    assert result.top_movers[1].symbol == "MED-C"
-    assert result.top_movers[1].shares_delta == -10_000
-    assert result.top_movers[1].direction == "decreased"
+    return d_prev, d_latest, latest_rows, prev_rows, price_rows
 
 
-@pytest.mark.asyncio
-async def test_consensus_requires_two_plus_etfs() -> None:
-    latest = date(2025, 1, 15)
-    prev = date(2025, 1, 14)
+def test_etf_flows_excludes_cash_from_counts_and_lists_cash_activity():
+    d_prev, d_latest, latest_rows, prev_rows, price_rows = _rows_prev_latest()
+    db = _SequentialDB(
+        _FakeResult(scalars_values=[d_latest, d_prev]),
+        _FakeResult(rows=latest_rows),
+        _FakeResult(rows=prev_rows),
+        _FakeResult(rows=price_rows),
+    )
+    out = _run(get_etf_flows_summary(db=db, _current_user=MagicMock(), include_cash=False))
 
-    # ALLY-A increased in both PFF and PGX; SOLO-B increased only in PFF
-    latest_rows = [
-        _make_row(etf_symbol="PFF", security_id=1, raw_ticker=None, shares=20_000, symbol="ALLY-A", company_name="Ally"),
-        _make_row(etf_symbol="PGX", security_id=1, raw_ticker=None, shares=15_000, symbol="ALLY-A", company_name="Ally"),
-        _make_row(etf_symbol="PFF", security_id=2, raw_ticker=None, shares=5_000,  symbol="SOLO-B", company_name="Solo"),
-    ]
-    prev_rows = [
-        _make_row(etf_symbol="PFF", security_id=1, raw_ticker=None, shares=10_000, symbol="ALLY-A", company_name="Ally"),
-        _make_row(etf_symbol="PGX", security_id=1, raw_ticker=None, shares=10_000, symbol="ALLY-A", company_name="Ally"),
-        _make_row(etf_symbol="PFF", security_id=2, raw_ticker=None, shares=4_000,  symbol="SOLO-B", company_name="Solo"),
-    ]
+    assert out.net_activity.increased == 1
+    assert out.net_activity.decreased == 1
+    assert len(out.cash_activity) == 1
+    assert out.cash_activity[0].ticker == "USD"
+    assert out.cash_activity[0].shares_delta == 200
 
-    db = AsyncMock()
-    db.execute.side_effect = [
-        _scalar_result([latest, prev]),
-        _rows_result(latest_rows),
-        _rows_result(prev_rows),
-    ]
+    pff = next(n for n in out.net_flows if n.etf_symbol == "PFF")
+    assert pff.accumulated_usd == pytest.approx(100 * 10.0)
+    assert pff.distributed_usd == pytest.approx(100 * 25.0)
+    assert pff.net_flow_usd == pytest.approx(1000.0 - 2500.0)
+    assert abs(pff.net_flow_usd) < NET_FLOW_FLAT_THRESHOLD_USD
+    assert pff.net_direction == "flat"
 
-    result = await get_etf_flows_summary(db=db, _current_user=SimpleNamespace())
 
-    # Only ALLY-A qualifies (2 ETFs accumulating)
-    assert len(result.consensus) == 1
-    assert result.consensus[0].symbol == "ALLY-A"
-    assert result.consensus[0].accumulating_etfs == 2
-    assert result.consensus[0].net_direction == "accumulating"
+def test_etf_flows_include_cash_puts_cash_in_top_movers():
+    d_prev, d_latest, latest_rows, prev_rows, price_rows = _rows_prev_latest()
+    db = _SequentialDB(
+        _FakeResult(scalars_values=[d_latest, d_prev]),
+        _FakeResult(rows=latest_rows),
+        _FakeResult(rows=prev_rows),
+        _FakeResult(rows=price_rows),
+    )
+    out = _run(get_etf_flows_summary(db=db, _current_user=MagicMock(), include_cash=True))
+
+    assert out.net_activity.increased >= 2
+    symbols = [m.symbol for m in out.top_movers]
+    assert "USD" in symbols

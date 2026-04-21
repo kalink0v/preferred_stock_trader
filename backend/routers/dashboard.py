@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
@@ -35,6 +36,7 @@ from models.price_history import PriceHistory
 from models.security import Security
 from models.user import User
 from services.api_cache import get_api_cache
+from services.etf_cash_filter import is_cash_equivalent
 from services.fmp_service import FMPService, FMPServiceError
 
 logger = logging.getLogger(__name__)
@@ -1222,6 +1224,8 @@ _TRACKED_ETF_SYMBOLS = (
     "PFF", "PGX", "FPE", "PGF", "VRP",
 )
 
+NET_FLOW_FLAT_THRESHOLD_USD = 50_000.0
+
 
 class EtfFlowsMover(BaseModel):
     symbol: str
@@ -1248,23 +1252,70 @@ class EtfFlowsNetActivity(BaseModel):
     decreased_shares: int = 0
 
 
+class EtfFlowsCashRow(BaseModel):
+    etf_symbol: str
+    ticker: str
+    name: str
+    shares_delta: int
+    direction: Literal["increased", "decreased"]
+
+
+class EtfFlowsNetFlow(BaseModel):
+    etf_symbol: str
+    net_flow_usd: float
+    accumulated_usd: float
+    distributed_usd: float
+    net_direction: Literal["net_buyer", "net_seller", "flat"]
+
+
+class EtfFlowsSectorRotation(BaseModel):
+    sector: str
+    net_shares_delta: int
+    net_flow_usd: float
+
+
 class EtfFlowsSummaryResponse(BaseModel):
     report_date: str
     prev_date: str | None
     net_activity: EtfFlowsNetActivity
     top_movers: list[EtfFlowsMover]
     consensus: list[EtfFlowsConsensus]
+    net_flows: list[EtfFlowsNetFlow] = []
+    sector_rotation: list[EtfFlowsSectorRotation] = []
+    cash_activity: list[EtfFlowsCashRow] = []
+
+
+def _row_is_cash(entry: dict) -> bool:
+    return is_cash_equivalent(
+        security_id=entry.get("security_id"),
+        raw_ticker=entry.get("raw_ticker"),
+        raw_name=entry.get("raw_name"),
+    )
 
 
 @router.get("/dashboard/etf-flows-summary", response_model=EtfFlowsSummaryResponse)
 async def get_etf_flows_summary(
     db: AsyncSession = Depends(get_db),
     _current_user: User = Depends(get_current_user),
+    include_cash: bool = Query(False),
 ) -> EtfFlowsSummaryResponse:
     """
     Cross-ETF activity summary comparing the latest two snapshot dates.
     Shows aggregate adds/removes/increases/decreases, top movers, and consensus signals.
+    Cash-equivalent rows are excluded from counts and consensus by default; pass
+    include_cash=true to include them in headline stats and top movers.
     """
+    empty = EtfFlowsSummaryResponse(
+        report_date="",
+        prev_date=None,
+        net_activity=EtfFlowsNetActivity(added=0, removed=0, increased=0, decreased=0),
+        top_movers=[],
+        consensus=[],
+        net_flows=[],
+        sector_rotation=[],
+        cash_activity=[],
+    )
+
     # Find the two most recent snapshot dates across all tracked ETFs
     r = await db.execute(
         select(EtfHolding.snapshot_date)
@@ -1275,13 +1326,7 @@ async def get_etf_flows_summary(
     )
     dates = r.scalars().all()
     if not dates:
-        return EtfFlowsSummaryResponse(
-            report_date="",
-            prev_date=None,
-            net_activity=EtfFlowsNetActivity(added=0, removed=0, increased=0, decreased=0),
-            top_movers=[],
-            consensus=[],
-        )
+        return empty
 
     latest_date = dates[0]
     prev_date: date | None = dates[1] if len(dates) >= 2 else None
@@ -1296,10 +1341,12 @@ async def get_etf_flows_summary(
             net_activity=EtfFlowsNetActivity(added=0, removed=0, increased=0, decreased=0),
             top_movers=[],
             consensus=[],
+            net_flows=[],
+            sector_rotation=[],
+            cash_activity=[],
         )
 
     # For each ETF, fetch latest + prev snapshots and compute changes
-    # resolved symbol/name for display
     resolved_symbol = case(
         (Security.symbol.isnot(None), Security.symbol),
         else_=EtfHolding.raw_ticker,
@@ -1310,15 +1357,17 @@ async def get_etf_flows_summary(
     ).label("company_name")
 
     async def _fetch_snap(snap_date: date) -> dict[tuple[str, str], dict]:
-        """Return {(etf_symbol, key): {symbol, company_name, shares}} for a date."""
+        """Return {(etf_symbol, key): row dict} for a date."""
         r2 = await db.execute(
             select(
                 EtfHolding.etf_symbol,
                 EtfHolding.security_id,
                 EtfHolding.raw_ticker,
+                EtfHolding.raw_name,
                 EtfHolding.shares,
                 resolved_symbol,
                 resolved_name,
+                Security.sector,
             )
             .select_from(EtfHolding)
             .outerjoin(Security, Security.id == EtfHolding.security_id)
@@ -1334,6 +1383,10 @@ async def get_etf_flows_summary(
                 "symbol": row.symbol or "",
                 "company_name": (row.company_name or "")[:50],
                 "shares": row.shares,
+                "security_id": row.security_id,
+                "raw_ticker": row.raw_ticker,
+                "raw_name": row.raw_name,
+                "sector": row.sector,
             }
         return out
 
@@ -1344,8 +1397,8 @@ async def get_etf_flows_summary(
 
     added_count = removed_count = increased_count = decreased_count = 0
     increased_shares = decreased_shares = 0
-    movers: list[dict] = []
-    # consensus: symbol -> {company_name, accumulating_etfs, reducing_etfs}
+    top_mover_pool: list[dict] = []
+    cash_movers: list[dict] = []
     consensus_map: dict[str, dict] = {}
 
     for (etf_sym, key_str) in all_keys:
@@ -1356,30 +1409,63 @@ async def get_etf_flows_summary(
         assert display is not None
         sym = display["symbol"]
         cname = display["company_name"]
+        cash = _row_is_cash(display)
 
-        if a is None:
-            added_count += 1
-        elif b is None:
-            removed_count += 1
-        else:
+        if a is None and b is not None:
+            if include_cash or not cash:
+                added_count += 1
+            continue
+
+        if b is None and a is not None:
+            rem_cash = _row_is_cash(a)
+            if include_cash or not rem_cash:
+                removed_count += 1
+            continue
+
+        if a is not None and b is not None:
             shares_a = a["shares"] or 0
             shares_b = b["shares"] or 0
             delta = shares_b - shares_a
+            if delta == 0:
+                continue
+
+            mover = {
+                "symbol": sym,
+                "company_name": cname,
+                "etf_symbol": etf_sym,
+                "shares_delta": delta,
+                "direction": "increased" if delta > 0 else "decreased",
+            }
+
+            if cash:
+                mover["raw_ticker"] = display.get("raw_ticker")
+                cash_movers.append(mover)
+                if include_cash:
+                    if delta > 0:
+                        increased_count += 1
+                        increased_shares += delta
+                    else:
+                        decreased_count += 1
+                        decreased_shares += abs(delta)
+                    top_mover_pool.append(mover)
+                continue
+
             if delta > 0:
                 increased_count += 1
                 increased_shares += delta
-                movers.append({"symbol": sym, "company_name": cname, "etf_symbol": etf_sym, "shares_delta": delta, "direction": "increased"})
+                top_mover_pool.append(mover)
                 entry = consensus_map.setdefault(sym, {"company_name": cname, "accumulating_etfs": 0, "reducing_etfs": 0})
                 entry["accumulating_etfs"] += 1
-            elif delta < 0:
+            else:
                 decreased_count += 1
                 decreased_shares += abs(delta)
-                movers.append({"symbol": sym, "company_name": cname, "etf_symbol": etf_sym, "shares_delta": delta, "direction": "decreased"})
+                top_mover_pool.append(mover)
                 entry = consensus_map.setdefault(sym, {"company_name": cname, "accumulating_etfs": 0, "reducing_etfs": 0})
                 entry["reducing_etfs"] += 1
 
-    # Top 5 movers by abs(shares_delta)
-    movers.sort(key=lambda m: abs(m["shares_delta"]), reverse=True)
+    # Top movers: preferred only unless include_cash (then cash rows compete for top 5)
+    ranked = list(top_mover_pool)
+    ranked.sort(key=lambda m: abs(m["shares_delta"]), reverse=True)
     top_movers = [
         EtfFlowsMover(
             symbol=m["symbol"],
@@ -1388,10 +1474,10 @@ async def get_etf_flows_summary(
             shares_delta=m["shares_delta"],
             direction=m["direction"],
         )
-        for m in movers[:5]
+        for m in ranked[:5]
     ]
 
-    # Consensus: securities where 2+ ETFs agree on direction
+    # Consensus: securities where 2+ ETFs agree on direction (preferred-only aggregation above)
     consensus_items: list[EtfFlowsConsensus] = []
     for sym, entry in consensus_map.items():
         acc = entry["accumulating_etfs"]
@@ -1410,6 +1496,103 @@ async def get_etf_flows_summary(
     consensus_items.sort(key=lambda c: max(c.accumulating_etfs, c.reducing_etfs), reverse=True)
     consensus_items = consensus_items[:5]
 
+    # Cash activity strip: top 5 cash rows by |delta|, regardless of include_cash
+    cash_sorted = sorted(cash_movers, key=lambda m: abs(m["shares_delta"]), reverse=True)[:5]
+    cash_activity = [
+        EtfFlowsCashRow(
+            etf_symbol=m["etf_symbol"],
+            ticker=(m.get("raw_ticker") or "").strip() or "CASH",
+            name=m["company_name"] or "",
+            shares_delta=m["shares_delta"],
+            direction=m["direction"],
+        )
+        for m in cash_sorted
+    ]
+
+    # Prices for dollar-weighted flows (matched securities only)
+    security_ids = {
+        entry["security_id"]
+        for entry in snap_latest.values()
+        if entry.get("security_id") is not None
+    }
+    price_map: dict[int, float] = {}
+    if security_ids:
+        pr = await db.execute(
+            select(Price.security_id, Price.last).where(Price.security_id.in_(security_ids))
+        )
+        for prow in pr.all():
+            sid = int(prow.security_id)
+            last = prow.last
+            price_map[sid] = float(last) if last is not None else 0.0
+
+    net_flows: list[EtfFlowsNetFlow] = []
+    for etf in _TRACKED_ETF_SYMBOLS:
+        accumulated_usd = 0.0
+        distributed_usd = 0.0
+        for (etf_sym, key_str), b in snap_latest.items():
+            if etf_sym != etf:
+                continue
+            a = snap_prev.get((etf_sym, key_str))
+            if a is None or b is None:
+                continue
+            delta = (b["shares"] or 0) - (a["shares"] or 0)
+            if delta == 0:
+                continue
+            if _row_is_cash(b):
+                continue
+            sid = b.get("security_id")
+            price = price_map.get(sid, 0.0) if sid else 0.0
+            if delta > 0:
+                accumulated_usd += delta * price
+            else:
+                distributed_usd += abs(delta) * price
+        net_flow_usd = accumulated_usd - distributed_usd
+        if net_flow_usd > NET_FLOW_FLAT_THRESHOLD_USD:
+            nd: Literal["net_buyer", "net_seller", "flat"] = "net_buyer"
+        elif net_flow_usd < -NET_FLOW_FLAT_THRESHOLD_USD:
+            nd = "net_seller"
+        else:
+            nd = "flat"
+        net_flows.append(
+            EtfFlowsNetFlow(
+                etf_symbol=etf,
+                net_flow_usd=net_flow_usd,
+                accumulated_usd=accumulated_usd,
+                distributed_usd=distributed_usd,
+                net_direction=nd,
+            )
+        )
+
+    # Sector rotation: preferred-only deltas summed across ETFs
+    sector_share_deltas: dict[str, int] = defaultdict(int)
+    sector_flow_usd: dict[str, float] = defaultdict(float)
+    for (etf_sym, key_str) in all_keys:
+        a = snap_prev.get((etf_sym, key_str))
+        b = snap_latest.get((etf_sym, key_str))
+        if a is None or b is None:
+            continue
+        delta = (b["shares"] or 0) - (a["shares"] or 0)
+        if delta == 0:
+            continue
+        if _row_is_cash(b):
+            continue
+        sec_raw = b.get("sector")
+        sec_label = (sec_raw or "Unknown").strip() or "Unknown"
+        sector_share_deltas[sec_label] += delta
+        sid = b.get("security_id")
+        price = price_map.get(sid, 0.0) if sid else 0.0
+        sector_flow_usd[sec_label] += delta * price
+
+    sector_pairs = sorted(sector_share_deltas.items(), key=lambda kv: abs(kv[1]), reverse=True)[:5]
+    sector_rotation = [
+        EtfFlowsSectorRotation(
+            sector=sec,
+            net_shares_delta=sector_share_deltas[sec],
+            net_flow_usd=sector_flow_usd[sec],
+        )
+        for sec, _ in sector_pairs
+    ]
+
     return EtfFlowsSummaryResponse(
         report_date=report_date_str,
         prev_date=prev_date_str,
@@ -1423,4 +1606,7 @@ async def get_etf_flows_summary(
         ),
         top_movers=top_movers,
         consensus=consensus_items,
+        net_flows=net_flows,
+        sector_rotation=sector_rotation,
+        cash_activity=cash_activity,
     )

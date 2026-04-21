@@ -1,6 +1,6 @@
 # API Reference
 
-> Last updated: April 2026 (**Pre-market report & blog API:** job **`generate_pre_market_report`** upserts **`pre_market_reports`**; public **`GET /api/reports`**, **`GET /api/reports/latest`**, **`GET /api/reports/{slug}`**, **`GET /api/blog`**, **`GET /api/blog/{slug}`**; admin manual posts **`POST` / `PUT` / `DELETE /api/admin/blog`** — **internal / dormant** for the current product UI (implemented in **`backend/routers/reports.py`**, not `admin.py`). **SEC latency / EDGAR RSS:** `POST /api/admin/sync-cik-mappings` backfills `securities.cik` from SEC `company_tickers.json` for EDGAR RSS filtering; scheduled jobs `poll_edgar_rss_2min` + `sync_cik_mappings_daily` log as `edgar_rss_poll` / `sync_cik_mappings`. **SEC accession dedupe (storage):** `sec_filing_classifications.accession_number` collapses the same filing whether it was ingested via FMP `finalLink` or EDGAR Atom index URL; **`symbol`** on **`GET /api/sec-filings/*`** reflects the merged row (parent common when `securities.common_stock_symbol` is set on the issuer). **`accession_number`** is not returned by these public routes (internal dedupe key). **News impact:** **`keyword_prefilter`** may set **`impact_level=low`** with **`matched_categories`** containing **`earnings_date_announcement`** for wire copy that only schedules an earnings release or call (no LLM); LLM-classified press releases use the same canonical **`impact_category`** with stricter **high/medium** (plausible price move on common and/or preferreds). **Stocksorters (Pro):** `GET /api/stocksorters`, `/families`, `/summary`, `/symbol/{symbol}` — persisted `sorter_results`; sorters include **`new_ipo`**, **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). Engine applies **mutual exclusion:** securities in **`range_chop`** do not retain **`active_buying`**, **`active_selling`**, or **`abnormal_price`** in `sorter_results` (those matches are removed before upsert); **`abnormal_price`** is also removed when **`active_buying`** / **`active_selling`** matched **unless** **`reasons`** include a **52w** break. **`active_buying`** / **`active_selling`** use **`fetch_prices`**-fed **`price_history`** OHLC: **hybrid gate** = intraday position **or** signed **z-score** (**≥ +1σ** buy, **≤ −1σ** sell) vs ~**20-day** returns, plus **volume / avg_volume_10d ≥ 0.7** and **ex-div** dollar adjustment to **`last`** when applicable. **`abnormal_price`** uses **ex-div-adjusted** **`change_pct`**, **≥ 3σ** outliers, and **self-derived** prior-day **52w** breaks (see Stocksorters section below). Jobs: `run_stocksorters_daily` Mon–Fri 8:15 AM ET; `run_stocksorters_market_hours` Mon–Fri when FMP is configured. **SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content` (wire body up to ~8k chars; usually populated when **`classify_news`** fetches the wire page—**`fetch_news`** leaves **`article_content` null**); admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; **admin securities:** `PUT /api/admin/securities/{symbol}` supports ticker rename (mixed-case preserved), duplicate symbol **409**; `DELETE /api/admin/securities/{symbol}` removes a security (child rows cascade); admin **50** routes; **`POST /api/contact`** (public contact form → Resend); total **133** API routes: 130 router + 3 utility; dashboard router has 11 routes; **reports** router has 8 routes)
+> Last updated: April 2026 (**Pre-market report & blog API:** job **`generate_pre_market_report`** upserts **`pre_market_reports`**; public **`GET /api/reports`**, **`GET /api/reports/latest`**, **`GET /api/reports/{slug}`**, **`GET /api/blog`**, **`GET /api/blog/{slug}`**; admin manual posts **`POST` / `PUT` / `DELETE /api/admin/blog`** — **internal / dormant** for the current product UI (implemented in **`backend/routers/reports.py`**, not `admin.py`). **SEC latency / EDGAR RSS:** `POST /api/admin/sync-cik-mappings` backfills `securities.cik` from SEC `company_tickers.json` for EDGAR RSS filtering; scheduled jobs `poll_edgar_rss_2min` + `sync_cik_mappings_daily` log as `edgar_rss_poll` / `sync_cik_mappings`. **SEC accession dedupe (storage):** `sec_filing_classifications.accession_number` collapses the same filing whether it was ingested via FMP `finalLink` or EDGAR Atom index URL; **`symbol`** on **`GET /api/sec-filings/*`** reflects the merged row (parent common when `securities.common_stock_symbol` is set on the issuer). **`accession_number`** is not returned by these public routes (internal dedupe key). **News impact:** **`keyword_prefilter`** may set **`impact_level=low`** with **`matched_categories`** containing **`earnings_date_announcement`** for wire copy that only schedules an earnings release or call (no LLM); LLM-classified press releases use the same canonical **`impact_category`** with stricter **high/medium** (plausible price move on common and/or preferreds). **Stocksorters (Pro):** `GET /api/stocksorters`, `/families`, `/summary`, `/symbol/{symbol}` — persisted `sorter_results`; sorters include **`new_ipo`**, **behavioral** (`active_buying`, `active_selling`, `range_chop`, `abnormal_price`), and **event-driven** (`unusual_vol_news`, `unusual_vol_no_news`, `sec_filing_reaction`). Engine applies **mutual exclusion:** securities in **`range_chop`** do not retain **`active_buying`**, **`active_selling`**, or **`abnormal_price`** in `sorter_results` (those matches are removed before upsert); **`abnormal_price`** is also removed when **`active_buying`** / **`active_selling`** matched **unless** **`reasons`** include a **52w** break. **`active_buying`** / **`active_selling`** use **`fetch_prices`**-fed **`price_history`** OHLC: **hybrid gate** = intraday position **or** signed **z-score** (**≥ +1σ** buy, **≤ −1σ** sell) vs ~**20-day** returns, plus **volume / avg_volume_10d ≥ 0.7** and **ex-div** dollar adjustment to **`last`** when applicable. **`abnormal_price`** uses **ex-div-adjusted** **`change_pct`**, **≥ 3σ** outliers, and **self-derived** prior-day **52w** breaks (see Stocksorters section below). Jobs: `run_stocksorters_daily` Mon–Fri 8:15 AM ET; `run_stocksorters_market_hours` Mon–Fri when FMP is configured. **SEC/news classification improvements:** `GET /api/sec-filings/{id}` includes `filing_excerpt` (truncated `filing_content_cache`); `GET /api/news/{id}` includes `classified_by` and `article_content` (wire body up to ~8k chars; usually populated when **`classify_news`** fetches the wire page—**`fetch_news`** leaves **`article_content` null**); admin enrich-summary endpoints; `classification_id` on `GET /api/edgar/filings` filing items; **admin securities:** `PUT /api/admin/securities/{symbol}` supports ticker rename (mixed-case preserved), duplicate symbol **409**; `DELETE /api/admin/securities/{symbol}` removes a security (child rows cascade); admin **50** routes; **`POST /api/contact`** (public contact form → Resend); total **134** API routes: 131 router + 3 utility; dashboard router has 11 routes; **etf-holdings** router has 7 routes; **reports** router has 8 routes; **ETF flows / holdings:** `GET /api/dashboard/etf-flows-summary` (`include_cash`, cash-aware aggregates + `net_flows` / `sector_rotation` / `cash_activity`); `GET /api/etf-holdings/{etf}/summary`; holdings rows include **`is_cash`** and share deltas; changelog supports **`limit` / `offset` / `exclude_cash` / `has_more`**)
 
 > **Billing / auth:** `POST /api/billing/webhook` normalises Stripe event payloads to plain dicts (stripe-python 5+ `StripeObject`); handler errors log and the route still returns **200**. `POST /api/auth/refresh` includes **`subscription_tier`** and **`subscription_valid_until`** for NextAuth JWT sync.
 
@@ -25,7 +25,7 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 5. [Securities (6 endpoints)](#securities)
 6. [Comments (4 endpoints)](#comments)
 7. [Calculations (1 endpoint)](#calculations)
-8. [ETF Holdings (6 endpoints)](#etf-holdings)
+8. [ETF Holdings (7 endpoints)](#etf-holdings)
 9. [Portfolios (8 endpoints)](#portfolios)
 10. [Price Alerts (4 endpoints)](#price-alerts)
 11. [News (4 endpoints)](#news)
@@ -38,7 +38,7 @@ All backend endpoints are served by FastAPI under the `/api` prefix. This docume
 18. [Admin (50 endpoints)](#admin)
 19. [Utility (3 endpoints)](#utility)
 
-**Total: 133 endpoints** (130 router + 3 utility)
+**Total: 134 endpoints** (131 router + 3 utility)
 
 ---
 
@@ -119,6 +119,22 @@ Returns monthly macro economic events grouped by date. Powers the Calendars page
 No parameters.
 
 Returns the upcoming Home dashboard economic feed. Response shape: `EconomicEventItem[]` where each item includes `date`, `time`, `event`, `country`, `currency`, `previous`, `estimate`, `actual`, `change`, `impact`, and `change_percentage`. The feed prioritizes US events, keeps only near-term relevant events, and is cached briefly for dashboard performance.
+
+**GET /api/dashboard/etf-flows-summary**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `include_cash` | query bool | `false` | When `false`, cash-equivalent holdings are excluded from headline counts, consensus, `top_movers`, `net_flows`, and `sector_rotation`; `cash_activity` still surfaces per-ETF cash ticker moves. When `true`, cash is included in those aggregates. |
+
+Cross-ETF activity comparing the **latest two** snapshot dates found in `etf_holdings` (across **PFF, PGX, FPE, PGF, VRP**). Response shape:
+
+- `report_date`, `prev_date` — ISO date strings for the latest snapshot and the prior snapshot (or `null` if only one snapshot exists).
+- `net_activity`: `added`, `removed`, `increased`, `decreased` (counts of securities), `increased_shares`, `decreased_shares` (total share volumes for increased/decreased lines).
+- `top_movers`: `{ symbol, company_name, etf_symbol, shares_delta, direction }` with `direction` ∈ `increased` \| `decreased`.
+- `consensus`: `{ symbol, company_name, accumulating_etfs, reducing_etfs, net_direction }` with `net_direction` ∈ `accumulating` \| `reducing`.
+- `net_flows`: per-ETF `{ etf_symbol, net_flow_usd, accumulated_usd, distributed_usd, net_direction }` with `net_direction` ∈ `net_buyer` \| `net_seller` \| `flat`.
+- `sector_rotation`: up to five sectors — `{ sector, net_shares_delta, net_flow_usd }`.
+- `cash_activity`: cash-equivalent rows when present — `{ etf_symbol, ticker, name, shares_delta, direction }`.
 
 ---
 
@@ -421,12 +437,13 @@ Tracked ETFs: **PFF, PGX, FPE, PGF, VRP** (official-site scrapers only — iShar
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| GET | `/api/etf-holdings/{etf_symbol}` | Pro | Holdings list for a specific ETF on a given date. Supports optional `search` filter. |
+| GET | `/api/etf-holdings/{etf_symbol}` | Pro | Holdings list for a snapshot date. Optional `search`; rows include prior-snapshot deltas and `is_cash`. |
+| GET | `/api/etf-holdings/{etf_symbol}/summary` | Pro | Fund snapshot metrics: preferred vs cash, sector mix, top accumulations/distributions, add/remove counts, optional `net_flow_usd`. |
 | GET | `/api/etf-holdings/{etf_symbol}/dates` | Pro | Available snapshot dates for an ETF. |
 | GET | `/api/etf-holdings/{etf_symbol}/compare` | Pro | Compare holdings between two snapshot dates. |
 | GET | `/api/etf-holdings/{etf_symbol}/holding-history/{symbol}` | Pro | Time-series of shares/weight/market_value for one security within one ETF. |
 | GET | `/api/etf-holdings/security/{symbol}` | Pro | Cross-ETF view: position of a security across all 5 tracked ETFs. |
-| GET | `/api/etf-holdings/{etf_symbol}/changelog` | Pro | Daily changelog: adds, removes, top increases/decreases per day. |
+| GET | `/api/etf-holdings/{etf_symbol}/changelog` | Pro | Daily changelog (paginated): adds, removes, top increases/decreases per day; optional cash exclusion. |
 
 ### Parameters
 
@@ -435,9 +452,19 @@ Tracked ETFs: **PFF, PGX, FPE, PGF, VRP** (official-site scrapers only — iShar
 | Param | Type | Default | Description |
 |-------|------|---------|-------------|
 | `date` | query date | latest | Snapshot date (YYYY-MM-DD) |
-| `sort` | query string | `"weight_pct"` | Column to sort by |
+| `sort` | query string | `"weight_pct"` | One of: `weight_pct`, `shares`, `symbol`, `market_value`, `company_name`, `shares_delta`, `shares_delta_pct`, `last`, `cy`, `sector` |
 | `order` | query string | `"desc"` | `asc` or `desc` |
 | `search` | query string | — | Filter by symbol or company name (case-insensitive) |
+
+Each **holding** row includes: `symbol`, `company_name`, `sector`, `shares`, `weight_pct`, `market_value`, `last`, `cy`, `matched`, `shares_prev`, `shares_delta`, `shares_delta_pct`, and `is_cash` (cash-equivalent classification via `services/etf_cash_filter.py`).
+
+**GET /api/etf-holdings/{etf_symbol}/summary**
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `date` | query date | latest | Snapshot date (YYYY-MM-DD) |
+
+Returns fund-level aggregates for that snapshot and prior snapshot when available: `preferred_count`, `cash_count`, market values, `cash_pct`, `sector_breakdown`, `top_accumulations` / `top_distributions` (each a list of holding rows), `added_count` / `removed_count` vs prior snapshot, and `net_flow_usd` (preferred names only, when prices exist).
 
 **GET /api/etf-holdings/{etf_symbol}/holding-history/{symbol}**
 
@@ -451,13 +478,12 @@ Returns `{ security_symbol, company_name, etfs: [{ etf_symbol, etf_name, shares,
 
 | Param | Type | Default | Description |
 |-------|------|---------|-------------|
-| `days` | query int | `10` | Number of most-recent days to include (max 30) |
+| `limit` | query int | `10` | Number of **day entries** (consecutive snapshot pairs) to return (1–30). |
+| `offset` | query int | `0` | Skip this many day entries from the **newest** (cursor for “load more / earlier weeks”). |
+| `days` | query int | — | **Alias for `limit`** (back-compat). If set, overrides `limit`. |
+| `exclude_cash` | query bool | `true` | When `true`, cash-equivalent names are omitted from adds/removes and delta lists. |
 
-Returns `{ etf_symbol, entries: [{ date, prev_date, added, removed, top_increases, top_decreases, summary }] }` where `summary` includes `added_count`, `removed_count`, `increased_count`, `decreased_count`, `increased_shares` (total shares gained), and `decreased_shares` (total shares lost).
-
-**GET /api/dashboard/etf-flows-summary**
-
-Returns `{ report_date, prev_date, net_activity: { added, removed, increased, decreased, increased_shares, decreased_shares }, top_movers: [{ symbol, company_name, etf_symbol, shares_delta, direction }], consensus: [{ symbol, company_name, accumulating_etfs, reducing_etfs, net_direction }] }`. `increased` / `decreased` are security counts; `increased_shares` / `decreased_shares` are total share volumes.
+Returns `{ etf_symbol, entries, has_more }`. Each `entries[]` item has `date`, `prev_date`, `added`, `removed`, `top_increases`, `top_decreases`, and `summary` (`added_count`, `removed_count`, `increased_count`, `decreased_count`, `increased_shares`, `decreased_shares`). `has_more` indicates whether additional day entries exist beyond this page.
 
 ---
 

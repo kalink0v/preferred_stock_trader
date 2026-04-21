@@ -70,5 +70,10 @@ backend/logs/
 
 # Playwright persisted browser state (local cookies)
 backend/.ishares_browser_state.json
+backend/.invesco_browser_state.json
+
+# Local DB dumps / ad-hoc exports
+*.dump
+backend/backtest_results*.csv
 
 Sentian/

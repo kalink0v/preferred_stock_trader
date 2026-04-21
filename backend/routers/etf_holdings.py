@@ -19,6 +19,7 @@ from models.etf_holding import EtfHolding
 from models.price import Price
 from models.security import Security
 from models.user import User
+from services.etf_cash_filter import is_cash_equivalent
 
 # Tracked preferred-stock ETFs with active data feeds (official-site scrapers only).
 # Removed (FMP data unreliable): PSK, PFXF, PFFD, EPRF, PFFA, PFFV, PFFR, SPFF, PFLD
@@ -40,6 +41,9 @@ class HoldingRow(BaseModel):
     cy: float | None
     matched: bool  # True if this holding maps to a security in our database
     shares_prev: int | None = None  # Shares from the previous snapshot (for delta highlighting)
+    shares_delta: int | None = None
+    shares_delta_pct: float | None = None
+    is_cash: bool = False
 
 
 class HoldingsResponse(BaseModel):
@@ -63,6 +67,359 @@ def _truncate_company_name(name: str | None, max_len: int = 50) -> str:
     if not name:
         return ""
     return name[:max_len] + ("..." if len(name) > max_len else "")
+
+
+def _holding_row_from_db_row(row: Any) -> HoldingRow:
+    """Map a SQLAlchemy result row to HoldingRow (includes delta and cash classification)."""
+    shares_prev_v = int(row.shares_prev) if getattr(row, "shares_prev", None) is not None else None
+    shares_v = row.shares
+    delta: int | None = None
+    if shares_prev_v is not None and shares_v is not None:
+        delta = int(shares_v) - int(shares_prev_v)
+    pct: float | None = None
+    if delta is not None and shares_prev_v not in (None, 0):
+        pct = (delta / float(shares_prev_v)) * 100.0
+    sid = getattr(row, "security_id", None)
+    raw_t = getattr(row, "raw_ticker", None)
+    raw_n = getattr(row, "raw_name", None)
+    return HoldingRow(
+        symbol=row.symbol or "",
+        company_name=_truncate_company_name(row.company_name),
+        sector=row.sector,
+        shares=row.shares,
+        weight_pct=float(row.weight_pct) if row.weight_pct is not None else None,
+        market_value=float(row.market_value) if row.market_value is not None else None,
+        last=float(row.last) if row.last is not None else None,
+        cy=float(row.cy) if row.cy is not None else None,
+        matched=bool(row.matched),
+        shares_prev=shares_prev_v,
+        shares_delta=delta,
+        shares_delta_pct=pct,
+        is_cash=is_cash_equivalent(security_id=sid, raw_ticker=raw_t, raw_name=raw_n),
+    )
+
+
+async def _execute_etf_holdings_query(
+    db: AsyncSession,
+    *,
+    normalized: str,
+    snapshot_date: date,
+    prev_snapshot_date: date | None,
+    search: str | None,
+    sort: str,
+    order: str,
+) -> list[Any]:
+    """Run the holdings list query and return raw SQLAlchemy rows (see _holding_row_from_db_row)."""
+    order_desc = order.strip().lower() != "asc"
+
+    resolved_symbol = case(
+        (Security.symbol.isnot(None), Security.symbol),
+        else_=EtfHolding.raw_ticker,
+    ).label("symbol")
+    resolved_name = case(
+        (Security.company_name.isnot(None), Security.company_name),
+        else_=EtfHolding.raw_name,
+    ).label("company_name")
+    resolved_sector = case(
+        (Security.sector.isnot(None), Security.sector),
+        else_=None,
+    ).label("sector")
+    is_matched = (EtfHolding.security_id.isnot(None)).label("matched")
+
+    EtfPrev = EtfHolding.__table__.alias("etf_prev")
+    if prev_snapshot_date is not None:
+        shares_delta_sql = (EtfHolding.shares - EtfPrev.c.shares).label("shares_delta_sql")
+        shares_delta_pct_sql = (
+            case(
+                (EtfPrev.c.shares.is_(None), literal(None)),
+                else_=(EtfHolding.shares - EtfPrev.c.shares) * 100.0 / func.nullif(EtfPrev.c.shares, 0),
+            ).label("shares_delta_pct_sql")
+        )
+        prev_join_cond = (
+            (EtfPrev.c.etf_symbol == normalized)
+            & (EtfPrev.c.snapshot_date == prev_snapshot_date)
+            & (
+                (
+                    (EtfHolding.security_id.isnot(None))
+                    & (EtfPrev.c.security_id == EtfHolding.security_id)
+                )
+                | (
+                    (EtfHolding.security_id.is_(None))
+                    & (EtfPrev.c.raw_ticker == EtfHolding.raw_ticker)
+                    & (EtfPrev.c.security_id.is_(None))
+                )
+            )
+        )
+
+        q = (
+            select(
+                resolved_symbol,
+                resolved_name,
+                resolved_sector,
+                EtfHolding.shares,
+                EtfHolding.weight_pct,
+                EtfHolding.market_value,
+                Price.last,
+                CalculatedMetric.cy,
+                is_matched,
+                EtfHolding.security_id,
+                EtfHolding.raw_ticker,
+                EtfHolding.raw_name,
+                EtfPrev.c.shares.label("shares_prev"),
+                shares_delta_sql,
+                shares_delta_pct_sql,
+            )
+            .select_from(EtfHolding)
+            .outerjoin(Security, Security.id == EtfHolding.security_id)
+            .outerjoin(Price, Price.security_id == EtfHolding.security_id)
+            .outerjoin(CalculatedMetric, CalculatedMetric.security_id == EtfHolding.security_id)
+            .outerjoin(EtfPrev, prev_join_cond)
+            .where(
+                EtfHolding.etf_symbol == normalized,
+                EtfHolding.snapshot_date == snapshot_date,
+            )
+        )
+    else:
+        shares_delta_sql = literal(None).label("shares_delta_sql")
+        shares_delta_pct_sql = literal(None).label("shares_delta_pct_sql")
+        q = (
+            select(
+                resolved_symbol,
+                resolved_name,
+                resolved_sector,
+                EtfHolding.shares,
+                EtfHolding.weight_pct,
+                EtfHolding.market_value,
+                Price.last,
+                CalculatedMetric.cy,
+                is_matched,
+                EtfHolding.security_id,
+                EtfHolding.raw_ticker,
+                EtfHolding.raw_name,
+                literal(None).label("shares_prev"),
+                shares_delta_sql,
+                shares_delta_pct_sql,
+            )
+            .select_from(EtfHolding)
+            .outerjoin(Security, Security.id == EtfHolding.security_id)
+            .outerjoin(Price, Price.security_id == EtfHolding.security_id)
+            .outerjoin(CalculatedMetric, CalculatedMetric.security_id == EtfHolding.security_id)
+            .where(
+                EtfHolding.etf_symbol == normalized,
+                EtfHolding.snapshot_date == snapshot_date,
+            )
+        )
+
+    sort_col: Any = EtfHolding.weight_pct
+    if sort == "shares":
+        sort_col = EtfHolding.shares
+    elif sort == "symbol":
+        sort_col = resolved_symbol
+    elif sort == "market_value":
+        sort_col = EtfHolding.market_value
+    elif sort == "company_name":
+        sort_col = resolved_name
+    elif sort == "last":
+        sort_col = Price.last
+    elif sort == "cy":
+        sort_col = CalculatedMetric.cy
+    elif sort == "sector":
+        sort_col = resolved_sector
+    elif sort == "shares_delta":
+        sort_col = shares_delta_sql
+    elif sort == "shares_delta_pct":
+        sort_col = shares_delta_pct_sql
+
+    if search:
+        pattern = f"%{search}%"
+        q = q.where(
+            or_(
+                resolved_symbol.ilike(pattern),
+                resolved_name.ilike(pattern),
+            )
+        )
+
+    if order_desc:
+        q = q.order_by(sort_col.desc().nullslast(), resolved_symbol.asc())
+    else:
+        q = q.order_by(sort_col.asc().nullsfirst(), resolved_symbol.asc())
+
+    result = await db.execute(q)
+    return list(result.all())
+
+
+async def _fetch_snap_etf_keys(
+    db: AsyncSession,
+    normalized: str,
+    snap_date: date,
+) -> dict[str, None]:
+    """Return {position_key: None} for all holdings on a snapshot (for add/remove diffs)."""
+    r2 = await db.execute(
+        select(EtfHolding.security_id, EtfHolding.raw_ticker)
+        .select_from(EtfHolding)
+        .where(
+            EtfHolding.etf_symbol == normalized,
+            EtfHolding.snapshot_date == snap_date,
+        )
+    )
+    out: dict[str, None] = {}
+    for row in r2.all():
+        key = f"sid:{row.security_id}" if row.security_id is not None else f"raw:{row.raw_ticker}"
+        out[key] = None
+    return out
+
+
+class EtfFundSummary(BaseModel):
+    etf_symbol: str
+    snapshot_date: date
+    prev_date: date | None
+    total_holdings: int
+    preferred_count: int
+    cash_count: int
+    total_market_value: float | None
+    preferred_market_value: float | None
+    cash_market_value: float | None
+    cash_pct: float | None
+    sector_breakdown: list[dict[str, Any]]
+    top_accumulations: list[HoldingRow]
+    top_distributions: list[HoldingRow]
+    added_count: int
+    removed_count: int
+    net_flow_usd: float | None
+
+
+@router.get("/{etf_symbol}/summary", response_model=EtfFundSummary)
+async def get_etf_fund_summary(
+    etf_symbol: str,
+    date_param: date | None = Query(None, alias="date", description="Snapshot date (YYYY-MM-DD). Defaults to most recent."),
+    db: AsyncSession = Depends(get_db),
+    _current_user: User = Depends(require_tier("pro")),
+) -> EtfFundSummary:
+    """Fund overview metrics for one ETF snapshot: preferred vs cash, sectors, top deltas, net flow."""
+    normalized = _normalize_etf(etf_symbol)
+    if not normalized:
+        raise HTTPException(status_code=404, detail="ETF symbol not found. Must be one of the 14 tracked ETFs.")
+
+    if date_param is not None:
+        snapshot_date = date_param
+    else:
+        r = await db.execute(
+            select(func.max(EtfHolding.snapshot_date)).where(
+                EtfHolding.etf_symbol == normalized,
+            )
+        )
+        latest = r.scalar_one_or_none()
+        if latest is None:
+            return EtfFundSummary(
+                etf_symbol=normalized,
+                snapshot_date=date(1970, 1, 1),
+                prev_date=None,
+                total_holdings=0,
+                preferred_count=0,
+                cash_count=0,
+                total_market_value=None,
+                preferred_market_value=None,
+                cash_market_value=None,
+                cash_pct=None,
+                sector_breakdown=[],
+                top_accumulations=[],
+                top_distributions=[],
+                added_count=0,
+                removed_count=0,
+                net_flow_usd=None,
+            )
+        snapshot_date = latest
+
+    r_prev = await db.execute(
+        select(func.max(EtfHolding.snapshot_date)).where(
+            EtfHolding.etf_symbol == normalized,
+            EtfHolding.snapshot_date < snapshot_date,
+        )
+    )
+    prev_snapshot_date: date | None = r_prev.scalar_one_or_none()
+
+    rows = await _execute_etf_holdings_query(
+        db,
+        normalized=normalized,
+        snapshot_date=snapshot_date,
+        prev_snapshot_date=prev_snapshot_date,
+        search=None,
+        sort="symbol",
+        order="asc",
+    )
+    data = [_holding_row_from_db_row(row) for row in rows]
+
+    preferred = [h for h in data if not h.is_cash]
+    cash_rows = [h for h in data if h.is_cash]
+
+    def _sum_mv(rows: list[HoldingRow]) -> float | None:
+        vals = [r.market_value for r in rows if r.market_value is not None]
+        if not vals:
+            return None
+        return float(sum(vals))
+
+    total_mv = _sum_mv(data)
+    pref_mv = _sum_mv(preferred)
+    cash_mv = _sum_mv(cash_rows)
+    cash_pct: float | None = None
+    if total_mv is not None and total_mv > 0 and cash_mv is not None:
+        cash_pct = (cash_mv / total_mv) * 100.0
+
+    # Sector breakdown: preferred only, by resolved sector label
+    sector_map: dict[str, dict[str, Any]] = {}
+    for h in preferred:
+        label = (h.sector or "Unknown").strip() or "Unknown"
+        if label not in sector_map:
+            sector_map[label] = {"sector": label, "weight_pct": 0.0, "count": 0}
+        sector_map[label]["count"] += 1
+        if h.weight_pct is not None:
+            sector_map[label]["weight_pct"] += float(h.weight_pct)
+    sector_breakdown = sorted(sector_map.values(), key=lambda x: x["weight_pct"], reverse=True)
+
+    with_delta = [h for h in preferred if h.shares_delta is not None]
+    top_acc = sorted(with_delta, key=lambda h: h.shares_delta or 0, reverse=True)
+    top_acc = [h for h in top_acc if (h.shares_delta or 0) > 0][:3]
+    top_dist = sorted(with_delta, key=lambda h: h.shares_delta or 0)
+    top_dist = [h for h in top_dist if (h.shares_delta or 0) < 0][:3]
+
+    net_flow_usd: float | None = None
+    if with_delta:
+        nf = 0.0
+        any_price = False
+        for h in preferred:
+            if h.shares_delta is None or h.last is None:
+                continue
+            any_price = True
+            nf += float(h.shares_delta) * float(h.last)
+        net_flow_usd = nf if any_price else None
+
+    added_count = removed_count = 0
+    if prev_snapshot_date is not None:
+        snap_cur = await _fetch_snap_etf_keys(db, normalized, snapshot_date)
+        snap_pr = await _fetch_snap_etf_keys(db, normalized, prev_snapshot_date)
+        keys_cur = set(snap_cur)
+        keys_pr = set(snap_pr)
+        added_count = len(keys_cur - keys_pr)
+        removed_count = len(keys_pr - keys_cur)
+
+    return EtfFundSummary(
+        etf_symbol=normalized,
+        snapshot_date=snapshot_date,
+        prev_date=prev_snapshot_date,
+        total_holdings=len(data),
+        preferred_count=len(preferred),
+        cash_count=len(cash_rows),
+        total_market_value=total_mv,
+        preferred_market_value=pref_mv,
+        cash_market_value=cash_mv,
+        cash_pct=cash_pct,
+        sector_breakdown=sector_breakdown,
+        top_accumulations=top_acc,
+        top_distributions=top_dist,
+        added_count=added_count,
+        removed_count=removed_count,
+        net_flow_usd=net_flow_usd,
+    )
 
 
 @router.get("/{etf_symbol}", response_model=HoldingsResponse)
@@ -109,137 +466,16 @@ async def get_etf_holdings(
     )
     prev_snapshot_date: date | None = r_prev.scalar_one_or_none()
 
-    # Sort column mapping (allow weight_pct, shares, symbol, etc.)
-    order_desc = order.strip().lower() != "asc"
-    sort_col = EtfHolding.weight_pct  # default
-    if sort == "shares":
-        sort_col = EtfHolding.shares
-    elif sort == "symbol":
-        # Sort by resolved symbol: matched uses Security.symbol, unmatched uses raw_ticker
-        sort_col = case(
-            (Security.symbol.isnot(None), Security.symbol),
-            else_=EtfHolding.raw_ticker,
-        )
-    elif sort == "market_value":
-        sort_col = EtfHolding.market_value
-
-    # Resolved display columns: prefer Security data for matched rows, raw fields for unmatched
-    resolved_symbol = case(
-        (Security.symbol.isnot(None), Security.symbol),
-        else_=EtfHolding.raw_ticker,
-    ).label("symbol")
-    resolved_name = case(
-        (Security.company_name.isnot(None), Security.company_name),
-        else_=EtfHolding.raw_name,
-    ).label("company_name")
-    resolved_sector = case(
-        (Security.sector.isnot(None), Security.sector),
-        else_=None,
-    ).label("sector")
-    is_matched = (EtfHolding.security_id.isnot(None)).label("matched")
-
-    # Subquery: previous snapshot shares keyed by (security_id, raw_ticker)
-    # We alias EtfHolding as EtfPrev to join the prior date's rows
-    EtfPrev = EtfHolding.__table__.alias("etf_prev")
-    if prev_snapshot_date is not None:
-        # For matched rows: join on security_id; for unmatched: join on raw_ticker
-        # Use OR logic in ON clause — rows where neither condition applies get NULL shares_prev
-        prev_join_cond = (
-            (EtfPrev.c.etf_symbol == normalized)
-            & (EtfPrev.c.snapshot_date == prev_snapshot_date)
-            & (
-                (
-                    (EtfHolding.security_id.isnot(None))
-                    & (EtfPrev.c.security_id == EtfHolding.security_id)
-                )
-                | (
-                    (EtfHolding.security_id.is_(None))
-                    & (EtfPrev.c.raw_ticker == EtfHolding.raw_ticker)
-                    & (EtfPrev.c.security_id.is_(None))
-                )
-            )
-        )
-
-        q = (
-            select(
-                resolved_symbol,
-                resolved_name,
-                resolved_sector,
-                EtfHolding.shares,
-                EtfHolding.weight_pct,
-                EtfHolding.market_value,
-                Price.last,
-                CalculatedMetric.cy,
-                is_matched,
-                EtfPrev.c.shares.label("shares_prev"),
-            )
-            .select_from(EtfHolding)
-            .outerjoin(Security, Security.id == EtfHolding.security_id)
-            .outerjoin(Price, Price.security_id == EtfHolding.security_id)
-            .outerjoin(CalculatedMetric, CalculatedMetric.security_id == EtfHolding.security_id)
-            .outerjoin(EtfPrev, prev_join_cond)
-            .where(
-                EtfHolding.etf_symbol == normalized,
-                EtfHolding.snapshot_date == snapshot_date,
-            )
-        )
-    else:
-        # No previous date — include shares_prev as NULL literal
-        q = (
-            select(
-                resolved_symbol,
-                resolved_name,
-                resolved_sector,
-                EtfHolding.shares,
-                EtfHolding.weight_pct,
-                EtfHolding.market_value,
-                Price.last,
-                CalculatedMetric.cy,
-                is_matched,
-                literal(None).label("shares_prev"),
-            )
-            .select_from(EtfHolding)
-            .outerjoin(Security, Security.id == EtfHolding.security_id)
-            .outerjoin(Price, Price.security_id == EtfHolding.security_id)
-            .outerjoin(CalculatedMetric, CalculatedMetric.security_id == EtfHolding.security_id)
-            .where(
-                EtfHolding.etf_symbol == normalized,
-                EtfHolding.snapshot_date == snapshot_date,
-            )
-        )
-
-    if search:
-        pattern = f"%{search}%"
-        q = q.where(
-            or_(
-                resolved_symbol.ilike(pattern),
-                resolved_name.ilike(pattern),
-            )
-        )
-
-    if order_desc:
-        q = q.order_by(sort_col.desc().nullslast(), resolved_symbol.asc())
-    else:
-        q = q.order_by(sort_col.asc().nullsfirst(), resolved_symbol.asc())
-
-    result = await db.execute(q)
-    rows = result.all()
-
-    data = [
-        HoldingRow(
-            symbol=row.symbol or "",
-            company_name=_truncate_company_name(row.company_name),
-            sector=row.sector,
-            shares=row.shares,
-            weight_pct=float(row.weight_pct) if row.weight_pct is not None else None,
-            market_value=float(row.market_value) if row.market_value is not None else None,
-            last=float(row.last) if row.last is not None else None,
-            cy=float(row.cy) if row.cy is not None else None,
-            matched=bool(row.matched),
-            shares_prev=int(row.shares_prev) if row.shares_prev is not None else None,
-        )
-        for row in rows
-    ]
+    rows = await _execute_etf_holdings_query(
+        db,
+        normalized=normalized,
+        snapshot_date=snapshot_date,
+        prev_snapshot_date=prev_snapshot_date,
+        search=search,
+        sort=sort,
+        order=order,
+    )
+    data = [_holding_row_from_db_row(row) for row in rows]
 
     return HoldingsResponse(
         etf_symbol=normalized,
@@ -671,32 +907,55 @@ class ChangelogDayEntry(BaseModel):
 class ChangelogResponse(BaseModel):
     etf_symbol: str
     entries: list[ChangelogDayEntry]
+    has_more: bool = False
 
 
 @router.get("/{etf_symbol}/changelog", response_model=ChangelogResponse)
 async def get_etf_changelog(
     etf_symbol: str,
-    days: int = Query(10, ge=1, le=30, description="Number of most-recent days to include"),
+    limit: int = Query(10, ge=1, le=30, description="Number of day entries (snapshot pairs) to return"),
+    offset: int = Query(0, ge=0, description="Skip this many snapshot pairs from the newest"),
+    days: int | None = Query(None, ge=1, le=30, description="Alias for limit (back-compat)"),
+    exclude_cash: bool = Query(True, description="Exclude cash-equivalent rows from adds/removes/deltas"),
     db: AsyncSession = Depends(get_db),
     _current_user: User = Depends(require_tier("pro")),
 ) -> ChangelogResponse:
-    """Daily changelog for an ETF: adds, removes, top increases/decreases per day."""
+    """Daily changelog for an ETF: adds, removes, top increases/decreases per day (paginated)."""
     normalized = _normalize_etf(etf_symbol)
     if not normalized:
         raise HTTPException(status_code=404, detail="ETF symbol not found.")
 
-    # Get the N+1 most recent distinct snapshot dates (need N+1 to compare N pairs)
-    r = await db.execute(
+    page_limit = days if days is not None else limit
+
+    r_dates = await db.execute(
         select(EtfHolding.snapshot_date)
         .where(EtfHolding.etf_symbol == normalized)
         .distinct()
         .order_by(EtfHolding.snapshot_date.desc())
-        .limit(days + 1)
+        .offset(offset)
+        .limit(page_limit + 2)
     )
-    all_dates = r.scalars().all()  # DESC order: newest first
+    date_chunk = r_dates.scalars().all()
 
-    if len(all_dates) < 2:
-        return ChangelogResponse(etf_symbol=normalized, entries=[])
+    has_more = False
+    if len(date_chunk) > page_limit + 1:
+        has_more = True
+        dates_window = date_chunk[: page_limit + 1]
+    else:
+        dates_window = date_chunk
+        if len(date_chunk) == page_limit + 1:
+            r_more = await db.execute(
+                select(EtfHolding.snapshot_date)
+                .where(EtfHolding.etf_symbol == normalized)
+                .distinct()
+                .order_by(EtfHolding.snapshot_date.desc())
+                .offset(offset + page_limit + 1)
+                .limit(1)
+            )
+            has_more = r_more.scalar_one_or_none() is not None
+
+    if len(dates_window) < 2:
+        return ChangelogResponse(etf_symbol=normalized, entries=[], has_more=has_more)
 
     resolved_symbol = case(
         (Security.symbol.isnot(None), Security.symbol),
@@ -715,6 +974,7 @@ async def get_etf_changelog(
                 EtfHolding.shares,
                 EtfHolding.security_id,
                 EtfHolding.raw_ticker,
+                EtfHolding.raw_name,
             )
             .select_from(EtfHolding)
             .outerjoin(Security, Security.id == EtfHolding.security_id)
@@ -730,15 +990,17 @@ async def get_etf_changelog(
                 "symbol": row.symbol or "",
                 "company_name": _truncate_company_name(row.company_name),
                 "shares": row.shares,
+                "security_id": row.security_id,
+                "raw_ticker": row.raw_ticker,
+                "raw_name": row.raw_name,
             }
         return out
 
     entries: list[ChangelogDayEntry] = []
 
-    # Compare pairs: (all_dates[0], all_dates[1]), (all_dates[1], all_dates[2]), ...
-    for i in range(min(days, len(all_dates) - 1)):
-        date_b = all_dates[i]      # newer
-        date_a = all_dates[i + 1]  # older
+    for i in range(len(dates_window) - 1):
+        date_b = dates_window[i]
+        date_a = dates_window[i + 1]
 
         snap_b = await _fetch_snap(date_b)
         snap_a = await _fetch_snap(date_a)
@@ -755,6 +1017,13 @@ async def get_etf_changelog(
             b = snap_b.get(key)
             display = b if b is not None else a
             assert display is not None
+
+            if exclude_cash and is_cash_equivalent(
+                security_id=display.get("security_id"),
+                raw_ticker=display.get("raw_ticker"),
+                raw_name=display.get("raw_name"),
+            ):
+                continue
 
             sym_str = display["symbol"]
             cname = display["company_name"]
@@ -794,4 +1063,4 @@ async def get_etf_changelog(
             )
         )
 
-    return ChangelogResponse(etf_symbol=normalized, entries=entries)
+    return ChangelogResponse(etf_symbol=normalized, entries=entries, has_more=has_more)
