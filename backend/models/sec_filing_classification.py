@@ -9,8 +9,10 @@ Uniqueness is enforced by filing_url (the SEC EDGAR document URL).
 
 from datetime import datetime
 
+from typing import Any
+
 from sqlalchemy import Column, DateTime, Index, Integer, String, Text, func
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from database import Base
@@ -102,3 +104,28 @@ class SecFilingClassification(Base):
 
     # LLM-generated one-liner on preferred/baby bond price effect
     preferred_price_impact: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # --- Structured facts (plan: sec-filing-summary-quality) -----------------
+    # Short machine-parseable listing status token. Examples:
+    #   "listed:NYSE:SCHW-J", "listed:Nasdaq:ABC", "unlisted",
+    #   "delisting_intent", "unknown".
+    listing_status: Mapped[str | None] = mapped_column(String(100), nullable=True)
+
+    # Array of key-date objects extracted from the filing. Each entry is
+    # {"label": str, "date": "YYYY-MM-DD" | str, "time": str | None}.
+    key_dates: Mapped[list[dict[str, Any]] | None] = mapped_column(
+        JSONB, nullable=True
+    )
+
+    # Object with structured tender-offer terms. Fields are filled opportunistically
+    # (may be null / missing):
+    #   {
+    #     "tender_price_per_share": "$25.00",
+    #     "early_tender_premium": "$0.50",
+    #     "pro_ration": "subject to $500M cap",
+    #     "min_condition": "50% of outstanding",
+    #     "post_tender_listing": "will remain on NYSE",
+    #   }
+    tender_details: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB, nullable=True
+    )

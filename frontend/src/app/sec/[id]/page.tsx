@@ -13,6 +13,12 @@ type RelatedSecurity = {
   fi_type: string | null;
 };
 
+type KeyDate = {
+  label: string;
+  date: string;
+  time: string | null;
+};
+
 type SecFilingDetail = {
   id: number;
   filing_url: string;
@@ -30,6 +36,9 @@ type SecFilingDetail = {
   trader_action: string | null;
   common_price_impact: string | null;
   preferred_price_impact: string | null;
+  listing_status: string | null;
+  key_dates: KeyDate[] | null;
+  tender_details: Record<string, string> | null;
   filing_excerpt: string | null;
   related_securities: RelatedSecurity[];
 };
@@ -122,6 +131,92 @@ function classificationMethodLabel(classifiedBy: string | null): {
   return { label: "Rule-Based", title: `Classified by deterministic rule (${classifiedBy})` };
 }
 
+// Split the compact listing_status token ("listed:NYSE:SCHW-J", "unlisted",
+// "delisting_intent", etc.) into a structured descriptor for the UI.
+type ListingDescriptor = {
+  state: "listed" | "unlisted" | "delisting_intent" | "unknown";
+  exchange: string | null;
+  ticker: string | null;
+  label: string;
+  description: string;
+};
+
+function parseListingStatus(token: string | null): ListingDescriptor | null {
+  if (!token) return null;
+  const trimmed = token.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  if (lower === "unlisted") {
+    return {
+      state: "unlisted",
+      exchange: null,
+      ticker: null,
+      label: "Unlisted — OTC trading only",
+      description:
+        "Issuer does not intend to apply for listing on any securities exchange. Expect wide spreads and limited liquidity.",
+    };
+  }
+  if (lower === "delisting_intent") {
+    return {
+      state: "delisting_intent",
+      exchange: null,
+      ticker: null,
+      label: "Delisting intended",
+      description:
+        "Issuer or exchange intends to delist this security. Liquidity will deteriorate significantly after the last trading day.",
+    };
+  }
+  if (lower === "unknown") {
+    return {
+      state: "unknown",
+      exchange: null,
+      ticker: null,
+      label: "Listing status unknown",
+      description: "Filing did not clearly disclose the listing status.",
+    };
+  }
+  if (lower.startsWith("listed")) {
+    const parts = trimmed.split(":").map((p) => p.trim()).filter(Boolean);
+    const exchange = parts[1] ?? null;
+    const ticker = parts[2] ?? null;
+    const suffix = ticker ? ` under ${ticker}` : "";
+    const onLabel = exchange ? ` on ${exchange}` : "";
+    return {
+      state: "listed",
+      exchange,
+      ticker,
+      label: `Listed${onLabel}${suffix}`,
+      description: exchange
+        ? `Exchange-listed, liquid market via ${exchange}.`
+        : "Exchange-listed, liquid secondary market.",
+    };
+  }
+  return {
+    state: "unknown",
+    exchange: null,
+    ticker: null,
+    label: trimmed,
+    description: "",
+  };
+}
+
+function tenderDetailLabel(key: string): string {
+  switch (key) {
+    case "tender_price_per_share":
+      return "Tender price";
+    case "early_tender_premium":
+      return "Early tender premium";
+    case "pro_ration":
+      return "Pro-ration";
+    case "min_condition":
+      return "Minimum condition";
+    case "post_tender_listing":
+      return "Post-tender listing";
+    default:
+      return key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+}
+
 function traderActionStyle(action: string | null): {
   bg: string;
   label: string;
@@ -157,6 +252,11 @@ export default async function SecFilingDetailPage({
 
   const actionStyle = traderActionStyle(filing.trader_action);
   const methodLabel = classificationMethodLabel(filing.classified_by);
+  const listing = parseListingStatus(filing.listing_status);
+  const keyDates = filing.key_dates ?? [];
+  const tenderEntries = filing.tender_details
+    ? Object.entries(filing.tender_details).filter(([, v]) => Boolean(v))
+    : [];
   const tickers =
     filing.affected_preferred_tickers.length > 0
       ? filing.affected_preferred_tickers
@@ -257,6 +357,99 @@ export default async function SecFilingDetailPage({
                 )}
               </div>
             )}
+          </div>
+        )}
+
+        {/* Listing Status card */}
+        {listing && (
+          <div
+            className={`mb-6 rounded-xl border p-5 ${
+              listing.state === "unlisted" || listing.state === "delisting_intent"
+                ? "border-[var(--ds-status-error)] bg-[var(--ds-status-error-bg,rgba(220,38,38,0.08))]"
+                : listing.state === "listed"
+                  ? "border-[var(--ds-status-success)] bg-[var(--ds-status-success-bg,rgba(16,185,129,0.08))]"
+                  : "border-[var(--ds-border-default)] bg-[var(--ds-bg-card)]"
+            }`}
+          >
+            <div className="mb-2 flex items-center gap-2">
+              <p
+                className={`text-xs font-semibold uppercase tracking-wider ${
+                  listing.state === "unlisted" || listing.state === "delisting_intent"
+                    ? "text-[var(--ds-status-error)]"
+                    : listing.state === "listed"
+                      ? "text-[var(--ds-status-success)]"
+                      : "text-[var(--ds-text-accent)]"
+                }`}
+              >
+                Listing Status
+              </p>
+              {(listing.state === "unlisted" || listing.state === "delisting_intent") && (
+                <span className="rounded-full bg-[var(--ds-status-error)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
+                  Warning
+                </span>
+              )}
+            </div>
+            <p className="text-base font-semibold text-[var(--ds-text-primary)]">
+              {listing.label}
+            </p>
+            {listing.description && (
+              <p className="mt-1 text-sm text-[var(--ds-text-secondary)]">
+                {listing.description}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Key Dates card */}
+        {keyDates.length > 0 && (
+          <div className="mb-6 rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] p-5">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-[var(--ds-text-accent)]">
+              Key Dates
+            </p>
+            <ul className="divide-y divide-[var(--ds-border-default)]">
+              {keyDates.map((kd, i) => (
+                <li
+                  key={`${kd.label}-${kd.date}-${i}`}
+                  className="flex flex-wrap items-baseline justify-between gap-2 py-2 first:pt-0 last:pb-0"
+                >
+                  <span className="text-sm font-medium text-[var(--ds-text-primary)]">
+                    {kd.label}
+                  </span>
+                  <span className="text-sm text-[var(--ds-text-secondary)]">
+                    <span className="font-mono">{kd.date}</span>
+                    {kd.time && (
+                      <span className="ml-2 text-[var(--ds-text-muted)]">
+                        {kd.time}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {/* Tender Offer Details card */}
+        {tenderEntries.length > 0 && (
+          <div className="mb-6 rounded-xl border border-[var(--ds-border-default)] bg-[var(--ds-bg-card)] p-5">
+            <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-[var(--ds-text-accent)]">
+              Tender Offer Terms
+            </p>
+            <dl className="grid gap-3 sm:grid-cols-2">
+              {tenderEntries.map(([key, value]) => (
+                <div
+                  key={key}
+                  className="rounded-lg bg-[var(--ds-bg-card-elevated)] p-3"
+                >
+                  <dt className="mb-1 text-xs font-medium text-[var(--ds-text-muted)]">
+                    {tenderDetailLabel(key)}
+                  </dt>
+                  <dd className="text-sm text-[var(--ds-text-primary)]">
+                    {value}
+                  </dd>
+                </div>
+              ))}
+            </dl>
           </div>
         )}
 

@@ -297,6 +297,315 @@ _MAJOR_ASSET_SALE_RE = re.compile(
 )
 
 
+# ---------------------------------------------------------------------------
+# Deterministic fact flags (plan: sec-filing-summary-quality)
+#
+# Extract safety-critical structured facts that the LLM must not miss.  These
+# flags are (1) injected into the LLM prompt as a DETERMINISTIC FLAGS block
+# and (2) stored on the classification row directly, so that even if the LLM
+# call fails we still have the listing status / tender dates / redemption date.
+# ---------------------------------------------------------------------------
+
+# --- Listing status patterns ---
+
+# The SCHW 424B5 case: "We do not intend to apply for listing of the depositary
+# shares on any securities exchange or for inclusion of the depositary shares
+# in any automated dealer quotation system."
+_UNLISTED_INTENT_RE = re.compile(
+    r"do\s+not\s+(?:currently\s+)?intend\s+to\s+(?:apply\s+(?:for\s+)?list|list)"
+    r"|will\s+not\s+be\s+listed\s+on\s+(?:any\s+)?(?:securities\s+)?exchange"
+    r"|not\s+listed\s+on\s+(?:any\s+)?(?:national\s+)?securities\s+exchange"
+    r"|no\s+application\s+(?:has\s+been|will\s+be)\s+made\s+to\s+list",
+    re.IGNORECASE,
+)
+
+# "application has been made to list the Notes on the New York Stock Exchange"
+# "will be listed on the Nasdaq Global Select Market"
+# "expect the Series X Preferred Stock to be listed on the NYSE under the symbol XYZ-J"
+_LISTED_APPLICATION_RE = re.compile(
+    r"(?:application\s+(?:has\s+been|will\s+be)\s+made|intend\s+to\s+(?:apply\s+to\s+)?list|"
+    r"expect(?:ed)?\s+to\s+(?:be\s+)?list)\s+[^.]{0,200}?"
+    r"(?:on\s+(?:the\s+)?)?"
+    r"(nyse(?:\s+american)?|new\s+york\s+stock\s+exchange|nasdaq(?:\s+(?:global|capital)[^.]{0,40})?)",
+    re.IGNORECASE,
+)
+
+# "under the symbol 'XYZ'" / "under the ticker symbol 'XYZ-J'"
+_LISTING_TICKER_RE = re.compile(
+    r"under\s+the\s+(?:trading\s+|ticker\s+)?symbol[s]?\s+['\"\u201c\u2018]?([A-Z][A-Z0-9.\-/]{0,10})['\"\u201d\u2019]?",
+    re.IGNORECASE,
+)
+
+# Voluntary delisting intent — Form 25 or explicit language
+_DELISTING_INTENT_RE = re.compile(
+    r"voluntarily\s+delist"
+    r"|intends?\s+to\s+delist"
+    r"|form\s+25\b"
+    r"|cease\s+to\s+be\s+listed"
+    r"|deregister(?:ing|ation)?\s+(?:its|the)\s+(?:preferred|notes|securities)",
+    re.IGNORECASE,
+)
+
+# --- Key-date patterns ---
+
+# Tender-offer expiration: "expires at 5:00 p.m., New York City time, on May 15, 2026"
+# NOTE: the bridge-class ``[^\n\r]`` intentionally allows ``.`` so abbreviations
+# like ``5:00 p.m.`` and ``E.T.`` between the keyword and the date do not break
+# the match; the ``{0,200}?`` length cap keeps us from running past the
+# sentence anyway.
+_TENDER_EXPIRATION_RE = re.compile(
+    r"(?:the\s+(?:offer|tender\s+offer)\s+)?expir(?:e[sd]?|ation)[^\n\r]{0,200}?"
+    r"(?P<date>[A-Z][a-z]+\s+\d{1,2},\s+20\d\d|\d{1,2}/\d{1,2}/20\d\d)",
+    re.IGNORECASE,
+)
+_TENDER_EXPIRATION_TIME_RE = re.compile(
+    r"(\d{1,2}:\d{2}\s*[aApP]\.?[mM]\.?[,\s]*(?:New\s+York\s+City\s+time|Eastern|ET|E\.T\.))",
+    re.IGNORECASE,
+)
+
+# Early-tender deadline: "Early Tender Date ... 5:00 p.m., New York City time, on May 1, 2026"
+_EARLY_TENDER_DATE_RE = re.compile(
+    r"early\s+tender\s+(?:date|deadline|time)[^\n\r]{0,200}?"
+    r"(?P<date>[A-Z][a-z]+\s+\d{1,2},\s+20\d\d|\d{1,2}/\d{1,2}/20\d\d)",
+    re.IGNORECASE,
+)
+
+# Withdrawal rights deadline
+_WITHDRAWAL_RIGHTS_RE = re.compile(
+    r"withdrawal\s+(?:rights|deadline)[^\n\r]{0,200}?"
+    r"(?:expire[sd]?|terminate[sd]?)[^\n\r]{0,120}?"
+    r"(?P<date>[A-Z][a-z]+\s+\d{1,2},\s+20\d\d|\d{1,2}/\d{1,2}/20\d\d)",
+    re.IGNORECASE,
+)
+
+# Redemption date: "redemption date ... June 1, 2026"
+_REDEMPTION_DATE_RE = re.compile(
+    r"redemption\s+date[^\n\r]{0,120}?"
+    r"(?P<date>[A-Z][a-z]+\s+\d{1,2},\s+20\d\d|\d{1,2}/\d{1,2}/20\d\d)",
+    re.IGNORECASE,
+)
+
+# --- Tender-offer details ---
+
+# "Tender Price ... $25.00 per share" / "the tender offer consideration is $1,012.50 per $1,000"
+_TENDER_PRICE_RE = re.compile(
+    r"(?:tender\s+(?:offer\s+)?(?:price|consideration)|purchase\s+price|total\s+consideration)"
+    r"[^\n\r]{0,200}?\$\s*[\d,]+(?:\.\d{1,2})?(?:\s+per\s+(?:share|\$[\d,]+\s+(?:principal\s+amount|note)))?",
+    re.IGNORECASE,
+)
+
+# Early-tender premium
+_EARLY_PREMIUM_RE = re.compile(
+    r"early\s+(?:tender\s+)?(?:premium|payment)[^\n\r]{0,160}?\$\s*[\d,]+(?:\.\d{1,2})?",
+    re.IGNORECASE,
+)
+
+# Pro-ration / maximum tender cap
+_PRO_RATION_RE = re.compile(
+    r"pro[- ]rat(?:e|ion|ed)\b[^\n\r]{0,160}"
+    r"|maximum\s+tender\s+(?:amount|cap|consideration)[^\n\r]{0,160}"
+    r"|subject\s+to\s+a\s+(?:maximum|cap)[^\n\r]{0,160}",
+    re.IGNORECASE,
+)
+
+# Minimum-tender condition
+_MIN_CONDITION_RE = re.compile(
+    r"minimum\s+tender\s+condition[^\n\r]{0,200}"
+    r"|subject\s+to\s+the\s+valid\s+tender\s+of\s+at\s+least[^\n\r]{0,160}"
+    r"|at\s+least\s+(?:\d{1,3}(?:\.\d+)?%|a\s+majority)\s+of\s+(?:the\s+)?outstanding[^\n\r]{0,120}",
+    re.IGNORECASE,
+)
+
+# Post-tender listing fate of old notes: explicit statements that old securities
+# will be delisted or cease trading once the tender completes.
+_POST_TENDER_DELIST_RE = re.compile(
+    r"(?:if\s+(?:the\s+)?tender\s+offer\s+is\s+consummated|upon\s+(?:successful\s+)?completion)[^\n\r]{0,200}?"
+    r"(?:delist|cease\s+to\s+(?:be\s+)?trade|no\s+longer\s+(?:be\s+)?listed)"
+    r"|any\s+(?:notes|shares)\s+not\s+tendered[^\n\r]{0,200}?"
+    r"(?:delist|illiquid|materially\s+reduce[d]?)",
+    re.IGNORECASE,
+)
+
+
+def _first_match_snippet(regex: re.Pattern[str], text: str, *, maxlen: int = 220) -> str | None:
+    """Return the first match's substring, trimmed to ``maxlen`` chars."""
+    m = regex.search(text)
+    if not m:
+        return None
+    s = m.group(0).strip()
+    # Collapse internal whitespace
+    s = re.sub(r"\s+", " ", s)
+    if len(s) > maxlen:
+        s = s[:maxlen].rstrip() + "..."
+    return s
+
+
+def _first_capture(regex: re.Pattern[str], text: str, *, group: int | str = 1) -> str | None:
+    """Return ``m.group(group)`` for the first match, or None."""
+    m = regex.search(text)
+    if not m:
+        return None
+    try:
+        val = m.group(group)
+    except (IndexError, re.error):
+        return None
+    if not val:
+        return None
+    return re.sub(r"\s+", " ", val).strip()
+
+
+def _extract_deterministic_flags(
+    text: str, form_type: str | None = None
+) -> dict:
+    """
+    Extract safety-critical structured facts from filing text.
+
+    Returns a dict with keys (all optional):
+
+    * ``listing_status``: short token such as ``listed:NYSE:SCHW-J``,
+      ``unlisted``, ``delisting_intent``, or ``unknown``.
+    * ``key_dates``: list of ``{label, date, time?}`` objects derived from
+      tender expiration, early-tender deadline, withdrawal rights, redemption
+      date, etc.
+    * ``tender_details``: dict of tender-offer structured terms (tender price,
+      early-tender premium, pro-ration, min condition, post-tender listing).
+
+    Any key may be absent when no matching signal is found.  The result is
+    safe to store as JSON and to pass into the LLM prompt.
+    """
+    flags: dict = {}
+    if not text:
+        return flags
+
+    # --- Listing status ---------------------------------------------------
+    #
+    # Priority order:
+    #   1. Explicit "do not intend to apply for listing" -> unlisted
+    #   2. "application to list on <exchange>" (+ optional ticker) -> listed:<exchange>[:<ticker>]
+    #   3. Existing _INTERNOTES_RE / _NOTES_DUE_RE + _EXCHANGE_LISTED_RE heuristics
+    #   4. Delisting intent -> delisting_intent
+    #
+    # We scan the first 8000 chars, which comfortably covers the cover page
+    # and "Description of the [Securities]" section where these statements live.
+    scan = text[:8000]
+    if _UNLISTED_INTENT_RE.search(scan):
+        flags["listing_status"] = "unlisted"
+    else:
+        m = _LISTED_APPLICATION_RE.search(scan)
+        if m:
+            exchange_raw = m.group(1) or ""
+            exchange_raw = re.sub(r"\s+", " ", exchange_raw).strip()
+            if "nasdaq" in exchange_raw.lower():
+                exchange = "Nasdaq"
+            elif "nyse american" in exchange_raw.lower():
+                exchange = "NYSE American"
+            elif "nyse" in exchange_raw.lower() or "new york" in exchange_raw.lower():
+                exchange = "NYSE"
+            else:
+                exchange = exchange_raw[:30]
+            ticker_match = _LISTING_TICKER_RE.search(scan)
+            if ticker_match:
+                ticker = ticker_match.group(1).strip()
+                flags["listing_status"] = f"listed:{exchange}:{ticker}"
+            else:
+                flags["listing_status"] = f"listed:{exchange}"
+        elif _DELISTING_INTENT_RE.search(scan):
+            flags["listing_status"] = "delisting_intent"
+        elif _INTERNOTES_RE.search(scan):
+            flags["listing_status"] = "unlisted"
+        elif _NOTES_DUE_RE.search(scan) and _EXCHANGE_LISTED_RE.search(scan):
+            # Can't always resolve exchange/ticker deterministically; let LLM fill in.
+            flags["listing_status"] = "listed"
+
+    # --- Key dates --------------------------------------------------------
+    key_dates: list[dict] = []
+
+    def _add_date(label: str, regex: re.Pattern[str]) -> None:
+        m = regex.search(scan)
+        if not m:
+            return
+        date_val = m.group("date") if "date" in m.groupdict() else m.group(1)
+        if not date_val:
+            return
+        entry: dict = {"label": label, "date": re.sub(r"\s+", " ", date_val).strip()}
+        # Try to find a time qualifier within 200 chars of the date
+        start = max(0, m.start() - 200)
+        end = min(len(scan), m.end() + 200)
+        tm = _TENDER_EXPIRATION_TIME_RE.search(scan[start:end])
+        if tm:
+            entry["time"] = re.sub(r"\s+", " ", tm.group(1)).strip()
+        key_dates.append(entry)
+
+    _add_date("Expiration", _TENDER_EXPIRATION_RE)
+    _add_date("Early tender", _EARLY_TENDER_DATE_RE)
+    _add_date("Withdrawal deadline", _WITHDRAWAL_RIGHTS_RE)
+    _add_date("Redemption date", _REDEMPTION_DATE_RE)
+
+    # Deduplicate identical (label, date) pairs
+    seen: set[tuple[str, str]] = set()
+    unique_dates: list[dict] = []
+    for d in key_dates:
+        key = (d["label"], d["date"])
+        if key in seen:
+            continue
+        seen.add(key)
+        unique_dates.append(d)
+    if unique_dates:
+        flags["key_dates"] = unique_dates
+
+    # --- Tender details ---------------------------------------------------
+    tender: dict = {}
+    tender_price = _first_match_snippet(_TENDER_PRICE_RE, scan)
+    if tender_price:
+        tender["tender_price_per_share"] = tender_price
+    early_premium = _first_match_snippet(_EARLY_PREMIUM_RE, scan)
+    if early_premium:
+        tender["early_tender_premium"] = early_premium
+    pro_ration = _first_match_snippet(_PRO_RATION_RE, scan)
+    if pro_ration:
+        tender["pro_ration"] = pro_ration
+    min_cond = _first_match_snippet(_MIN_CONDITION_RE, scan)
+    if min_cond:
+        tender["min_condition"] = min_cond
+    post_listing = _first_match_snippet(_POST_TENDER_DELIST_RE, scan)
+    if post_listing:
+        tender["post_tender_listing"] = post_listing
+
+    # Only attach tender_details when this looks like a tender/exchange-offer filing
+    # (otherwise these regexes can false-positive on unrelated price language).
+    looks_like_tender = bool(
+        _TENDER_OFFER_PREFERRED_RE.search(scan)
+        or re.search(r"tender\s+offer|exchange\s+offer", scan, re.IGNORECASE)
+    )
+    if tender and looks_like_tender:
+        flags["tender_details"] = tender
+
+    return flags
+
+
+def _format_flags_for_prompt(flags: dict) -> str:
+    """
+    Render the deterministic flags as a compact ``DETERMINISTIC FLAGS:`` block
+    that the LLM prompt can include.  Returns an empty string when there are
+    no flags so the prompt stays clean.
+    """
+    if not flags:
+        return ""
+    lines: list[str] = ["DETERMINISTIC FLAGS (extracted from filing text — you MUST preserve these facts):"]
+    if flags.get("listing_status"):
+        lines.append(f"- listing_status: {flags['listing_status']}")
+    if flags.get("key_dates"):
+        date_parts: list[str] = []
+        for d in flags["key_dates"]:
+            t = f" {d['time']}" if d.get("time") else ""
+            date_parts.append(f"{d['label']}: {d['date']}{t}")
+        lines.append("- key_dates: " + "; ".join(date_parts))
+    if flags.get("tender_details"):
+        for k, v in flags["tender_details"].items():
+            lines.append(f"- tender_{k}: {v}")
+    return "\n".join(lines) + "\n"
+
+
 def _classify_event_from_content(text: str) -> tuple[str, str, str] | None:
     """
     Apply event-detection rules to 8-K (Item 8.01) / 6-K filing content.
@@ -344,13 +653,30 @@ def _classify_event_from_content(text: str) -> tuple[str, str, str] | None:
     return None
 
 
-def _classify_424b_from_content(text: str) -> tuple[str, str, str] | None:
+# 424B3 / 424B4 tender or exchange offer prospectus — HIGH.
+# 424B3 is heavily used for issuer tender offers on existing notes / preferreds
+# (e.g. LUMN/CTBB 2026 tender).  These were previously falling through to the
+# generic LLM path without the `tender_offer_preferred` hint, so the summary
+# omitted tender price, dates, pro-ration, and post-tender fate of old notes.
+_TENDER_PROSPECTUS_RE = re.compile(
+    r"(?:tender\s+offer|exchange\s+offer)\s+(?:for\s+)?"
+    r"(?:(?:the\s+|any\s+and\s+all\s+(?:of\s+)?(?:the\s+)?)?outstanding\s+)?"
+    r"(?:notes?|preferred|debentures|bonds?|depositary\s+shares?)",
+    re.IGNORECASE,
+)
+
+
+def _classify_424b_from_content(
+    text: str, form_type: str | None = None
+) -> tuple[str, str, str] | None:
     """
     Apply deterministic keyword rules to fetched 424B filing text.
 
     Returns (impact_level, impact_category, reason) or None if ambiguous.
 
     Rule ordering is intentional and critical:
+    0. Tender / exchange offer prospectus (424B3/B4) — high, exit early so the
+       LLM gets the ``tender_offer_preferred`` hint for date/pro-ration details.
     1. Merger/proxy — always low, exit early
     2. Common equity — checked BEFORE preferred to handle shelf supplements
        that list all security types (common stock, preferred stock, warrants)
@@ -360,6 +686,18 @@ def _classify_424b_from_content(text: str) -> tuple[str, str, str] | None:
     3. Preferred — restricted to first 1500 chars to avoid ToC false positives
     4. Listed / unlisted notes, shelf programs
     """
+    form = (form_type or "").upper().strip()
+
+    # Step 0: 424B3 / 424B4 tender or exchange offer — high, hint tender_offer_preferred
+    if form in ("424B3", "424B4") and _TENDER_PROSPECTUS_RE.search(text[:6000]):
+        return (
+            "high",
+            "tender_offer_preferred",
+            "424B3/B4 tender or exchange offer prospectus — review tender price, "
+            "expiration, early-tender deadline, withdrawal rights, pro-ration, "
+            "and post-tender fate of non-tendered securities.",
+        )
+
     # Dividend Reinvestment / Stock Purchase Plan — always low.
     # DRIPs are mechanical reinvestment vehicles: no new capital raise, trivial
     # share counts, and zero impact on preferred dividend coverage or redemption risk.
@@ -672,6 +1010,10 @@ class SecFilingClassificationResult:
     trader_action: str = ""
     common_price_impact: str = ""
     preferred_price_impact: str = ""
+    # Structured facts (plan: sec-filing-summary-quality)
+    listing_status: str | None = None
+    key_dates: list[dict] | None = None
+    tender_details: dict | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -928,6 +1270,9 @@ async def classify_filing(
                             trader_action=llm_result.trader_action if llm_result else "",
                             common_price_impact=llm_result.common_price_impact if llm_result else "",
                             preferred_price_impact=llm_result.preferred_price_impact if llm_result else "",
+                            listing_status=llm_result.listing_status if llm_result else None,
+                            key_dates=llm_result.key_dates if llm_result else None,
+                            tender_details=llm_result.tender_details if llm_result else None,
                         )
 
             if use_llm and any(i in _LLM_CANDIDATE_ITEMS for i in items):
@@ -958,6 +1303,9 @@ async def classify_filing(
                         trader_action=llm.trader_action,
                         common_price_impact=llm.common_price_impact,
                         preferred_price_impact=llm.preferred_price_impact,
+                        listing_status=llm.listing_status,
+                        key_dates=llm.key_dates,
+                        tender_details=llm.tender_details,
                     )
                 except Exception as exc:
                     logger.warning("SEC filing LLM classify failed for %s: %s", symbol, exc)
@@ -1031,6 +1379,9 @@ async def classify_filing(
                     trader_action=llm_result.trader_action if llm_result else "",
                     common_price_impact=llm_result.common_price_impact if llm_result else "",
                     preferred_price_impact=llm_result.preferred_price_impact if llm_result else "",
+                    listing_status=llm_result.listing_status if llm_result else None,
+                    key_dates=llm_result.key_dates if llm_result else None,
+                    tender_details=llm_result.tender_details if llm_result else None,
                 )
 
         # Step 2: try to extract item numbers from fetched content
@@ -1116,6 +1467,9 @@ async def classify_filing(
                     trader_action=llm.trader_action,
                     common_price_impact=llm.common_price_impact,
                     preferred_price_impact=llm.preferred_price_impact,
+                    listing_status=llm.listing_status,
+                    key_dates=llm.key_dates,
+                    tender_details=llm.tender_details,
                 )
             except Exception as exc:
                 logger.warning("8-K Item 8.01 LLM classify failed for %s: %s", symbol, exc)
@@ -1183,7 +1537,7 @@ async def classify_filing(
 
         # Step 3: apply content keyword rules
         if content_text:
-            rule = _classify_424b_from_content(content_text)
+            rule = _classify_424b_from_content(content_text, form_type=form)
             if rule is not None:
                 level, category, reason = rule
                 logger.debug(
@@ -1230,6 +1584,9 @@ async def classify_filing(
                     trader_action=llm.trader_action,
                     common_price_impact=llm.common_price_impact,
                     preferred_price_impact=llm.preferred_price_impact,
+                    listing_status=llm.listing_status,
+                    key_dates=llm.key_dates,
+                    tender_details=llm.tender_details,
                 )
             except Exception as exc:
                 logger.warning("424B content+LLM classify failed for %s: %s", symbol, exc)
@@ -1300,6 +1657,9 @@ async def classify_filing(
                     trader_action=llm_result.trader_action if llm_result else "",
                     common_price_impact=llm_result.common_price_impact if llm_result else "",
                     preferred_price_impact=llm_result.preferred_price_impact if llm_result else "",
+                    listing_status=llm_result.listing_status if llm_result else None,
+                    key_dates=llm_result.key_dates if llm_result else None,
+                    tender_details=llm_result.tender_details if llm_result else None,
                 )
         # No event found in 6-K — low by default
         return SecFilingClassificationResult(

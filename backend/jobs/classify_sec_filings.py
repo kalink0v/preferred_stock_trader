@@ -292,6 +292,9 @@ async def classify_recent_sec_filings(
                                 common_price_impact=summary_llm.common_price_impact or cls.common_price_impact,
                                 preferred_price_impact=summary_llm.preferred_price_impact or cls.preferred_price_impact,
                                 expected_price_move=summary_llm.expected_price_move if summary_llm.expected_price_move != "unknown" else cls.expected_price_move,
+                                listing_status=summary_llm.listing_status or cls.listing_status,
+                                key_dates=summary_llm.key_dates or cls.key_dates,
+                                tender_details=summary_llm.tender_details or cls.tender_details,
                                 classified_by=f"{cls.classified_by}+summary_llm",
                                 llm_used=True,
                             )
@@ -342,6 +345,9 @@ async def classify_recent_sec_filings(
                     trader_action=cls.trader_action or None,
                     common_price_impact=cls.common_price_impact or None,
                     preferred_price_impact=cls.preferred_price_impact or None,
+                    listing_status=cls.listing_status,
+                    key_dates=cls.key_dates,
+                    tender_details=cls.tender_details,
                 ).on_conflict_do_update(
                     **conflict_kwargs,
                     set_={
@@ -355,6 +361,9 @@ async def classify_recent_sec_filings(
                         "trader_action": cls.trader_action or None,
                         "common_price_impact": cls.common_price_impact or None,
                         "preferred_price_impact": cls.preferred_price_impact or None,
+                        "listing_status": cls.listing_status,
+                        "key_dates": cls.key_dates,
+                        "tender_details": cls.tender_details,
                     },
                 ).returning(SecFilingClassification.id)
 

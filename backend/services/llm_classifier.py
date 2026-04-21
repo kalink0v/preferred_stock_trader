@@ -127,117 +127,319 @@ _NEWS_CATEGORIES_STR = ", ".join(sorted(NEWS_CANONICAL_CATEGORIES))
 
 _SEC_CATEGORY_SUMMARY_INSTRUCTIONS: dict[str, str] = {
     "dividend_suspension": """\
-For this dividend suspension/deferral/omission, extract and state clearly:
-1. Which specific preferred series had dividends suspended/deferred/omitted
-2. Is this a suspension (indefinite), deferral (will resume), or omission (one-time skip)?
-3. Is the preferred cumulative? If yes, dividends accumulate and remain owed.
-4. What caused the suspension (covenant breach, cash shortfall, strategic decision)?
-5. Any stated timeline for resumption?
-6. Trader action: sell if suspension is indefinite and non-cumulative; hold if cumulative and likely to resume.""",
+MANDATORY — extract and state ALL of the following; if an item is not stated, say "not disclosed":
+1. Exact preferred series / baby bond affected (name + ticker, e.g. "Series D Preferred, ABC-D")
+2. Action type: suspension (indefinite), deferral (will resume later), or omission (one-time skip)
+3. Cumulative vs non-cumulative. If cumulative, state that unpaid dividends accrue and must be
+   paid before any common dividend resumes (dividend stopper)
+4. Missed payment date (the dividend record/payment date that will not be paid)
+5. Running arrears: total dollars per share skipped to date, if stated
+6. Whether common stock dividend is also being suspended/cut (stopper test signal)
+7. Stated cause: covenant breach, cash shortfall, regulatory capital, Board discretion
+8. Stated timeline for resumption (specific date, "when profitable", or indefinite)
+9. Any effect on listing — NYSE/Nasdaq may commence delisting after 6+ quarters of missed
+   cumulative dividends
+
+TRADER ACTION:
+- SELL if non-cumulative and indefinite, or if issuer is distressed (bankruptcy risk)
+- HOLD if cumulative and likely to resume within 4 quarters
+- WATCH if cause is temporary (covenant waiver pending, refinancing in progress)""",
 
     "redemption_notice": """\
-CRITICAL: Extract EXACT dollar amounts from the article text — do NOT use par value from market context as a substitute for the stated redemption price. The actual redemption price may differ from par, and accumulated dividends may add to the per-share payout.
+CRITICAL: Extract EXACT dollar amounts from the filing text — do NOT substitute par value from
+market context. The actual redemption price may differ from par, and accumulated dividends
+may add to the per-share payout.
 
-Extract and state clearly:
-1. Which specific preferred series or baby bond is being redeemed (exact series name and ticker)
-2. Base Redemption Price per share — the exact dollar amount stated in the article (e.g. "$25.25 per share"), NOT the database par value
-3. Accumulated/Unpaid Dividends component — any stated per-share dividend amount added to the redemption price (e.g. "$2.27 per share through redemption date")
-4. Total Redemption Price per share — base + dividends (e.g. "$25.25 + $2.27 = $27.52 per share total"). If only one total is given, use that.
-5. Redemption Date (exact date stated)
-6. Full or partial redemption?
-7. Price impact — compare Total Redemption Price to last_price from market context:
-   - Total > last_price: price rises to Total Redemption Price → HOLD to collect (state the gain)
-   - Total < last_price: capital loss → SELL before redemption date (state the loss)
-   - Total ≈ last_price (within 1%): HOLD
-Use the exact stated dollar amounts in ai_summary and preferred_price_impact.
-In expected_price_move, show: e.g. "+2.3% to $27.52 total per share".""",
+MANDATORY — extract and state:
+1. Exact series / baby bond being redeemed (series name + ticker)
+2. Base Redemption Price per share (exact $ stated, e.g. "$25.00 per share")
+3. Accumulated / Unpaid Dividends component ($/share through redemption date if stated)
+4. Total Redemption Price per share (base + accrued, e.g. "$25.00 + $0.1823 = $25.1823")
+5. Redemption Date (exact date)
+6. Full vs partial redemption; if partial, state method (pro rata / lot)
+7. Listing status after redemption: will the series be delisted once called?
+8. Any related series also being called (helps traders reposition across the cap stack)
+9. Price impact — compare Total Redemption Price to last_price in market context:
+   - Total > last_price: HOLD to collect (state the $ gain and %)
+   - Total < last_price: SELL before redemption date (state the $ loss and %)
+   - Total within 1% of last_price: HOLD
+
+TRADER ACTION: set expected_price_move to the exact arithmetic,
+e.g. "+2.3% to $25.1823 per share". State dollar amounts in ai_summary and preferred_price_impact.""",
 
     "earnings_coverage": """\
-For this earnings release, extract and state clearly:
-1. EPS actual vs estimate — was it a beat or miss?
-2. Net investment income or net interest income vs quarterly preferred dividend (for BDCs/mREITs/banks)
-3. Dividend coverage ratio if stated — is it above 1.0x?
-4. Any management commentary on dividend sustainability or preferred dividend safety
-5. Is coverage trending up or down vs prior quarter?""",
+MANDATORY — extract and state:
+1. Reporting period (Q1/Q2/Q3/Q4 YYYY, or FY YYYY)
+2. EPS / net income: actual vs consensus estimate (beat, miss, in-line) with exact numbers
+3. Revenue: actual vs estimate
+4. Preferred-relevant metric for issuer type:
+   - BDCs: Net Investment Income (NII) per share vs quarterly preferred dividend
+   - mREITs: Core/Distributable EPS vs dividend, book value per share change
+   - Banks: Net Interest Income / NIM, CET1 / capital ratios vs regulatory floor
+   - Utilities / industrials: Fixed-Charge Coverage Ratio, EBITDA/interest
+5. Dividend coverage ratio (numeric, if stated) — above or below 1.0x?
+6. Trend: coverage vs prior quarter — improving or deteriorating?
+7. Management commentary on preferred or baby bond dividend sustainability
+8. Any guidance cut or strategic actions (dividend reductions, asset sales) that hit coverage
+
+TRADER ACTION:
+- SELL if coverage < 1.0x and trending down, or guidance cut
+- WATCH if coverage is declining but still > 1.0x
+- HOLD if stable coverage > 1.2x
+- BUY if results materially beat and coverage improving""",
 
     "preferred_issuance": """\
-For this new preferred stock offering, extract and state clearly:
-1. Series name and ticker (if stated)
-2. Dividend rate (fixed or floating) and type (cumulative/non-cumulative)
-3. Liquidation preference per share (typically $25.00)
-4. Call date / first redemption date
-5. Use of proceeds — does this strengthen or weaken the issuer's balance sheet?
-6. Impact on existing preferred series (dilution, covenant changes)""",
+MANDATORY — extract and state ALL of the following; missing items hurt trader usability, so
+say "not disclosed" rather than skip them:
+1. Exact security name and series (e.g. "Depositary Shares representing Series K Non-Cumulative
+   Preferred Stock") + proposed or assigned ticker
+2. ** LISTING STATUS — CRITICAL, never omit **:
+   - If listing is planned: name the exchange (NYSE / Nasdaq / NYSE American) and ticker
+   - If NOT listed: EXPLICITLY state the issuer "does not intend to apply for listing on any
+     securities exchange or inclusion in any automated dealer quotation system". Flag this
+     as a SIGNIFICANT LIQUIDITY RISK — unlisted preferred shares trade OTC at wider spreads,
+     may be illiquid, and are harder to exit. Most retail-preferred investors expect listing.
+   - Check the DETERMINISTIC FLAGS block above; if listing_status=unlisted, you MUST surface
+     the non-listing disclosure in ai_summary and preferred_price_impact.
+3. Deal size: number of shares / depositary shares + aggregate dollar amount
+4. Dividend / coupon rate: fixed % or floating (e.g. "3M SOFR + 3.25%"); cumulative vs
+   non-cumulative
+5. Liquidation preference per share (typically $25.00 retail or $1,000.00 institutional)
+6. First call date + any step-down call price schedule
+7. Maturity (for baby bonds / ETDs) — state "perpetual" for straight preferred
+8. Ranking: parity, junior, or senior vs existing preferred series
+9. Use of proceeds: general corporate, refinancing, acquisition, preferred redemption
+10. Impact on existing same-family preferred (supply pressure, potential for issuer to call
+    higher-coupon existing series with proceeds)
+
+TRADER ACTION:
+- WATCH if listed and priced near par ($25) with attractive coupon
+- SELL adjacent existing same-issuer preferred if the new issue is being used to refinance
+  lower-coupon series (issuer may call your series next)
+- Avoid buying unlisted retail preferred unless you understand the liquidity constraint""",
 
     "going_private_merger": """\
-For this merger/going-private transaction, extract and state clearly:
-1. Terms for preferred holders — are they being cashed out, converted, or rolled over?
-2. Per-share consideration for each preferred series affected
-3. Timeline to closing
-4. Any change of control provisions that affect preferred terms
-5. Is the merger consideration above or below current trading price?""",
+MANDATORY — extract and state:
+1. Acquirer + target names, deal structure (merger, tender, scheme of arrangement)
+2. Announcement date + expected closing quarter
+3. Treatment of EACH preferred series individually:
+   - Cashed out at par? At a premium? At a discount?
+   - Rolled into acquirer (same terms / modified terms)?
+   - Converted to common or new security?
+4. Per-share consideration for each preferred series, with $ amount vs current market price
+5. Change-of-control (CoC) put rights: do existing preferred holders have a put at par or
+   101% if the deal closes?
+6. Timing of payment (at closing, escrow, contingent)
+7. Required approvals: shareholder vote, regulatory, antitrust
+8. Deal financing: debt used to fund the buyout (LBO) can stress preferred coverage post-close
+9. Listing status post-close: expected delisting of common and preferred; when and how
+
+TRADER ACTION:
+- BUY if preferred consideration > current market and closing is near-term
+- SELL if preferred is being forcibly converted at a discount
+- WATCH if terms unclear pending definitive proxy""",
 
     "preferred_conversion": """\
-For this preferred-to-common conversion, extract and state clearly:
-1. Which preferred series is being converted and the conversion ratio
-2. Is conversion mandatory or optional?
-3. Value of common shares received vs current preferred price
-4. Impact on income: preferred dividends stop at conversion — income loss per share
-5. Timeline for conversion""",
+MANDATORY — extract and state:
+1. Series being converted + exact conversion ratio (preferred shares → common shares)
+2. Mandatory vs optional (holder-elected)
+3. Trigger event (date-based, price-based, stock-milestone, corporate action)
+4. Implied value: conversion ratio × current common stock price → per-share common value
+5. Compare to current preferred price → accretive or dilutive to preferred holder
+6. Income loss: preferred dividend per year you give up at conversion (state $ / share / year)
+7. Listing status of the common stock you receive (and whether it has a liquid float)
+8. Tax treatment: taxable event or tax-free reorg, if stated
+9. Timeline for conversion (record date, conversion date, settlement)
+
+TRADER ACTION:
+- SELL if conversion is mandatory and implied common value is below current preferred price
+- HOLD if optional and the new income floor is acceptable
+- BUY if implied common value is clearly above current preferred price (arbitrage)""",
 
     "bankruptcy_receivership": """\
-For this bankruptcy/receivership filing, extract and state clearly:
-1. Chapter type (7 liquidation vs 11 reorganization)
-2. Impact on preferred dividends — expect immediate suspension
-3. Recovery estimates for preferred holders in the capital structure
-4. Any debtor-in-possession financing that primes existing preferred
-5. Estimated timeline for resolution""",
+MANDATORY — extract and state:
+1. Debtor (legal entity name) and chapter: Chapter 7 (liquidation) vs Chapter 11 (reorg)
+   vs receivership / administration (non-US)
+2. Petition date + court / docket number
+3. Whether subsidiaries vs parent filed (matters hugely for preferred seniority — preferred
+   at a non-filing parent may be unaffected; preferred at the filing debtor is stressed)
+4. Preferred / baby bond position in the capital stack (junior to all debt; senior to common)
+5. Immediate dividend impact — expect automatic suspension at petition date
+6. Debtor-in-possession (DIP) financing: amount + whether it primes existing preferred
+7. Restructuring support agreement (RSA) terms — does the RSA include preferred recovery?
+8. Estimated recovery for preferred holders (cents on the dollar, if stated or inferable)
+9. Listing consequences: NYSE/Nasdaq typically delist within days; preferred moves to OTC
+   (expect 20-60% price drop on delisting alone)
+10. Estimated timeline to plan confirmation
+
+TRADER ACTION: almost always SELL immediately for non-distressed holders; distressed-debt
+investors may BUY post-filing drop if recovery estimates justify.""",
 
     "default_triggering_event": """\
-For this default triggering event, extract and state clearly:
-1. Nature of the default (covenant breach, missed payment, cross-default)
-2. Which debt obligations are in default
-3. Likelihood of preferred dividend suspension as a result
-4. Cure period or waiver possibility
-5. Creditor remedies that could affect preferred holders""",
+MANDATORY — extract and state:
+1. Nature of default: missed interest, missed principal, covenant breach, cross-default,
+   failure to file financials, ratings trigger
+2. Which instruments are in default (credit facility, senior notes, specific series)
+3. Dollar amounts: principal in default, missed interest amount
+4. Grace / cure period length and end date
+5. Waiver or forbearance being negotiated? state likelihood
+6. Cross-default: does the default trigger other obligations (preferred, indentures)?
+7. Likelihood of preferred dividend suspension — typically HIGH if senior debt is in default
+8. Ratings agency response expected (Moody's / S&P / Fitch downgrade to CC/C probable)
+9. Exchange listing risk: continued listing standards for preferred may be breached if
+   payment defaults persist > 30 days (NYSE / Nasdaq listing rules)
+10. Creditor remedies that could accelerate debt and cascade to preferred
+
+TRADER ACTION: SELL if cure looks unlikely; WATCH if a waiver is imminent.""",
 
     "tender_offer_preferred": """\
-For this tender offer for preferred stock, extract and state clearly:
-1. Tender price vs current market price — is it at a premium or discount?
-2. Which series is targeted and how many shares
-3. Is participation voluntary or part of a forced conversion/redemption?
-4. Deadline for tendering
-5. What happens to non-tendered shares?""",
+MANDATORY — a tender / exchange offer filing is one of the most time-sensitive events for
+preferred and baby bond holders. Extract and state EVERY item below. If an item is not
+disclosed, say "not disclosed" — do NOT skip it silently.
+
+1. Target security: exact series / CUSIP / ticker being tendered (e.g. "6.50% Notes due 2056,
+   CUSIP 123456AB7, CTBB")
+2. Tender price per share / per $1,000 principal:
+   - Base tender consideration
+   - Early-tender premium ($ / share or $ / $1,000)
+   - Total consideration for holders tendering before the early deadline
+   - Accrued interest / dividends paid on top (yes / no)
+3. ** KEY DATES — state all as month/day/year + time zone (usually "5:00 p.m., New York
+   City time") **:
+   - Commencement date
+   - Early Tender Deadline
+   - Withdrawal Rights Deadline
+   - Expiration Date
+   - Expected Settlement / Payment Date
+4. Pro-ration and caps:
+   - Maximum aggregate dollar cap, if any
+   - Pro-ration rules if tendered amount exceeds cap
+5. Minimum tender condition (e.g. "at least 75% of outstanding" / "no minimum")
+6. Financing / funding source (cash on hand, new debt, exchange for new notes)
+7. If EXCHANGE offer: terms of the NEW security received (coupon, maturity, ranking, listing,
+   CUSIP). Identify listing status of the new notes (listed on NYSE? unlisted 144A? important
+   for liquidity).
+8. ** LISTING STATUS of the EXISTING security **:
+   - Currently listed? on which exchange and under which ticker?
+   - Will the issuer seek to DELIST the security after the tender closes (e.g. if tender
+     hits 95% acceptance threshold or triggers reduced public float)?
+   - If DETERMINISTIC FLAGS shows listing_status=delisting_intent, emphasize this — holders
+     who do not tender could be stuck with illiquid OTC securities.
+9. Consequences of NOT tendering: reduced liquidity, covenant stripping, indenture changes
+   (exit consents), loss of indenture protections, forced redemption via cleanup call
+10. Compare tender premium vs current market: premium % to last_price; attractive or weak?
+
+TRADER ACTION:
+- BUY if current market price is meaningfully below the early-tender consideration (arbitrage
+  between now and early deadline)
+- SELL in the open market if the stated tender price is below current market and you prefer
+  certainty over participation
+- HOLD / TENDER if the tender premium is attractive and you accept the settlement timing
+- Specifically flag the early-tender deadline in ai_summary so traders do not miss the
+  premium by waiting until expiration.""",
 
     "preferred_delisting": """\
-For this delisting of preferred stock or baby bond, extract and state clearly:
-1. Which securities are being delisted and from which exchange
-2. Reason for delisting (voluntary vs forced)
-3. Will securities trade OTC after delisting? (significant liquidity risk)
-4. Impact on price — illiquid OTC markets typically cause 10-30% discount
-5. Any redemption offer accompanying the delisting?""",
+MANDATORY — extract and state:
+1. Security / series being delisted (name, ticker, CUSIP)
+2. Exchange being left (NYSE / Nasdaq / NYSE American)
+3. Voluntary (issuer-initiated via Form 25) vs forced (exchange-initiated)
+4. Reason given: going-private, consolidation, failure to meet continued-listing standards,
+   cost reduction, M&A
+5. Last trading day on the exchange
+6. Post-delisting market: OTC Pink, Expert Market, or no quotation at all
+   - Expert Market is severely illiquid — only qualified broker-dealers can trade
+7. Liquidity impact: expect 10-30% price drop on OTC transition; 30-60% if moved to Expert Market
+8. Companion redemption or tender offer (many delistings come with a call at par or premium)
+9. SEC deregistration timeline (Form 15 filing) — once deregistered, public reporting stops
+10. Implication for tax-advantaged accounts: some IRAs and pension funds cannot hold OTC
+    securities, forcing institutional selling pressure
+
+TRADER ACTION: SELL before last trading day unless a redemption offer at par/premium is
+pending, in which case tender to the offer.""",
 
     "credit_downgrade": """\
-For this credit rating downgrade, extract and state clearly:
-1. Rating agency, previous rating, and new rating
-2. Is the issuer now below investment grade (fallen angel)?
-3. Direct impact: are any preferred covenants or dividend stoppers triggered?
-4. Expected price move for preferred — typically -3-8% per notch at junk threshold
-5. Outlook: Stable, Negative, or Watch Negative?""",
+MANDATORY — extract and state:
+1. Rating agency issuing the action (Moody's, S&P, Fitch, KBRA)
+2. Previous rating → new rating (for both issuer and any preferred-specific rating)
+3. Investment grade threshold: did this cross BBB-/Baa3 into junk (fallen angel)?
+   - Fallen angel triggers forced selling from IG-only mandate funds (-5-15% typical)
+4. Outlook: Stable / Negative / Watch Negative / CreditWatch
+5. Rationale: leverage, coverage, liquidity, regulatory, industry stress
+6. Direct impact on preferred / baby bond covenants:
+   - Coupon step-up triggers (some baby bonds pay +0.25–0.50% on downgrade)
+   - Dividend stopper risk (not usually triggered by rating alone, but indirect signal)
+7. Any related obligations placed on watch (indicator of cascade)
+8. Expected price move: -1-3% per notch within IG, -5-15% on junk crossover
+9. Likelihood of follow-on actions from other agencies
+
+TRADER ACTION:
+- SELL if crossing into junk and you hold in an IG-only vehicle
+- WATCH if within IG and the outlook is Stable
+- BUY any forced-selling dislocation if fundamentals are intact""",
 
     "credit_upgrade": """\
-For this credit rating upgrade, extract and state clearly:
-1. Rating agency, previous rating, and new rating
-2. Does this strengthen dividend coverage confidence?
-3. Expected price move — credit upgrades are generally positive for preferred
-4. Are any call options more likely now that issuer creditworthiness improved?""",
+MANDATORY — extract and state:
+1. Rating agency, previous rating, new rating (issuer + preferred-specific where applicable)
+2. Crossed INTO investment grade? (rising star — triggers IG-mandate buying, +3-10%)
+3. Outlook: Stable / Positive
+4. Rationale cited: deleveraging, coverage improvement, strategic actions, regulatory relief
+5. Impact on dividend coverage confidence
+6. Call / redemption likelihood: upgrades often make issuers more likely to refinance
+   higher-coupon preferred at lower rates — flag which existing series is most at risk
+7. Expected price move: +1-3% per notch within IG, +5-12% on rising-star transition
+
+TRADER ACTION:
+- BUY on announcement if priced below call price
+- HOLD / TRIM if the issuer's existing high-coupon preferred trades well above par — a call
+  is increasingly likely""",
 
     "earnings_date_announcement": """\
-This article is ONLY announcing the date/time when earnings will be reported or scheduling a
-conference call. There is no financial data, no EPS, no dividend coverage information.
-Impact: always low. Price move: neutral. Trader action: hold.
-ai_summary: State the company name, the date earnings will be reported, and note that no
-financial results have been released yet.""",
+This filing ONLY announces the date/time when earnings will be reported or schedules a
+conference call. There is no financial data, no EPS, no dividend coverage information, no
+new material events.
+
+Impact: ALWAYS low. Expected price move: neutral. Trader action: hold.
+
+ai_summary must state: the company name, the date/time earnings will be reported, and that
+no financial results have been released yet. Do not speculate about results.""",
+
+    # ----- Categories newly getting explicit instructions ------------------
+
+    "common_equity_offering": """\
+MANDATORY — extract and state:
+1. Exact deal type: underwritten follow-on, ATM (at-the-market), registered direct, PIPE
+2. Deal size: number of shares + aggregate dollar amount + pricing (if stated)
+3. Book runners / sales agents (for ATMs)
+4. Use of proceeds — be specific: general corporate, acquisition, preferred redemption, debt
+   repayment. Redemption of outstanding preferred with proceeds is HIGH relevance for
+   preferred holders (positive: balance sheet deleveraging; negative: forced call event).
+5. Dilution: shares outstanding before vs after
+6. Listing status: presumed listed same as existing common; confirm
+7. Impact on preferred holders:
+   - Positive: more equity buffer below preferred in cap stack (thicker equity cushion)
+   - Positive: improved coverage ratios if proceeds reduce debt
+   - Neutral if proceeds used for acquisitions with uncertain accretion
+   - Watch for language like "redeem outstanding preferred stock" — that is an explicit call
+
+TRADER ACTION for preferred:
+- HOLD / BUY if proceeds fund preferred redemption at a premium to market
+- HOLD if proceeds deleverage the balance sheet (credit-positive)
+- WATCH if proceeds fund an aggressive acquisition""",
+
+    "structured_note": """\
+This filing is a pricing supplement for a retail structured note (equity-linked, futures-linked,
+commodity-linked, market-linked CD, or similar) typically issued under a big-bank Medium-Term
+Note program.
+
+Impact: ALWAYS low for preferred / baby bond / ETD traders.
+- These notes are not exchange-listed (they trade only on the issuing bank's secondary desk
+  at discretion) and are not preferred stock or ETDs
+- They have no effect on the issuer's preferred securities supply or credit profile at scale
+- Retail investors targeted by these notes are NOT our audience
+
+ai_summary should briefly state: issuer bank, product type (e.g. "S&P 500-linked autocallable
+notes"), and that this is structured retail paper with no relevance to preferred / baby bond
+holders. Trader action: hold.""",
 }
 
 # ---------------------------------------------------------------------------
@@ -351,7 +553,7 @@ FILING DATE: {filing_date}
 
 FILING CONTENT:
 {content}
-{market_context_block}{category_instructions}
+{market_context_block}{deterministic_flags_block}{category_instructions}
 Respond with JSON using exactly these fields:
 {{
   "impact_level": "high" | "medium" | "low",
@@ -362,11 +564,28 @@ Respond with JSON using exactly these fields:
   "preferred_price_impact": "<one sentence on how this directly affects preferred stock / baby bond / ETD price>",
   "trader_action": "sell" | "hold" | "watch" | "buy",
   "ai_summary": "<2-3 sentence trader-focused summary: what the filing contains, what it means for preferred holders, what action to take>",
-  "reason": "<one sentence explaining why this matters to preferred/ETD holders>"
+  "reason": "<one sentence explaining why this matters to preferred/ETD holders>",
+  "listing_status": "<one short token or omit: 'listed:<EXCHANGE>:<TICKER>' e.g. 'listed:NYSE:SCHW-J', or 'unlisted' (NOT intended for listing), or 'delisting_intent' (will be delisted), or 'unknown' when not stated>",
+  "key_dates": [
+    {{"label": "<e.g. Expiration | Early tender | Withdrawal deadline | Redemption date | Record date | Settlement>", "date": "<YYYY-MM-DD or 'Month D, YYYY'>", "time": "<e.g. '5:00 p.m. ET' or omit>"}}
+  ],
+  "tender_details": {{
+    "tender_price_per_share": "<e.g. '$25.00 per share' or '$1,012.50 per $1,000 principal'>",
+    "early_tender_premium": "<e.g. '$0.50 per share' or omit>",
+    "pro_ration": "<e.g. 'subject to $500M cap with pro-ration' or omit>",
+    "min_condition": "<e.g. 'at least 75% of outstanding must be tendered' or omit>",
+    "post_tender_listing": "<e.g. 'will delist from NYSE upon completion' or 'remains listed' or omit>"
+  }}
 }}
 
+Rules for the three STRUCTURED fields above:
+- Include listing_status whenever the filing offers new securities, lists/delists existing securities, or calls for redemption. Omit it for pure earnings filings or generic 10-K/10-Q.
+- Include key_dates whenever specific dates matter for the trader (tender offers, redemptions, vote dates, settlement). Use an empty array [] (NOT null) when no dates apply.
+- Include tender_details ONLY for tender / exchange-offer filings. Use {{}} for non-tender filings.
+- If a DETERMINISTIC FLAGS block is present above, copy those facts into the corresponding fields exactly — do not contradict them.
+
 Impact level definitions:
-- high: 8-K items 1.02 (termination of material agreement), 3.03 (rights modification), bankruptcy, credit event, dividend suspension, redemption notice
+- high: 8-K items 1.02 (termination of material agreement), 3.03 (rights modification), bankruptcy, credit event, dividend suspension, redemption notice, tender offer on outstanding preferred/notes
 - medium: New preferred/ETD issuance (424B5), earnings with coverage ratio data, management departure at financial firm
 - low: Routine administrative filings, proxy statements, general 10-K/10-Q without preferred-specific content
 
@@ -380,6 +599,12 @@ CRITICAL for 424B filings: If the prospectus supplement offers COMMON STOCK (loo
 common stock" or "at-the-market offering of common stock" in the offering title), classify as
 "common_equity_offering" (medium) — NOT "preferred_issuance" — even if the issuer also has
 preferred stock outstanding. The issuer having preferred stock does not make this a preferred_issuance.
+
+CRITICAL for preferred issuance: If the filing states the new depositary shares / preferred
+"will NOT be listed" or the issuer "does not intend to apply for listing", you MUST flag this
+as a significant liquidity risk in ai_summary and preferred_price_impact, and set
+listing_status="unlisted". Most retail preferred investors expect exchange listing — omitting
+this fact would be a material error.
 """
 
 # ---------------------------------------------------------------------------
@@ -462,11 +687,89 @@ class LLMClassificationResult:
     trader_action: str = ""         # 'sell', 'hold', 'watch', or 'buy'
     common_price_impact: str = ""
     preferred_price_impact: str = ""
+    # Structured facts (plan: sec-filing-summary-quality)
+    # Short machine-parseable listing token, e.g. 'listed:NYSE:SCHW-J',
+    # 'unlisted', 'delisting_intent', 'unknown'. None when not inferable.
+    listing_status: str | None = None
+    # list of {"label": str, "date": str, "time": str | None}
+    key_dates: list[dict] | None = None
+    # dict of tender-offer terms (see sec_filing_classifier._extract_deterministic_flags)
+    tender_details: dict | None = None
     raw_response: str = ""
     model_used: str = ""
     tokens_used: int | None = None
     latency_ms: int = 0
     parse_error: bool = False   # True if JSON parsing failed and we used fallback
+
+
+def _coerce_listing_status(value: object) -> str | None:
+    """
+    Normalize an LLM-supplied ``listing_status`` value.
+
+    Accepts short tokens like ``listed:NYSE:SCHW-J``, ``unlisted``,
+    ``delisting_intent``, ``unknown``.  Rejects empty strings and obviously
+    invalid shapes (dicts, lists). Returns None when the value is absent or
+    not a recognizable token.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        return None
+    s = value.strip()
+    if not s:
+        return None
+    # Keep only the first line, strip trailing punctuation
+    s = s.splitlines()[0].strip().strip(".,;")
+    if len(s) > 100:
+        s = s[:100]
+    return s
+
+
+def _coerce_key_dates(value: object) -> list[dict] | None:
+    """
+    Normalize an LLM-supplied ``key_dates`` value into a list of
+    ``{label, date, time?}`` dicts.
+
+    Drops entries that lack both ``label`` and ``date``. Returns None when the
+    value is missing or empty so the API/UI can cleanly hide the card.
+    """
+    if not isinstance(value, list):
+        return None
+    out: list[dict] = []
+    for entry in value:
+        if not isinstance(entry, dict):
+            continue
+        label = str(entry.get("label", "")).strip()
+        date = str(entry.get("date", "")).strip()
+        time = entry.get("time")
+        if not label and not date:
+            continue
+        normalized: dict = {"label": label or "Date", "date": date}
+        if isinstance(time, str) and time.strip():
+            normalized["time"] = time.strip()
+        out.append(normalized)
+    return out or None
+
+
+def _coerce_tender_details(value: object) -> dict | None:
+    """
+    Normalize an LLM-supplied ``tender_details`` value. Accepts a dict with
+    string keys; coerces all values to strings; drops empty / null values.
+    Returns None when the result would be empty.
+    """
+    if not isinstance(value, dict):
+        return None
+    out: dict = {}
+    for k, v in value.items():
+        if v is None:
+            continue
+        if not isinstance(k, str):
+            continue
+        sv = str(v).strip()
+        if not sv or sv.lower() in ("null", "none", "n/a", "not disclosed", "unknown"):
+            continue
+        out[k.strip()] = sv
+    return out or None
 
 
 def _parse_llm_response(
@@ -513,6 +816,11 @@ def _parse_llm_response(
         raw_action = str(data.get("trader_action", "")).lower().strip()
         trader_action = raw_action if raw_action in _valid_trader_actions else ""
 
+        # --- Structured facts (optional, domain=sec only) -------------------
+        listing_status = _coerce_listing_status(data.get("listing_status"))
+        key_dates = _coerce_key_dates(data.get("key_dates"))
+        tender_details = _coerce_tender_details(data.get("tender_details"))
+
         return LLMClassificationResult(
             impact_level=impact,
             impact_category=category,
@@ -523,6 +831,9 @@ def _parse_llm_response(
             trader_action=trader_action,
             common_price_impact=str(data.get("common_price_impact", "")),
             preferred_price_impact=str(data.get("preferred_price_impact", "")),
+            listing_status=listing_status,
+            key_dates=key_dates,
+            tender_details=tender_details,
             raw_response=raw,
             model_used=model,
             tokens_used=tokens,
@@ -764,6 +1075,30 @@ async def classify_article(
         raise LLMTransientError(str(exc)) from exc
 
 
+def _format_deterministic_flags_block(flags: dict | None) -> str:
+    """
+    Render rule-extracted deterministic flags as a compact block the LLM prompt
+    can include. Returns empty string when no flags supplied.
+    """
+    if not flags:
+        return ""
+    lines: list[str] = [
+        "DETERMINISTIC FLAGS (extracted from filing text — you MUST preserve these facts):"
+    ]
+    if flags.get("listing_status"):
+        lines.append(f"- listing_status: {flags['listing_status']}")
+    if flags.get("key_dates"):
+        parts: list[str] = []
+        for d in flags["key_dates"]:
+            t = f" {d['time']}" if d.get("time") else ""
+            parts.append(f"{d.get('label', 'Date')}: {d.get('date', '')}{t}")
+        lines.append("- key_dates: " + "; ".join(parts))
+    if flags.get("tender_details"):
+        for k, v in flags["tender_details"].items():
+            lines.append(f"- tender_{k}: {v}")
+    return "\n" + "\n".join(lines) + "\n"
+
+
 async def classify_sec_filing(
     company: str,
     form_type: str,
@@ -773,6 +1108,7 @@ async def classify_sec_filing(
     filing_content: str | None = None,
     market_context: str | None = None,
     hint_category: str | None = None,
+    deterministic_flags: dict | None = None,
     client: httpx.AsyncClient | None = None,
 ) -> LLMClassificationResult:
     """
@@ -784,6 +1120,9 @@ async def classify_sec_filing(
     LLM can compute precise price-move estimates (especially for redemptions).
     Pass ``hint_category`` to inject category-specific extraction instructions when
     the category is already known from a prior rule-based pass.
+    Pass ``deterministic_flags`` to inject a DETERMINISTIC FLAGS block above the
+    JSON schema (produced by ``sec_filing_classifier._extract_deterministic_flags``).
+    The LLM is instructed to preserve those facts in its structured output.
     Pass ``client`` to reuse a shared httpx connection pool.
 
     Raises LLMTransientError on API/network errors so the caller can skip
@@ -806,8 +1145,22 @@ async def classify_sec_filing(
     else:
         content_for_prompt = (description or "")[:500] or "(no content available)"
 
+    # Auto-extract deterministic flags from filing content if caller didn't provide any.
+    # Local import avoids a circular dependency with sec_filing_classifier, which imports
+    # classify_sec_filing from this module.
+    if deterministic_flags is None and filing_content and filing_content.strip():
+        try:
+            from services.sec_filing_classifier import _extract_deterministic_flags
+            deterministic_flags = _extract_deterministic_flags(
+                filing_content, form_type=form_type
+            )
+        except Exception as exc:
+            logger.debug("Deterministic flag extraction failed: %s", exc)
+            deterministic_flags = None
+
     market_context_block = f"\n{market_context}\n" if market_context else ""
     category_instructions = _build_category_instructions(hint_category, domain="sec")
+    deterministic_flags_block = _format_deterministic_flags_block(deterministic_flags)
 
     user_message = _SEC_USER_TEMPLATE.format(
         company=company,
@@ -815,6 +1168,7 @@ async def classify_sec_filing(
         filing_date=filing_date,
         content=content_for_prompt,
         market_context_block=market_context_block,
+        deterministic_flags_block=deterministic_flags_block,
         category_instructions=category_instructions,
         sec_categories=_SEC_CATEGORIES_STR,
     )
@@ -828,7 +1182,20 @@ async def classify_sec_filing(
             model=model,
             client=client,
         )
-        return _parse_llm_response(raw, model, latency_ms, tokens, domain="sec")
+        result = _parse_llm_response(raw, model, latency_ms, tokens, domain="sec")
+
+        # Deterministic-flag backstop: if the LLM dropped listing_status even though
+        # we detected it via regex, overlay the rule value. Rule extraction is a
+        # safety net — never silently lose safety-critical facts.
+        if deterministic_flags:
+            if not result.listing_status and deterministic_flags.get("listing_status"):
+                result.listing_status = deterministic_flags["listing_status"]
+            if not result.key_dates and deterministic_flags.get("key_dates"):
+                result.key_dates = list(deterministic_flags["key_dates"])
+            if not result.tender_details and deterministic_flags.get("tender_details"):
+                result.tender_details = dict(deterministic_flags["tender_details"])
+
+        return result
 
     except Exception as exc:
         logger.error("classify_sec_filing failed (will retry on next run): %s", exc)

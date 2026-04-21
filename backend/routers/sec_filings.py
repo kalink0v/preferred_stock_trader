@@ -31,6 +31,12 @@ class SecFilingRelatedSecurity(BaseModel):
     fi_type: str | None
 
 
+class SecFilingKeyDate(BaseModel):
+    label: str
+    date: str
+    time: str | None = None
+
+
 class SecFilingDetailResponse(BaseModel):
     id: int
     filing_url: str
@@ -48,6 +54,10 @@ class SecFilingDetailResponse(BaseModel):
     trader_action: str | None
     common_price_impact: str | None
     preferred_price_impact: str | None
+    # Structured facts (plan: sec-filing-summary-quality)
+    listing_status: str | None = None
+    key_dates: list[SecFilingKeyDate] | None = None
+    tender_details: dict[str, str] | None = None
     filing_excerpt: str | None
     related_securities: list[SecFilingRelatedSecurity]
 
@@ -208,6 +218,39 @@ async def get_sec_filing(
     excerpt = (filing.filing_content_cache or "").strip()
     excerpt = excerpt[:2000] if excerpt else None
 
+    # Coerce JSONB key_dates into validated pydantic objects; tolerate legacy
+    # rows where the array may contain loose dicts or missing labels.
+    key_dates_raw = filing.key_dates or None
+    key_dates_out: list[SecFilingKeyDate] | None = None
+    if isinstance(key_dates_raw, list) and key_dates_raw:
+        key_dates_out = []
+        for entry in key_dates_raw:
+            if not isinstance(entry, dict):
+                continue
+            label = str(entry.get("label") or "Date").strip()
+            date = str(entry.get("date") or "").strip()
+            if not date:
+                continue
+            time = entry.get("time")
+            key_dates_out.append(
+                SecFilingKeyDate(
+                    label=label,
+                    date=date,
+                    time=str(time).strip() if isinstance(time, str) and time.strip() else None,
+                )
+            )
+        if not key_dates_out:
+            key_dates_out = None
+
+    tender_details_raw = filing.tender_details or None
+    tender_details_out: dict[str, str] | None = None
+    if isinstance(tender_details_raw, dict) and tender_details_raw:
+        tender_details_out = {
+            str(k): str(v)
+            for k, v in tender_details_raw.items()
+            if v not in (None, "", "null")
+        } or None
+
     return SecFilingDetailResponse(
         id=filing.id,
         filing_url=filing.filing_url,
@@ -225,6 +268,9 @@ async def get_sec_filing(
         trader_action=filing.trader_action,
         common_price_impact=filing.common_price_impact,
         preferred_price_impact=filing.preferred_price_impact,
+        listing_status=filing.listing_status,
+        key_dates=key_dates_out,
+        tender_details=tender_details_out,
         filing_excerpt=excerpt or None,
         related_securities=related,
     )
