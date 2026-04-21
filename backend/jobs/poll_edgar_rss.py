@@ -376,9 +376,19 @@ async def poll_edgar_rss(
                     content_to_cache = cls.filing_content if cls.impact_level in ("high", "medium") else None
                     accession = entry_accessions.get(entry.filing_url) or extract_accession_number(entry.filing_url)
 
-                    conflict_target = (
-                        "accession_number" if accession else "filing_url"
-                    )
+                    # accession_number is backed by a *partial* unique index
+                    # (WHERE accession_number IS NOT NULL). Postgres requires
+                    # the matching predicate on the ON CONFLICT clause, so we
+                    # pass index_where when targeting it. Legacy rows without
+                    # a parseable accession fall back to the filing_url unique
+                    # index.
+                    if accession:
+                        conflict_kwargs: dict = {
+                            "index_elements": ["accession_number"],
+                            "index_where": SecFilingClassification.accession_number.isnot(None),
+                        }
+                    else:
+                        conflict_kwargs = {"index_elements": ["filing_url"]}
 
                     stmt = pg_insert(SecFilingClassification).values(
                         filing_url=entry.filing_url,
@@ -402,7 +412,7 @@ async def poll_edgar_rss(
                         common_price_impact=cls.common_price_impact or None,
                         preferred_price_impact=cls.preferred_price_impact or None,
                     ).on_conflict_do_update(
-                        index_elements=[conflict_target],
+                        **conflict_kwargs,
                         set_={
                             "impact_level": cls.impact_level,
                             "impact_category": cls.impact_category,

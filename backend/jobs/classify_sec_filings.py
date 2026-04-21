@@ -308,9 +308,18 @@ async def classify_recent_sec_filings(
                 # Prefer the accession-number conflict target (canonical dedupe
                 # key shared with poll_edgar_rss). Legacy URLs that don't parse
                 # to an accession fall back to the filing_url unique index.
-                conflict_target = (
-                    "accession_number" if accession else "filing_url"
-                )
+                #
+                # accession_number is backed by a *partial* unique index
+                # (WHERE accession_number IS NOT NULL). Postgres requires the
+                # matching predicate on the ON CONFLICT clause, so we pass
+                # index_where when targeting it.
+                if accession:
+                    conflict_kwargs: dict = {
+                        "index_elements": ["accession_number"],
+                        "index_where": SecFilingClassification.accession_number.isnot(None),
+                    }
+                else:
+                    conflict_kwargs = {"index_elements": ["filing_url"]}
 
                 stmt = pg_insert(SecFilingClassification).values(
                     filing_url=url,
@@ -334,7 +343,7 @@ async def classify_recent_sec_filings(
                     common_price_impact=cls.common_price_impact or None,
                     preferred_price_impact=cls.preferred_price_impact or None,
                 ).on_conflict_do_update(
-                    index_elements=[conflict_target],
+                    **conflict_kwargs,
                     set_={
                         "impact_level": cls.impact_level,
                         "impact_category": cls.impact_category,
