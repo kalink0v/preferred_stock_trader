@@ -9,7 +9,9 @@ Requires backend imports (config, jobs, services). Uses your .env for APP_URL
 only where URLs are formatted; does not call Twitter or Discord APIs.
 
 Checks:
-  1) Morning report tweet body: at most one '$' cashtag in the full text.
+  1) Morning report thread: every tweet has at most one '$' cashtag, fits
+     the 280-char X limit (with URLs counted as 23 chars), and deep-links to
+     the right section of the webapp.
   2) High-impact alert tweet builders: exactly one '$' in news + SEC samples.
   3) Discord alert embeds: Analysis / Source (news) and Analysis / Filing (SEC).
 """
@@ -33,35 +35,83 @@ def _assert_one_dollar(name: str, text: str) -> None:
         raise SystemExit(f"[FAIL] {name}: expected exactly one '$' in body, got {n}:\n{text!r}")
 
 
-def _smoke_morning_report_body() -> str:
-    from services.twitter_service import TwitterService
+def _assert_at_most_one_dollar(name: str, text: str) -> None:
+    n = text.count("$")
+    if n > 1:
+        raise SystemExit(
+            f"[FAIL] {name}: expected at most one '$' in body, got {n}:\n{text!r}"
+        )
 
-    async def _run() -> str:
+
+def _smoke_morning_report_thread() -> list[str]:
+    from services.twitter_service import TwitterService, _TWEET_LIMIT, _measure_tweet_len
+
+    async def _run() -> list[str]:
         captured: list[str] = []
 
         svc = TwitterService()
         svc._client = object()
 
-        async def _capture_post_tweet(text: str) -> str:
+        async def _capture_post_tweet(
+            text: str, in_reply_to_tweet_id: str | None = None
+        ) -> str:
             captured.append(text)
-            return "smoke-id"
+            return f"smoke-{len(captured)}"
 
         svc.post_tweet = _capture_post_tweet  # type: ignore[method-assign]
 
         report = {
             "report_date": "2026-04-17",
-            "ex_div_today": [{"symbol": "SBpC"}, {"symbol": "SBpD"}],
-            "earnings_today": [{"symbol": "JPM", "timing": "Pre-Market"}],
-            "economic_events": [{"title": "CPI"}],
+            "ex_div_today": [{"symbol": "SBpC"}, {"symbol": "SBpD"}, {"symbol": "NEEPM"}],
+            "ex_div_tomorrow": [{"symbol": "MSpI"}],
+            "earnings_today": [
+                {"symbol": "JPM", "timing": "Pre-Market"},
+                {"symbol": "BAC", "timing": "After-Market"},
+                {"symbol": "C", "timing": ""},
+            ],
+            "earnings_tomorrow": [],
+            "unusual_volume": [
+                {"symbol": "ABR-F", "volume": 142_000, "ratio": 3.2},
+                {"symbol": "BAC-L", "volume": 89_000, "ratio": 2.8},
+            ],
+            "economic_events": [
+                {"title": "CPI YoY", "time": "08:30"},
+                {"title": "Fed Minutes", "time": "14:00"},
+            ],
+            "high_impact_news": [
+                {"headline": "Fed signals cut path", "affected_tickers": ["SPY"]}
+            ],
+            "high_impact_sec": [],
         }
         await svc.post_morning_report_tweet(report)
         if not captured:
-            raise SystemExit("[FAIL] morning report: post_tweet was not called")
-        body = captured[0]
-        if "https://" in body or "http://" in body:
-            raise SystemExit(f"[FAIL] morning report: must not contain URLs:\n{body!r}")
-        _assert_one_dollar("morning report (ex-div + plain earnings)", body)
-        return body
+            raise SystemExit("[FAIL] morning report thread: no tweets were posted")
+
+        for i, body in enumerate(captured, start=1):
+            _assert_at_most_one_dollar(f"morning report tweet {i}", body)
+            effective_len = _measure_tweet_len(body)
+            if effective_len > _TWEET_LIMIT:
+                raise SystemExit(
+                    f"[FAIL] morning report tweet {i}: {effective_len} chars "
+                    f"(t.co-adjusted) exceeds {_TWEET_LIMIT}:\n{body!r}"
+                )
+
+        # Deep-link sanity: the thread should contain each section's route.
+        joined = "\n\n".join(captured)
+        expected_routes = [
+            "/calendar",
+            "tab=earnings",
+            "/etf-holdings",
+            "/news",
+            "/pricing",
+        ]
+        for route in expected_routes:
+            if route not in joined:
+                raise SystemExit(
+                    f"[FAIL] morning report thread: missing expected route {route!r}"
+                )
+
+        return captured
 
     return asyncio.run(_run())
 
@@ -146,10 +196,15 @@ def main() -> None:
         except Exception:
             pass
 
-    print("=== 1) Morning report tweet body ===")
-    mr = _smoke_morning_report_body()
-    print(mr)
-    print("\n(ok) single cashtag, no URL")
+    print("=== 1) Morning report thread ===")
+    tweets = _smoke_morning_report_thread()
+    for idx, body in enumerate(tweets, start=1):
+        print(f"\n--- Tweet {idx}/{len(tweets)} ---")
+        print(body)
+    print(
+        f"\n(ok) {len(tweets)} tweets posted; each ≤ 280 chars (t.co-adjusted); "
+        "at most one '$' per tweet; section deep-links present"
+    )
 
     print("\n=== 2) Alert tweet builders ===")
     _smoke_alert_tweets()

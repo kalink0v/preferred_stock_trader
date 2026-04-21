@@ -8,8 +8,9 @@ import {
   PageShell,
   Table,
 } from "@/components/ui";
-import { useState, useEffect, useMemo } from "react";
+import { Suspense, useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { apiGet } from "@/lib/apiClient";
 import {
   ECONOMIC_IMPACT_BADGE_CLASS,
@@ -26,6 +27,16 @@ const TABS = [
   { id: "earnings" as const, label: "Earnings Calendar" },
   { id: "economic" as const, label: "Economic Calendar" },
 ];
+
+type CalendarTabId = (typeof TABS)[number]["id"];
+
+const CALENDAR_TAB_IDS: ReadonlyArray<CalendarTabId> = TABS.map((t) => t.id);
+
+function parseCalendarTab(value: string | null): CalendarTabId {
+  return CALENDAR_TAB_IDS.includes(value as CalendarTabId)
+    ? (value as CalendarTabId)
+    : "dividends";
+}
 
 // ---------------------------------------------------------------------------
 // Types — Dividend Calendar
@@ -766,8 +777,36 @@ function CalendarGrid({
 // Main page component
 // ---------------------------------------------------------------------------
 
-export default function CalendarPage() {
-  const [activeTab, setActiveTab] = useState<"dividends" | "earnings" | "economic">("dividends");
+function CalendarPageContent() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  const [activeTab, setActiveTabState] = useState<CalendarTabId>(() =>
+    parseCalendarTab(searchParams.get("tab"))
+  );
+
+  // URL → state: keep activeTab in sync when the user navigates with back/forward
+  // or lands on the page from an external link (e.g. the Pre-Market Twitter thread).
+  useEffect(() => {
+    const next = parseCalendarTab(searchParams.get("tab"));
+    setActiveTabState((prev) => (prev === next ? prev : next));
+  }, [searchParams]);
+
+  // State → URL: reflect tab changes in the query string without adding history entries.
+  const setActiveTab = useCallback(
+    (next: CalendarTabId) => {
+      setActiveTabState(next);
+      const params = new URLSearchParams(searchParams.toString());
+      if (next === "dividends") {
+        params.delete("tab");
+      } else {
+        params.set("tab", next);
+      }
+      const qs = params.toString();
+      router.replace(qs ? `/calendar?${qs}` : "/calendar", { scroll: false });
+    },
+    [router, searchParams]
+  );
 
   const today = useMemo(() => {
     const d = new Date();
@@ -994,5 +1033,23 @@ export default function CalendarPage() {
           </Link>
         </p>
     </PageShell>
+  );
+}
+
+export default function CalendarPage() {
+  return (
+    <Suspense
+      fallback={
+        <PageShell variant="detail">
+          <PageHeader
+            title="Calendars"
+            subtitle="Dividend ex-dates, parent company earnings, and economic events."
+          />
+          <p className="mt-6 text-sm text-[var(--ds-text-muted)]">Loading…</p>
+        </PageShell>
+      }
+    >
+      <CalendarPageContent />
+    </Suspense>
   );
 }

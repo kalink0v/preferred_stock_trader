@@ -614,14 +614,21 @@ async def generate_pre_market_report() -> ReportJobResult:
         logger.warning("Discord post failed (non-fatal): %s", exc)
         stats.errors.append(f"discord: {exc}")
 
-    # --- Twitter dispatch (no-op until Phase 5)
+    # --- Twitter dispatch: posts the marketing-forward Pre-Market thread
+    # (hook + up to 4 content tweets + soft CTA) when credentials are set.
     try:
         from services.twitter_service import twitter_service  # type: ignore[import]
         if hasattr(twitter_service, "post_morning_report_tweet") and twitter_service.is_configured:
-            await twitter_service.post_morning_report_tweet(report_data)
-            stats.tweet_posted = True
+            root_id = await twitter_service.post_morning_report_tweet(report_data)
+            if root_id:
+                stats.tweet_posted = True
+                logger.info("Twitter Pre-Market thread posted (root id=%s)", root_id)
+            else:
+                logger.info(
+                    "Twitter Pre-Market thread skipped (no content or post failed)."
+                )
     except Exception as exc:
-        logger.warning("Twitter report tweet failed (non-fatal): %s", exc)
+        logger.warning("Twitter report thread failed (non-fatal): %s", exc)
         stats.errors.append(f"twitter: {exc}")
 
     return stats
