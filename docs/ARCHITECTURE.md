@@ -1,6 +1,6 @@
 # Architecture Overview
 
-> **Purpose of this file**: Any agent working on this project should read this file FIRST.
+> **Purpose of this file**: the starting point for understanding the project.
 > It describes what the project is, the tech stack, folder structure, how the pieces connect,
 > and the key design decisions. For formulas, see FORMULAS.md. For database columns, see DATA_DICTIONARY.md.
 
@@ -252,17 +252,7 @@ Preferred_Stock_Trader_WEBAPP/
 │   ├── DATA_DICTIONARY.md        # Every database column explained
 │   ├── API_PLAN.md               # All planned API endpoints
 │   ├── PAGES_SPEC.md             # Detailed feature spec for every page
-│   ├── PROGRESS.md               # Master checklist of all milestones/steps
-│   └── AGENTS_GUIDE.md           # Instructions for new agents
-│
-├── Sentian/                      # Original data files from the project owner
-│   ├── Screener/
-│   │   ├── Screener_fullDB_filled_with_data_24.02.2026.csv
-│   │   └── Screener_fullDB_Explanaition.txt
-│   ├── ETF Holdings/
-│   │   ├── ETF_Holdings_fullDB_with_data_24.02.2026
-│   │   └── ETF_Holdings_fullDB_Explanaition.txt
-│   └── Page(TOOL) Ideas.txt
+│   └── YIELD_COVERAGE_REPORT.md  # Coverage of calculated yield metrics
 │
 ├── docker-compose.yml            # PostgreSQL + Redis for local development
 ├── .gitignore

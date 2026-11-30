@@ -1,7 +1,7 @@
 # Financial Calculation Formulas
 
 > **Purpose of this file**: Complete specification of every financial calculation in the system.
-> Any agent implementing the calculation engine (backend/calculations/) should use this as
+> Anyone implementing the calculation engine (backend/calculations/) should use this as
 > the single source of truth. All formulas have been verified with the project owner.
 >
 > Related docs: ARCHITECTURE.md (system overview), DATA_DICTIONARY.md (column definitions)
