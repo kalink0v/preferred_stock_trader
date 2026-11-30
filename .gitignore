@@ -40,6 +40,7 @@ htmlcov/
 # Environment / secrets
 .env
 .env.*
+!.env.example
 *.env
 .env.local
 .env.development.local
@@ -70,4 +71,5 @@ logs/
 npm-debug.log*
 lerna-debug.log*
 
+# Third-party data exports (not redistributable)
 Sentian/
